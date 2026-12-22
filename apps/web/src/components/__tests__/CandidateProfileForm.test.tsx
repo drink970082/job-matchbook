@@ -262,23 +262,30 @@ describe('CandidateProfileForm', () => {
         await sent({ security_clearance: 'none', max_required_years: 4 }, { ...PROFILE, security_clearance: 'noen' })
     })
 
-    it('a stored city is flagged on load and refused by name until it is replaced (#569)', async () => {
+    it('a stored city is flagged on load and stays while other fields are saved (#569)', async () => {
         jest.mocked(getCandidateProfile).mockResolvedValue({ profile: { ...PROFILE, locations: ['Boston', 'USA'] } } as any)
         render(<CandidateProfileForm />, { wrapper: ShownProfileProvider })
-        expect(await screen.findByRole('alert')).toHaveTextContent('"Boston" is neither a country nor a US state: replace it '
-            + 'with a country or a US state to save. Until then, passes read "Boston" as before: each as the country it names, '
-            + 'or as only the postings that name it.')
+        expect(await screen.findByRole('alert')).toHaveTextContent('"Boston" is neither a country nor a US state. Passes read it '
+            + 'as before: as the country it names, or as only the postings that name it. Replace it with a country or a US state.')
         fireEvent.change(screen.getByLabelText(YEARS), { target: { value: '4' } })
         save()
-        expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/^"Locations": "Boston" is neither a country nor a US state\. /))
+        await sent({ max_required_years: 4 }, { ...PROFILE, locations: ['Boston', 'USA'] })
+    })
+
+    it('a new city is refused by name; a stored one beside it is not (#569)', async () => {
+        jest.mocked(getCandidateProfile).mockResolvedValue({ profile: { ...PROFILE, locations: ['Boston', 'USA'] } } as any)
+        render(<CandidateProfileForm />, { wrapper: ShownProfileProvider })
+        const locations = await screen.findByLabelText('Locations (one per line)')
+        fireEvent.change(locations, { target: { value: 'Boston\nUSA\nBay Area' } })
+        expect(screen.getAllByRole('alert').map((a) => a.textContent)).toContain(
+            '"Bay Area" is neither a country nor a US state: enter a country or a US state to save.')
+        save()
+        expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/^"Locations": "Bay Area" is neither a country nor a US state\. /))
         expect(setCandidateProfile).not.toHaveBeenCalled()
-        const locations = screen.getByLabelText('Locations (one per line)')
-        fireEvent.change(locations, { target: { value: 'USA\nBay Area' } })
-        expect(screen.getByRole('alert')).toHaveTextContent(/^"Bay Area" is neither a country nor a US state: replace it with a country or a US state to save\.$/)
         fireEvent.change(locations, { target: { value: 'USA\nMA' } })
         expect(screen.queryByRole('alert')).toBeNull()
         save()
-        await sent({ locations: ['USA', 'MA'], max_required_years: 4 }, { ...PROFILE, locations: ['Boston', 'USA'] })
+        await sent({ locations: ['USA', 'MA'] }, { ...PROFILE, locations: ['Boston', 'USA'] })
     })
 
     it('a stored 0 shows as 0', async () => {

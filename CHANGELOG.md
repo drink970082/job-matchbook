@@ -10,9 +10,9 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 - **A location entry is a country or a US state, matched as typed (#569)**: a US state (`Massachusetts`,
   `MA`) keeps only postings in that state, not the whole US; a US posting that names no state is
   kept with no verdict. The web and MCP `set_candidate_profile` refuse a city or an area (`Boston`,
-  `Bay Area`), naming it. One stored before is still read as before, and Settings and
-  `get_candidate_profile` (`locations_to_replace`) name it until it is replaced. A posting already
-  evaluated keeps its verdict.
+  `Bay Area`), naming it. One stored before is still read as before and may stay while other fields
+  are saved; Settings and `get_candidate_profile` (`locations_to_replace`) name it until it is
+  replaced. A posting already evaluated keeps its verdict.
 - **A Workday board walled past its first page is read on in the browser (#580)**: with browser
   sources on, a bot wall on a later list page or on a detail call no longer ends the board after
   the postings plain HTTP read. The rest is read through the career page from that request on.

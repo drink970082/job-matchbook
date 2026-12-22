@@ -174,16 +174,17 @@ export function CandidateProfileForm() {
     }, [setForm, version, dirty, news, reload])
 
     const placeList = lines(d.locations)
-    // Entries that are no country or US state (#569): Save refuses them. One stored before
-    // that is still read by the passes as it was, until it is replaced.
+    // Entries that are no country or US state (#569). A new one: Save refuses it. One stored
+    // before: the passes read it as before, and the other fields can be saved meanwhile.
     const toReplace = locationsToReplace(placeList)
     const storedToReplace = toReplace.filter((l) => stored?.locations.some((s) => s.trim() === l))
+    const newToReplace = toReplace.filter((l) => !storedToReplace.includes(l))
 
     const save = () => {
         const was: ProfileFields = stored ?? BLANK_PROFILE
         let clean: Partial<ProfileFields>
         // The whole form is checked: a stored value the worker refuses needs the user, edited or not.
-        try { clean = validateProfilePatch(valuesFrom(d, was)) } catch (e: any) { toast.error(named(e.message)); return }
+        try { clean = validateProfilePatch(valuesFrom(d, was), was.locations) } catch (e: any) { toast.error(named(e.message)); return }
         const edited = editedFields(d, was).filter((f) => !sameValue(clean[f], was[f]))
         return run(async () => {
             let sent: Partial<ProfileFields> | null = null
@@ -301,11 +302,16 @@ export function CandidateProfileForm() {
                                     + 'code is a US state. A country keeps postings anywhere in it, a state only postings in that state, '
                                     + 'and a US posting that names no state is kept. Postings anywhere else are cut.'}
                         </Help>
-                        {toReplace.length > 0 && (
+                        {storedToReplace.length > 0 && (
                             <p role="alert" className="text-sm text-destructive">
-                                {refusedLocations(toReplace)}: replace {toReplace.length > 1 ? 'them' : 'it'} with a country or a US state to save.
-                                {storedToReplace.length > 0 && ` Until then, passes read ${storedToReplace.map((l) => `"${l}"`).join(', ')} `
-                                    + 'as before: each as the country it names, or as only the postings that name it.'}
+                                {refusedLocations(storedToReplace)}. Passes read {storedToReplace.length > 1 ? 'each' : 'it'} as
+                                before: as the country it names, or as only the postings that name it. Replace
+                                {storedToReplace.length > 1 ? ' them' : ' it'} with a country or a US state.
+                            </p>
+                        )}
+                        {newToReplace.length > 0 && (
+                            <p role="alert" className="text-sm text-destructive">
+                                {refusedLocations(newToReplace)}: enter a country or a US state to save.
                             </p>
                         )}
                         <label className="flex items-center gap-2 text-sm">

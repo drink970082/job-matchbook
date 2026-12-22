@@ -78,8 +78,9 @@ export const FIELD_LABELS: Record<ProfileField, string> = {
 const PLACES = new Set(LOCATION_ENTRIES.entries)
 export const foldPlace = (s: string) => s.normalize('NFKD').replace(/\p{Mn}/gu, '').replace(/\./g, '')
     .toLowerCase().split(/\s+/).filter(Boolean).join(' ')
-// The entries that are none of those (a city, an area): refused on save. One stored before
-// #569 is read by the worker as before, and Settings and MCP name it until it is replaced.
+// The entries that are none of those (a city, an area). A new one is refused on save; one
+// stored before #569 is read by the worker as before, may stay while other fields are saved,
+// and Settings and MCP name it until it is replaced.
 export const locationsToReplace = (locations: readonly string[]) =>
     locations.filter((l) => l.trim() && foldPlace(l) !== 'remote' && !PLACES.has(foldPlace(l)))
 export const refusedLocations = (places: readonly string[]) =>
@@ -137,8 +138,9 @@ function experience(v: unknown): Experience[] {
 }
 
 // Throws on a malformed patch; returns only the given fields, normalized (trimmed,
-// blank entries dropped). The same rules the worker applies to the stored row.
-export function validateProfilePatch(input: unknown): Partial<ProfileFields> {
+// blank entries dropped). The same rules the worker applies to the stored row. A location in
+// `storedLocations` passes as it is: only a new one must be a country or a US state.
+export function validateProfilePatch(input: unknown, storedLocations: readonly string[] = []): Partial<ProfileFields> {
     const o = obj(input, 'profile')
     const unknown = Object.keys(o).filter((k) => !(PROFILE_FIELDS as readonly string[]).includes(k))
     if (unknown.length) throw new Refusal(`Unknown profile field(s): ${unknown.join(', ')}`)
@@ -149,7 +151,8 @@ export function validateProfilePatch(input: unknown): Partial<ProfileFields> {
         const clean = list(o[key], key, maxItems).map((x) => text(x, `an entry of ${key}`, maxText)).filter(Boolean)
         out[key] = clean
     }
-    const places = locationsToReplace(out.locations ?? [])
+    const kept = new Set(storedLocations.map((l) => l.trim()))
+    const places = locationsToReplace(out.locations ?? []).filter((l) => !kept.has(l))
     if (places.length) {
         throw new Refusal(`locations: ${refusedLocations(places)}. Enter each place as a country (for example ` +
             '"United States") or a US state (for example "Massachusetts" or "MA"); a city or an area is not matched.')

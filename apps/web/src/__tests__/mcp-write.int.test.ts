@@ -284,6 +284,12 @@ test('set_candidate_profile writes only the given fields', async () => {
     const city = await write('set_candidate_profile', { locations: ['Boston', 'MA'] })
     expect([city.isError, city.text]).toEqual([true, expect.stringContaining('"Boston" is neither a country nor a US state')])
     expect((await prisma.candidate_profile.findUniqueOrThrow({ where: { id: 1 } })).locations).toBe('["remote"]')
+    // One stored before passes unchanged beside other edits; a new one beside it is still refused.
+    await prisma.candidate_profile.update({ where: { id: 1 }, data: { locations: '["Boston","remote"]' } })
+    expect((await write('set_candidate_profile', { locations: ['Boston', 'MA', 'remote'] })).isError).toBe(false)
+    const added = await write('set_candidate_profile', { locations: ['Boston', 'Cambridge'] })
+    expect([added.isError, added.text]).toEqual([true, expect.stringContaining('"Cambridge" is neither a country nor a US state')])
+    await write('set_candidate_profile', { locations: ['remote'] })
 
     // The clearance: a word of the list or '' (unset); anything else is refused and changes nothing.
     for (const security_clearance of ['none', 'confidential', 'secret', 'top secret', 'ts/sci', '']) {

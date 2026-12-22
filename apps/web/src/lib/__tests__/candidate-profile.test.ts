@@ -42,6 +42,12 @@ test('every entry that is no country or US state is named, and nothing else (#56
     expect(locationsToReplace(['Zürich', 'Ma', 'Côte d\u2019Ivoire', 'C\u00f4te d\'Ivoire'])).toEqual(['Zürich', 'Côte d\u2019Ivoire'])
 })
 
+test('a location already stored passes as it is; only a new one must be a country or a US state (#569)', () => {
+    expect(validateProfilePatch({ locations: ['Boston', 'MA'] }, [' Boston ', 'USA'])).toEqual({ locations: ['Boston', 'MA'] })
+    expect(() => validateProfilePatch({ locations: ['Boston', 'Cambridge'] }, ['Boston']))
+        .toThrow('locations: "Cambridge" is neither a country nor a US state')
+})
+
 test('a patch is normalized: trimmed, blank entries dropped, degree case folded', () => {
     expect(validateProfilePatch({
         title_include: [' eng ', ''], education: [{ degree: "Master's", field: ' CS ' }, { degree: '', field: '' }],

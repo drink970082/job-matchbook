@@ -359,6 +359,31 @@ def test_folding_is_the_same_function_everywhere():
     ("Atlanta, GA", ["Georgia"], (True, "")),
     ("Tbilisi, Georgia", ["Georgia"], (True, "")),
     ("Austin, TX", ["Georgia"], (False, "located in Texas")),
+    # A US city reading never outvotes a foreign country named beside it (#589 review)...
+    ("San Jose, Costa Rica", ["CA"], (False, "located in Costa Rica")),
+    ("San Jose, Costa Rica", ["TX"], (False, "located in Costa Rica")),
+    ("Toledo, Spain", ["OH"], (False, "located in Spain")),
+    ("Richmond, BC", ["VA"], None),                          # uncorroborated, as at country level
+    ("Vancouver, BC", ["WA"], None),
+    # ...while a state token keeps beside one: any listed place keeps.
+    ("London, UK; Boston, MA", ["MA"], (True, "")),
+    ("San Jose, CA", ["CA"], (True, "")),
+    # Washington is the state or the District.
+    ("Washington, DC", ["WA"], (False, "located in District of Columbia")),
+    ("Washington, D.C.", ["Washington"], (False, "located in District of Columbia")),
+    ("Washington, District of Columbia", ["WA"], (False, "located in District of Columbia")),
+    ("Washington, DC", ["DC"], (True, "")),
+    ("Washington", ["WA"], None),
+    ("Seattle, Washington", ["WA"], (True, "")),
+    # A name that is a country's too is a state only beside another US sign.
+    ("Tbilisi, Georgia", ["GA"], (False, "located in Georgia")),
+    ("Georgia", ["GA"], None),
+    ("Atlanta, Georgia", ["GA"], (True, "")),
+    # A city whose US namesakes are in several states names none.
+    ("Springfield", ["IL"], None),
+    ("Kansas City", ["KS"], None),
+    ("Kansas City, MO", ["KS"], (False, "located in Missouri")),
+    ("Kansas City, MO", ["MO"], (True, "")),
 ])
 def test_a_state_entry_keeps_the_postings_in_that_state(location, allowed, want):
     assert loc.location_verdict(location, allowed) == want, (location, allowed)
