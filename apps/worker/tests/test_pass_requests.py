@@ -156,9 +156,9 @@ def test_a_request_older_than_40_s_or_from_ahead_of_the_clock_is_never_run(tmp_p
     assert polls.answer_pass_requests(dbfile, start=started.append, now=now) == 1
     assert started == [[fresh]]
     rows = _requests(dbfile)
-    # Both late ones are claimed with no outcome: no pass, now or later.
+    # Both late ones are claimed as expired: no pass, now or later, and the web reads no answer.
     assert len(rows) == 3 and all(r["claimed_at"] for r in rows)
-    assert [r["outcome"] for r in rows] == [None, None, None]
+    assert [r["outcome"] for r in rows] == [None, "expired", "expired"]
     # The one from ahead of the clock, once the clock reaches it, starts nothing either.
     assert polls.answer_pass_requests(dbfile, start=started.append, now=now + 3600) == 0
     assert started == [[fresh]]
@@ -441,3 +441,57 @@ def test_a_tick_skipped_by_a_hand_run_owes_nothing(daemon):
     clock["now"] += 20 * 60
     poll()
     assert passes == [None]                             # the click is that pass, still due
+
+
+@pytest.mark.parametrize("last,outcome,want", [
+    # 5 minutes before launch: the request is refused, so the forced launch pass runs after it.
+    (10 - 5 / 60, "too_soon", [None]),
+    # 30 h before: the request is the scheduled pass, due anyway; the launch forces no second one.
+    (10 - 30, "started", [None]),
+    # 1 h before: the request runs its pass; the launch forces no second one.
+    (10 - 1, "started", ["requested"]),
+])
+def test_a_launch_tick_skipped_by_a_request_forces_its_run_now_pass_only_if_none_ran(
+        monkeypatch, tmp_path, last, outcome, want):
+    # --run-now, and a request that takes the lock before the launch tick.
+    import threading
+    dbfile = _db(tmp_path, [(last, None)])
+    with sqlite3.connect(dbfile) as conn:
+        conn.execute("INSERT INTO runtime_settings (id, provider_backend) VALUES (1, 'ollama')")
+    _request(dbfile, _stamp(time.time()))
+    passes = []
+    monkeypatch.setattr(run, "run_once", lambda *, db_path, trigger=None, on_start=None, **_: (
+        passes.append(trigger), _fake_pass(db_path, trigger, on_start)))
+    monkeypatch.setattr(run, "_clock", lambda: NOW)
+    launch_tried, threads = threading.Event(), []
+    waits = run.requested_pass_waits
+
+    def held(*a, **k):                                  # the request holds the lock till then
+        assert launch_tried.wait(10)
+        return waits(*a, **k)
+    monkeypatch.setattr(run, "requested_pass_waits", held)
+    monkeypatch.setattr(run, "_run_scheduler", lambda job: launch_tried.set())
+
+    class _Thread(threading.Thread):
+        def start(self):
+            threads.append(self)
+            super().start()
+    monkeypatch.setattr(run.threading, "Thread", _Thread)
+    monkeypatch.setattr(run, "_start_check_loop", lambda tick: tick())   # each poll fires at once
+    run.main(["--db", dbfile, "--env", str(tmp_path / "none.env"), "--run-now"])
+    threads[0].join(10)
+    assert _outcomes(dbfile) == [outcome] and passes == want
+
+
+def test_a_failed_started_answer_is_logged_and_the_pass_goes_on(monkeypatch, tmp_path, caplog):
+    for stage in ("run_fetch", "run_requirements"):
+        monkeypatch.setattr(run.pipeline, stage, lambda *a, **k: 0)
+    dbfile = _db(tmp_path)
+
+    def broken(_run_id):
+        raise sqlite3.OperationalError("database is locked")
+    with caplog.at_level(logging.ERROR):
+        run.run_once(db_path=dbfile, trigger="requested", on_start=broken)
+    assert "could not record that the pass started" in caplog.text
+    with sqlite3.connect(dbfile) as conn:
+        assert conn.execute("SELECT status FROM pass_records").fetchall() == [("ok",)]
