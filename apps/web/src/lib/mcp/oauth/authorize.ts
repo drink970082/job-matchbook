@@ -20,7 +20,8 @@ import { CODE_TTL_MS, hashToken, newToken } from '@/lib/mcp/oauth/tokens'
 const PENDING_TTL_MS = 10 * 60_000
 // The pending requests a full minute of the limit opens, kept 10 minutes: the store never fills.
 const MAX_PENDING = LIMITS.authorize_get * 10
-const MAX_STATE = 1000
+// Google's state runs past 1000 characters; 8 KB stays inside Node's 16 KB request-head limit.
+const MAX_STATE = 8192
 const CHALLENGE = /^[A-Za-z0-9_-]{43}$/ // base64url of a SHA-256, unpadded
 const ALLOWED_SCOPES = new Set(['read', 'read_write', 'offline_access'])
 
@@ -100,7 +101,7 @@ function consentPage(id: string, p: Pending, problem: string | null, status = 20
         + '<fieldset><legend>It may</legend>'
         + `<label><input type="radio" name="scope" value="read_write"${checked('read_write')}> Read and write: also record applications and change sources</label>`
         + `<label><input type="radio" name="scope" value="read"${checked('read')}> Read only</label></fieldset>`
-        + '<label for="code">Connect code, from Job Matchbook on your computer: Settings, Connect an AI client</label>'
+        + '<label for="code">Connect code, from Job Matchbook on your computer: Settings, Connect a hosted AI client, Make a connect code</label>'
         + '<input type="text" id="code" name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="12" placeholder="XXXX-XXXX">'
         + '<div><button type="submit" name="decision" value="approve">Approve</button>'
         + '<button type="submit" name="decision" value="deny">Deny</button></div></form>'
@@ -138,12 +139,13 @@ async function authorizeGet(req: Request, pub: PublicUrl, cimd: CimdDeps): Promi
     const requested = q.get('redirect_uri')
     const redirect = requested && client.redirect_uris.some((r) => redirectMatches(requested, r)) ? requested : null
     if (!redirect) return errorPage(400, 'The redirect address is not one this client registered.')
-    const sent = q.get('state')
-    const state = sent !== null && sent.length <= MAX_STATE ? sent : null
+    const state = q.get('state')
+    // An error sent back without the client's state is one the client cannot match, so it shows its own
+    // error and hides this one: a state over the cap gets the error page.
+    if (state !== null && state.length > MAX_STATE) return errorPage(400, `The client's request is not valid: state is over ${MAX_STATE} characters.`)
     const fail = (error: string, description: string) => (isLoopback(redirect)
         ? errorPage(400, `The client's request is not valid: ${description}.`)
         : redirectTo(redirect, { error, error_description: description, state }, pub.url))
-    if (sent !== state) return fail('invalid_request', 'state is too long')
     if (q.get('response_type') !== 'code') return fail('unsupported_response_type', 'response_type is code')
     const challenge = q.get('code_challenge')
     if (q.get('code_challenge_method') !== 'S256' || !challenge || !CHALLENGE.test(challenge)) {
@@ -195,7 +197,7 @@ async function authorizePost(req: Request, pub: PublicUrl): Promise<Response> {
         count('wrong_code', now)
         // One answer whether no code is live or this one is wrong: a guess learns nothing.
         return consentPage(id, { ...p, scope }, 'This is not a live connect code. In Job Matchbook on your computer, open Settings, '
-            + 'Connect an AI client, make a connect code, and enter it here within 10 minutes.', 400)
+            + 'Connect a hosted AI client, make a connect code, and enter it here within 10 minutes.', 400)
     }
     pending.delete(id)
     // The client may have been dropped since the page was shown; then there is nothing to approve.

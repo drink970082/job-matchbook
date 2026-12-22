@@ -410,11 +410,22 @@ describe('authorize', () => {
         ['another resource', { resource: 'https://evil.example/mcp' }, 'invalid_target'],
         ['the origin as resource', { resource: OWN }, 'invalid_target'],
         ['an unknown scope', { scope: 'read_write admin' }, 'invalid_scope'],
-        ['a state too long', { state: 'x'.repeat(1001) }, 'invalid_request'],
     ])('once the client is known, %s goes back to it with the error, state and iss', async (_, over, error) => {
         const res = await fetchFn(query(await client(), over))
         const p = new URL(res.headers.get('location')!).searchParams
-        expect([res.status, p.get('error'), p.get('iss'), p.get('state')]).toEqual([302, error, OWN, 'state' in over ? null : 'st'])
+        expect([res.status, p.get('error'), p.get('iss'), p.get('state')]).toEqual([302, error, OWN, 'st'])
+    })
+
+    test("a long state (Google's) is kept; one over 8192 characters is an error page, never a redirect without it", async () => {
+        const id = await client()
+        const long = 'g'.repeat(8192)
+        const ok = await fetchFn(query(id, { state: long }))
+        expect(ok.status).toBe(200)
+        const over = await fetchFn(query(id, { state: long + 'g' }))
+        expect([over.status, over.headers.get('location')]).toEqual([400, null])
+        expect(await over.text()).toContain('state is over 8192 characters')
+        const bad = new URL((await fetchFn(query(id, { state: long, response_type: 'token' }))).headers.get('location')!).searchParams
+        expect([bad.get('error'), bad.get('state')]).toEqual(['unsupported_response_type', long])
     })
 
     test('the consent page forbids framing and scripts, escapes the client name, and preselects the asked scope', async () => {
