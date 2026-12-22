@@ -939,7 +939,7 @@ through Prisma and writes only through Server Actions.
     preferences (target roles / open to / not interested) with the maximum required years
     (blank = no experience cut, told apart from 0); it says that work in neither
     target roles nor open to, or one main duty in not interested, can be cut, and that
-    triage waits for a target role. One Save sends the fields the user edited
+    triage waits for a target role. A block pasted into one of the three lists adds one entry per line, without a leading bullet or number, up to 30 entries; the form says how many it left out. One Save sends the fields the user edited
     through `setCandidateProfile` (actor `web`; §9 "A profile save"); it loads with
     `getCandidateProfile`. The whole form is
     read-only while a load, a save or a confirmation runs. "Discard changes" drops the edits
@@ -1004,10 +1004,13 @@ through Prisma and writes only through Server Actions.
     `apps/web/templates/mcp/` (`lib/mcp/templates.ts`). The connection templates each point at
     `http://127.0.0.1:3001/mcp` with a bearer key (Claude Desktop through `npx mcp-remote`,
     ChatGPT through the tunnel, Claude Code, the Codex CLI and Gemini CLI by a one-time terminal
-    command) and show no key. The texts to give a client ("Set me up", "Log an application", "Update
+    command) and show no key. The texts to give a client ("Set me up", "Fill in my profile", "Log an application", "Update
     statuses from my email", "Catch up from older email") carry the rules of the server instructions in the user's words, since a
     client may not show those. "Set me up" ends with `get_setup_status` and names the two
-    steps only the user can do, in the web: the AI provider and the confirmation. The catch-up is
+    steps only the user can do, in the web: the AI provider and the confirmation. "Fill in my profile" also
+    works in a client with no connection: the client reads the resumes the user attaches there, asks
+    what a resume cannot say, and saves over MCP after the user agrees or prints each field to paste. No resume reaches
+    the product. Both texts ask for every profile field. The catch-up is
     for a first connection: every application still at Applied, each searched from its date
     applied onwards in the client's own mail (the product reads none), proposed in batches.
 - **The fixed word lists**, each in its owner's module: §8, "Enums".
@@ -2198,6 +2201,9 @@ changes it.
 | CSV import runs in chunked transactions | `apps/web/src/__tests__/actions.int.test.ts::importApplicationsCSV handles a >100-row import spanning two chunk transactions` |
 | A read key reaches no MCP write path; a `read_write` key lists the write tools | `apps/web/src/__tests__/mcp-write.int.test.ts::a read_write key lists the write tools; a read key lists none and its write call writes nothing` |
 | The texts Settings offers to copy carry the rules of the server instructions | `apps/web/src/lib/__tests__/mcp-templates.test.ts::the texts to copy carry the rules of the server instructions (#477)` |
+| "Set me up" and "Fill in my profile" ask for every profile field | `apps/web/src/lib/__tests__/mcp-templates.test.ts::both profile texts ask for every profile field, the fill-in text by its name in the form (#555)` |
+| The fill-in text guesses nothing and saves only after the user agrees | `apps/web/src/lib/__tests__/mcp-templates.test.ts::the fill-in text guesses nothing, says what a title word drops, and saves only once the user agrees (#555)` |
+| A pasted block adds one entry per line to a preference list | `apps/web/src/components/__tests__/CandidateProfileForm.test.tsx::a pasted block adds one entry per line to each preference list, commas and all (#555)` |
 | MCP serves no prompt, to either key | `apps/web/src/__tests__/mcp.int.test.ts::no prompt is served to either key (#476)` |
 | The write instructions carry the rules on duplicates, guessing, email text and the go-ahead | `apps/web/src/__tests__/mcp-write.int.test.ts::the write instructions carry the rules on duplicates, guessing, email text and the go-ahead (#476)` |
 | `list_jobs` says that a partial or failed read is never "no jobs" | `apps/web/src/__tests__/mcp.int.test.ts::list_jobs says that a partial or failed read is not an empty one (#476)` |

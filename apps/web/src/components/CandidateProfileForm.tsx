@@ -8,7 +8,7 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { getCandidateProfile, setCandidateProfile } from '@/lib/profile-actions'
 import {
-    BLANK_PROFILE, DEGREES, PROFILE_FIELDS, SECURITY_CLEARANCES, WORK_AUTHORIZATIONS, type Education, type Experience,
+    BLANK_PROFILE, DEGREES, FIELD_LABELS, MAX_PREFERENCES, PROFILE_FIELDS, SECURITY_CLEARANCES, WORK_AUTHORIZATIONS, type Education, type Experience,
     type ProfileField, type ProfileFields, type ProfileView, highestDegree, sameValue, validateProfilePatch,
 } from '@/lib/candidate-profile'
 import { Help, ListEditor } from './ProfileEditors'
@@ -20,16 +20,6 @@ import { toast } from 'sonner'
 const isRemote = (l: string) => l.trim().toLowerCase() === 'remote'
 const lines = (t: string) => t.split('\n').map((l) => l.trim()).filter(Boolean)
 
-// How the form's messages name each field.
-const FIELD_LABELS: Record<ProfileField, string> = {
-    title_include: 'Title must contain one of', title_exclude: 'Title must not contain',
-    max_age_days: 'Drop postings older than (days)', locations: 'Locations',
-    work_authorization: 'Work authorization', security_clearance: 'Security clearance',
-    exclude_internships: 'Exclude internships and co-ops', exclude_contract: 'Exclude contract / part-time / temporary',
-    min_base_salary: 'Minimum annual base salary (USD)', education: 'Education', experience: 'Experience',
-    max_required_years: 'Most years of experience a posting may require',
-    target_roles: 'Target roles', open_to: 'Open to', not_interested: 'Not interested',
-}
 const label = (f: ProfileField) => `"${FIELD_LABELS[f]}"`
 const named = (message: string) => message.replace(/^\w+/, (k) => (k in FIELD_LABELS ? label(k as ProfileField) : k))
 
@@ -389,14 +379,14 @@ export function CandidateProfileForm() {
                     matches. A posting can also be cut when its main work is in neither Target roles nor Open to, so
                     list every kind of work you would accept. One that requires more years of experience than the
                     maximum you set is cut too. Triage runs once you name a target role; until then those postings
-                    wait, in progress.
+                    wait, in progress. In the three lists you can paste several entries at once, one per line.
                 </p>
                 <div className="grid gap-4 sm:grid-cols-3">
-                    <ListEditor id="j-target" label="Target roles" items={d.target_roles} onChange={(v) => set('target_roles', v)}
+                    <ListEditor id="j-target" max={MAX_PREFERENCES} label="Target roles" items={d.target_roles} onChange={(v) => set('target_roles', v)}
                         placeholder="e.g. Backend engineer" help="The roles you want most." />
-                    <ListEditor id="j-open" label="Open to" items={d.open_to} onChange={(v) => set('open_to', v)}
+                    <ListEditor id="j-open" max={MAX_PREFERENCES} label="Open to" items={d.open_to} onChange={(v) => set('open_to', v)}
                         placeholder="e.g. Data platform" help="Other work you would accept. Work in neither list can be cut." />
-                    <ListEditor id="j-not" label="Not interested" items={d.not_interested} onChange={(v) => set('not_interested', v)}
+                    <ListEditor id="j-not" max={MAX_PREFERENCES} label="Not interested" items={d.not_interested} onChange={(v) => set('not_interested', v)}
                         placeholder="e.g. Sales engineering" help="One main duty in this list can be enough for a cut, even if the rest matches." />
                 </div>
                 <Help>The questions about these lists and about the years below were checked on a private sample

@@ -39,4 +39,5 @@ test('the checklist step opens "Connect an AI client" in Settings, which holds t
     await expect(section.getByText('gemini mcp add --scope user')).toBeVisible()
     await section.getByText('Texts to give your client').click()
     await expect(section.getByText('Set me up in Job Matchbook.')).toBeVisible()
+    await expect(section.getByText('Help me fill in my Job Matchbook candidate profile.')).toBeVisible()
 })

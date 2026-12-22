@@ -256,8 +256,8 @@ skill's add script reads the same file (or `ATS_API_KEY`) for the web's `/api/v1
 `ATS_API_URL` overrides its address (default `http://127.0.0.1:3000`).
 
 **2. Connect a client.** In the web app, Settings, "Connect an AI client" has the commands
-below, a Claude Desktop config, and texts to give your client (set me up, log an
-application, update statuses from my email, catch up from older email), each with a Copy button. They are the files in
+below, a Claude Desktop config, and texts to give your client (set me up, fill in my
+profile from my resumes, log an application, update statuses from my email, catch up from older email), each with a Copy button. They are the files in
 [`apps/web/templates/mcp/`](../apps/web/templates/mcp/).
 
 Claude Code, Codex CLI or Gemini CLI on the same machine:
