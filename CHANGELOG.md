@@ -7,6 +7,15 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **An AI client can store one posting it found (#570, X5)**: the MCP write tool `add_posting`
+  takes a posting's URL, company, title and the text the client read (nothing is fetched) and
+  stores it in progress, so both stages judge it like any other; `cut_reason` records the
+  operator's cut with it. A job URL on greenhouse, lever, ashby, smartrecruiters or workable is
+  stored under that board's id, so the board or the feed meets the same row later and closes it
+  as its own; any other URL has the source `client`, which nothing closes. A posting already stored
+  with that id or URL is returned with its state and application, unchanged. The Jobs page and
+  `source_lifecycle` say it was added by an AI client. Schema: `job_postings.added_by`, additive
+  (`make db-push`).
 - **A Workday board walled past its first page is read on in the browser (#580)**: with browser
   sources on, a bot wall on a later list page or on a detail call no longer ends the board after
   the postings plain HTTP read. The rest is read through the career page from that request on.

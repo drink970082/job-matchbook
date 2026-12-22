@@ -8,7 +8,9 @@ import { Refusal, refused } from '@/lib/refusal'
 import { sourceLifecycleSummary } from '@/lib/source-lifecycle'
 import { checkedActor, likeLiteral } from '@/lib/action-helpers'
 import { checkedDate, createApplication, duplicateError, findDuplicate, unlinkedApplications, CATEGORY_FALLBACK } from '@/lib/application-rules'
-import { bestApplication } from '@/lib/application-match'
+import { bestApplication, urlIdentity } from '@/lib/application-match'
+import { postingKey } from '@/lib/posting-url'
+import { CLIENT_SOURCE } from '@/lib/sources'
 import { POSTING_STATES, STATE_SQL } from '@/lib/posting-state.mjs'
 import { postingReason } from '@/lib/posting-reason'
 
@@ -76,7 +78,7 @@ const PROFILE_VERSION_SQL = `CASE WHEN j.state='complete' THEN j.profile_version
 const POSTING_COLUMNS = [
     'id', 'source', 'external_id', 'company_slug', 'company_name', 'job_title', 'location',
     'job_url', 'description', 'verdict', 'verdict_at', 'application_id',
-    'created_at', 'posted_at', 'source_state', 'source_last_seen_at',
+    'created_at', 'posted_at', 'added_by', 'source_state', 'source_last_seen_at',
     'source_absent_count', 'source_last_check_attempted_at', 'source_last_checked_at',
     'source_last_check_outcome', 'source_last_check_error_category',
 ] as const satisfies readonly (keyof Prisma.job_postingsGetPayload<{}>)[]
@@ -392,4 +394,88 @@ export async function undoOverride(jobId: number, change: number) {
         const now = await tx.overrides.findUnique({ where: { job_posting_id: jobId } })
         return writeOverride(tx, jobId, now, earlier, 'web')
     })
+}
+
+// --- A posting an AI client found (#570, docs/specs/2026-12-22-add-posting.md) ------------------
+// One posting from the client's own text: nothing is fetched for it. A job URL that carries its
+// board adapter's id gets that board's key (lib/posting-url.ts), so a later list of the board, or
+// the feed, meets the same row; any other URL is a `client` posting keyed by its URL identity. A
+// stored posting with that key, or with the same URL identity, is the answer, and nothing is
+// written. The title lists and the maximum age do not apply: they choose what a pass collects.
+// Both stages do: it is stored in progress, as every new posting is. `cut_reason` stores the
+// human's cut with it, in the same transaction, as setOverride does.
+
+export interface NewPosting {
+    url: string
+    company_name: string
+    job_title: string
+    description: string
+    location?: string
+    posted_at?: string
+    cut_reason?: string
+}
+
+const MAX_POSTING_DESCRIPTION = 100_000
+const MAX_POSTING_FIELD = 300
+
+function postingField(value: unknown, name: string, max = MAX_POSTING_FIELD): string {
+    const text = typeof value === 'string' ? value.trim() : ''
+    if (!text) throw new Refusal(`${name} is required`)
+    if (text.length > max) throw new Refusal(`${name} is over ${max} characters`)
+    return text
+}
+
+async function findStoredPosting(tx: Prisma.TransactionClient, key: { source: string; external_id: string }, identity: string) {
+    const byKey = await tx.job_postings.findUnique({ where: { source_external_id: key }, select: { id: true } })
+    if (byKey) return { id: byKey.id, matched_by: 'key' as const }
+    // The same page stored under another key: a board's row of a Workday posting, say.
+    const rows = await tx.job_postings.findMany({ select: { id: true, job_url: true }, orderBy: { id: 'asc' } })
+    const byUrl = rows.find((r) => urlIdentity(r.job_url) === identity)
+    return byUrl ? { id: byUrl.id, matched_by: 'url' as const } : null
+}
+
+export async function addPosting(input: NewPosting, actor: Actor = 'mcp') {
+    try {
+        checkedActor(actor)
+        const url = postingField(input?.url, 'url', 2000)
+        const identity = urlIdentity(url)
+        if (!identity) throw new Refusal('url must be an http(s) URL')
+        const fields = {
+            company_name: postingField(input.company_name, 'company_name'),
+            job_title: postingField(input.job_title, 'job_title'),
+            description: postingField(input.description, 'description', MAX_POSTING_DESCRIPTION),
+            location: input.location?.trim() ? postingField(input.location, 'location') : null,
+            posted_at: input.posted_at === undefined ? null : checkedDate(input.posted_at),
+        }
+        const cut = input.cut_reason?.trim() || null
+        if (cut && cut.length > MAX_OVERRIDE_REASON) throw new Refusal(`cut_reason is over ${MAX_OVERRIDE_REASON} characters`)
+        const board = postingKey(url)
+        const key = board ? { source: board.source, external_id: board.external_id } : { source: CLIENT_SOURCE, external_id: identity }
+
+        type Answer = { success: true; data: { added: boolean; id: number; matched_by: 'key' | 'url' | null } }
+        const write = () => prisma.$transaction(async (tx): Promise<Answer> => {
+            const stored = await findStoredPosting(tx, key, identity)
+            if (stored) return { success: true as const, data: { added: false, ...stored } }
+            const at = new Date().toISOString()
+            const row = await tx.job_postings.create({ data: {
+                ...key, company_slug: board?.slug ?? null, job_url: url, ...fields, created_at: at, added_by: actor,
+            } })
+            const { description, ...shown } = row
+            await tx.audit_log.create({ data: {
+                at, actor, action: 'add', entity: 'job_postings', entity_id: row.id,
+                payload: JSON.stringify({ ...shown, description_chars: Array.from(description).length }),
+            } })
+            if (cut) await writeOverride(tx, row.id, null, { decision: 'cut', reason: cut, actor }, actor)
+            return { success: true as const, data: { added: true, id: row.id, matched_by: null } }
+        })
+        try {
+            return await write()
+        } catch (error) {
+            // A pass stored the same key since the read: that row is the answer.
+            if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') return await write()
+            throw error
+        }
+    } catch (error) {
+        return refused(error)
+    }
 }

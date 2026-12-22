@@ -97,7 +97,8 @@ Two ingestion paths feed the same `job_postings` table: the **watchlist** (compa
 you curate, fetched in full) and an optional **discovery feed** (a broad listing
 stream resolved back to boards, JD fetched with the same adapters). Both dedup on
 `(source, external_id)` of the underlying board, so the feed is a *transport*, never
-a `source`.
+a `source`. An AI client can also store one posting it found, with the text it read (MCP
+`add_posting`, §9 "A posting an AI client found"); nothing is fetched for it.
 
 Both paths run the scope filter and, once the profile is confirmed, the deterministic
 requirements gate before a posting is stored, so a miss costs no provider call and is stored the same way on either path
@@ -999,11 +1000,12 @@ through Prisma and writes only through Server Actions.
   `get_job_description`, `list_applications`, `get_application`,
   `get_application_notes`, `list_application_history`, `suggest_application_links`,
   `list_sources`, `get_setup_status`, `get_candidate_profile`, `get_source_settings`. A `read_write` key adds
-  ten write tools (`lib/mcp/write-tools.ts`): `record_application`, `mark_job_applied`, `link_application`,
+  eleven write tools (`lib/mcp/write-tools.ts`): `record_application`, `mark_job_applied`, `link_application`,
   `update_application_status`, `update_application_notes` (appends after a blank line, reading and
   writing the notes in one transaction, `appendApplicationNotes`), `override_job`,
   `set_candidate_profile` and `set_source_settings` (both refuse an unknown parameter by name; the other tools ignore one),
-  `add_source`, `remove_source`. No prompt is served:
+  `add_source`, `remove_source`, `add_posting` (one posting the client found, §9 "A posting an AI client
+  found"). No prompt is served:
   whether a user sees one depends on the client, so every rule is in the server instructions or
   in the tool it concerns. Each write calls the action the web writes
   with, stamped `actor='mcp'`. `add_source` runs the action's dry run, then waits up to
@@ -1221,7 +1223,7 @@ application links to at most one posting.
 
 `job_postings.source_state` is `unknown`, `available`, or `closed`; only `closed` makes
 the state `closed` (§9). New exact source listings begin `available` with a source-seen
-time; legacy/manual rows begin `unknown`. The last-seen time may advance from an exact
+time; legacy rows and a posting an AI client added (`added_by` `mcp`) begin `unknown`. The last-seen time may advance from an exact
 listing or detail observation. Detail-check attempt time advances on every detail check and on
 a closure by absence; the conclusive-check time advances only for a verified `found` or `confirmed_closed`
 result. Inconclusive errors preserve the last confirmed state/time and use a fixed safe
@@ -1685,6 +1687,22 @@ to other adapters.
   - The web gives each of these writes 10 seconds and reads the list again whatever the
     answer; one with no answer says that it may have been stored ("A failed write says what
     is known").
+- **A posting an AI client found** (`addPosting`, MCP `add_posting`, #570,
+  [design](specs/2026-12-22-add-posting.md)): one posting per call, with the text the client
+  read; nothing is fetched (N6), and the text is untrusted like every description. A job URL that
+  carries its board adapter's id (greenhouse, lever, ashby, smartrecruiters, workable;
+  `lib/posting-url.ts`, the key the feed's `resolve_url` derives, one fixture for both) is stored
+  under that board's `(source, external_id)` and `company_slug`, so the board's later list or the
+  feed meets the same row and closure treats it as that board's posting. Any other URL is stored
+  under the source `client` with its `urlIdentity` as `external_id`: no source reads it, nothing
+  closes it, and `source_lifecycle.source_read` is false. A stored posting with that key, or with
+  the same URL identity, is the answer (`added` false, `matched_by` `key` or `url`, its state and
+  application), and nothing is written. A new one is stored in progress with `added_by` `mcp` and
+  an `add` audit row of entity `job_postings` (the description only counted); the title lists and
+  the maximum age do not apply, both stages do. `cut_reason` stores a `cut` override with it, in
+  the same transaction. `source_lifecycle.added_by_client_at` dates it; the Jobs row and the
+  posting say "Added by an AI client". A Workday, iCIMS, Pinpoint, Phenom, Oracle, Jobvite or
+  recipe URL is a `client` posting, and a later collection of its board stores a second row.
 - **`markJobApplied(id, category, actor?, { date?, createNew? })`** takes a posting in any state or
   none, so one that closed, was cut or got its verdict after the list loaded can still be marked:
   that the user applied is a fact. It refuses a missing posting, one that has an application
@@ -2491,6 +2509,15 @@ changes it.
 | Postings that always fail stop no other | `apps/worker/tests/test_requirements_pipeline.py::test_postings_that_always_fail_stop_no_other_and_take_turns` |
 | A stored failure of any category is retried, one from before #442 included | `apps/worker/tests/test_requirements_pipeline.py::test_a_stored_failure_of_any_category_is_retried` |
 | A dead triage provider trips the breaker | `apps/worker/tests/test_triage.py::test_run_triage_breaker_trips_on_a_dead_backend` |
+| MCP `add_posting` stores a board posting under its board key, in progress, added by a client and audited; the title lists and age do not apply | `apps/web/src/__tests__/mcp-write.int.test.ts::add_posting stores a board posting under its board key, in progress, added by a client and audited` |
+| MCP `add_posting` returns the stored posting with that key, its state and application, and writes nothing | `apps/web/src/__tests__/mcp-write.int.test.ts::add_posting answers with the stored board row, its state and application, and changes nothing` |
+| MCP `add_posting` meets a stored posting by URL identity | `apps/web/src/__tests__/mcp-write.int.test.ts::add_posting meets a stored posting by its URL when the URL carries no board key (a Workday row)` |
+| A URL on no board we read is a `client` posting, stored once | `apps/web/src/__tests__/mcp-write.int.test.ts::add_posting stores a URL on no board we read as a client posting that nothing closes, once` |
+| MCP `add_posting` with `cut_reason` stores the human cut | `apps/web/src/__tests__/mcp-write.int.test.ts::add_posting with cut_reason stores the human cut with it` |
+| A read key does not list `add_posting`, and its call writes nothing | `apps/web/src/__tests__/mcp-write.int.test.ts::a read_write key lists the write tools; a read key lists none and its write call writes nothing` |
+| The web and the feed derive one key from a job URL | `apps/worker/tests/test_posting_url_cases.py::test_the_feed_derives_the_key_add_posting_stores` |
+| A later board list meets an added posting and changes only what it saw | `apps/worker/tests/test_added_posting.py::test_a_later_board_collection_meets_the_added_row_and_changes_only_what_it_saw` |
+| Closure reads an added board posting and never a `client` one | `apps/worker/tests/test_added_posting.py::test_closure_reads_an_added_board_posting_and_never_a_client_one` |
 | MCP sets and clears an override, and answers with the resulting state | `apps/web/src/__tests__/mcp-write.int.test.ts::override_job sets and clears through the action` |
 | MCP says that kept is not known to be closed, never that it is open | `apps/web/src/__tests__/mcp.int.test.ts::kept is described as not known to be closed, never as open, to both keys (#481)` |
 | A kept row says when it was last seen, after 7 days with no sighting and no conclusive check | `apps/web/src/components/__tests__/DiscoveredJobsTable.test.tsx::a kept posting neither seen nor conclusively checked in 7 days says when it was last seen` |

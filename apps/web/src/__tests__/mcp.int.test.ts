@@ -376,8 +376,8 @@ test('a posting has exactly these fields in every tool that returns one (#480)',
     const posting = (await call('get_job', { job_id: job.id })).data
     expect(Object.keys(posting).sort()).toEqual(fields)
     expect(Object.keys((await call('list_jobs')).data.items[0]).sort()).toEqual(fields)
-    expect(Object.keys(posting.source_lifecycle).sort()).toEqual(['last_check_attempted_at', 'last_check_error_category',
-        'last_check_outcome', 'last_checked_at', 'last_seen_at', 'state'])
+    expect(Object.keys(posting.source_lifecycle).sort()).toEqual(['added_by_client_at', 'last_check_attempted_at',
+        'last_check_error_category', 'last_check_outcome', 'last_checked_at', 'last_seen_at', 'source_read', 'state'])
     expect(Object.keys(posting.applied_match).sort()).toEqual(
         ['application_url', 'company_name', 'date_applied', 'id', 'job_title', 'match', 'status'])
     const [{ suggestions }] = (await call('suggest_application_links')).data.applications

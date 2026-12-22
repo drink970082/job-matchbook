@@ -1,0 +1,27 @@
+{
+  "_comment": "A job URL -> the (source, slug, external_id) add_posting stores, or null: the client source. Web lib/posting-url.ts derives each; the worker's feed resolve_url must derive the same key for each non-null one (test_posting_url_cases.py).",
+  "cases": [
+    ["https://boards.greenhouse.io/acme/jobs/4012345", ["greenhouse", "acme", "4012345"]],
+    ["https://job-boards.greenhouse.io/acme/jobs/4012345?gh_src=abc", ["greenhouse", "acme", "4012345"]],
+    ["https://job-boards.eu.greenhouse.io/acme/jobs/77", ["greenhouse", "acme", "77"]],
+    ["https://jobs.lever.co/acme/0b9e8a3c-1d2f-4a5b-8c7d-6e5f4a3b2c1d", ["lever", "acme", "0b9e8a3c-1d2f-4a5b-8c7d-6e5f4a3b2c1d"]],
+    ["https://jobs.lever.co/acme/0b9e8a3c-1d2f-4a5b-8c7d-6e5f4a3b2c1d/apply", ["lever", "acme", "0b9e8a3c-1d2f-4a5b-8c7d-6e5f4a3b2c1d"]],
+    ["https://jobs.ashbyhq.com/Rose%20Rocket/3f2e1d0c-9b8a-4765-a432-10fedcba9876/application", ["ashby", "Rose Rocket", "3f2e1d0c-9b8a-4765-a432-10fedcba9876"]],
+    ["https://jobs.smartrecruiters.com/Acme/744000012345678", ["smartrecruiters", "Acme", "744000012345678"]],
+    ["https://apply.workable.com/scitec/j/301788B4BF/apply", ["workable", "scitec", "301788B4BF"]],
+    ["https://jobs.smartrecruiters.com/Acme/744000012345678-software-engineer", null],
+    ["https://careers.smartrecruiters.com/Acme/744000012345678", null],
+    ["https://boards.greenhouse.io/acme", null],
+    ["https://boards.greenhouse.io/embed/job_app?token=4012345", null],
+    ["https://jobs.lever.co/acme", null],
+    ["https://jobs.lever.co/acme/not-a-uuid", null],
+    ["https://apply.workable.com/scitec/", null],
+    ["https://acme.wd5.myworkdayjobs.com/en-US/External/job/Remote/Engineer_R123", null],
+    ["https://jpmc.fa.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1001/job/210706680", null],
+    ["https://jobs.jobvite.com/acme/job/oAbC123", null],
+    ["https://acme.pinpointhq.com/en/postings/1234", null],
+    ["https://careers.acme.com/jobs/1234?gh_jid=4012345", null],
+    ["ftp://boards.greenhouse.io/acme/jobs/1", null],
+    ["not a url", null]
+  ]
+}

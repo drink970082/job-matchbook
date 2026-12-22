@@ -81,6 +81,12 @@ export function JobDetailModal({ onClose, job, onMarkApplied, onNotInterested, o
 
                     <div className="rounded-md border p-3 space-y-1.5">
                         <div className="text-xs font-semibold text-muted-foreground">Source evidence</div>
+                        {job.source_lifecycle.added_by_client_at && (
+                            <p className="text-sm">
+                                Added by an AI client {sourceDate(job.source_lifecycle.added_by_client_at)}
+                                {!job.source_lifecycle.source_read && '. No source lists it, so it is never closed: check its link.'}
+                            </p>
+                        )}
                         {job.source_lifecycle.state !== 'unknown' && (
                             <div className="flex flex-wrap items-center gap-2 text-sm">
                                 <Badge variant="outline">{job.source_lifecycle.state === 'available'

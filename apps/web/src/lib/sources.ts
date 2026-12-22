@@ -35,3 +35,7 @@ export function givesPostedDates(source: string, recipe: string | null): boolean
     return false
   }
 }
+
+// The source of a posting an AI client added (add_posting) from a URL on no board we read: no
+// source lists or checks it, so nothing closes it. Its external_id is the URL's identity.
+export const CLIENT_SOURCE = 'client'

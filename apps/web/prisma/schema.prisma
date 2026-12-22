@@ -31,7 +31,7 @@ model applications {
 
 model job_postings {
   id              Int           @id @default(autoincrement())
-  source          String // any VALID_SOURCES board (src/lib/sources.ts, 11 watchlist-capable) or feed-only oracle | jobvite
+  source          String // any VALID_SOURCES board (src/lib/sources.ts, 11 watchlist-capable), feed-only oracle | jobvite, or client (CLIENT_SOURCE: an AI client added it from a URL on no board we read; external_id is that URL's identity)
   external_id     String // id returned by the board
   company_slug    String? // board slug this posting came from (per-board counts and absence closure; null on legacy rows)
   company_name    String
@@ -47,6 +47,7 @@ model job_postings {
   triage_verdict  triage_verdicts?
   override        overrides?
   created_at      String
+  added_by        String? // mcp: an AI client added it (add_posting), never a source; null: a source collected it
   posted_at       String? // the date the source gives, as YYYY-MM-DD; null when it gives none: the web then shows the day of created_at as first seen. Rows stored before #472 can hold that day here
   source_state                    String  @default("unknown") // unknown | available | closed; only closed makes the state closed. No writer sets unknown, but rows carry the default: every reader treats it as not closed
   source_last_seen_at             String? // latest exact identity seen in a listing or detail response
@@ -176,7 +177,7 @@ model watchlist {
 }
 
 // Append-only record of the web's writes (#156, #242): entities watchlist,
-// applications, overrides, candidate_profile, runtime_settings, runtime_secrets (a
+// applications, overrides, job_postings (a posting an AI client added; its description only counted), candidate_profile, runtime_settings, runtime_secrets (a
 // key's name only, never its value) and api_keys (name and scope, never the key or its hash). A removal's payload is the
 // full deleted row (JSON) so the Activity tab can show it. Web writes it; the worker
 // never reads it.

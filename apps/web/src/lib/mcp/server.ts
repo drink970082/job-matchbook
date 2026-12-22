@@ -15,7 +15,7 @@ import { getWatchlist } from '@/lib/watchlist-actions'
 import { getActivityStatus } from '@/lib/activity-actions'
 import { describePass, loginProblem } from '@/lib/pass-record'
 import { loggedOutBackends } from '@/lib/quota'
-import { sanitizeUrl } from '@/lib/sanitize-url'
+import { chars, hasText, postingView, url } from '@/lib/mcp/posting-view'
 import { ToolInputError, data, run } from '@/lib/mcp/result'
 import { sourceSettingsView } from '@/lib/mcp/source-settings-view'
 import { addWriteTools } from '@/lib/mcp/write-tools'
@@ -71,6 +71,8 @@ const WRITE_NOTE =
     "email, a summary) and wait for the operator's go-ahead before writing. " +
     "'Track company X' -> list_sources to rule out a " +
     'duplicate, then add_source with its careers URL, or its known ATS board and slug. ' +
+    "A posting found outside the sources that the operator wants on record -> add_posting with its URL and the " +
+    "page's full text; cut_reason only if they do not want it. " +
     "'Restore that one' (a posting triage or a requirement cut) -> get_job to " +
     "confirm, then override_job(N, 'kept'); 'clear' returns to the stored verdict. " +
     'Onboarding by conversation -> get_setup_status, then get_candidate_profile and ' +
@@ -99,39 +101,6 @@ export function textChunk(value: string | null, offset: number, limit: number, r
     return {
         text, is_null: false, total_chars: chars.length, offset,
         next_offset: hasMore ? next : null, has_more: hasMore, read_tool: readTool,
-    }
-}
-
-const hasText = (value: string | null) => Boolean(value?.trim())
-const chars = (value: string | null) => (value === null ? null : Array.from(value).length)
-const url = (value: string | null) => (value ? sanitizeUrl(value) : value)
-
-// What a client reads of a posting. Each field is named, so a column added to the table stays
-// out until it is added here. The description is only counted, the URL's secret query values are
-// redacted, the source_* columns read as source_lifecycle, and the stored verdict and the
-// override as `state` and `reason`.
-function postingView(p: NonNullable<Awaited<ReturnType<typeof getJobPosting>>>) {
-    return {
-        id: p.id,
-        source: p.source,
-        external_id: p.external_id,
-        company_slug: p.company_slug,
-        company_name: p.company_name,
-        job_title: p.job_title,
-        location: p.location,
-        job_url: url(p.job_url),
-        posted_at: p.posted_at,
-        created_at: p.created_at,
-        state: p.state,
-        reason: p.reason,
-        profile_version: p.profile_version,
-        source_lifecycle: p.source_lifecycle,
-        application_id: p.application_id,
-        applied_match: p.applied_match && { ...p.applied_match, application_url: url(p.applied_match.application_url) },
-        has_description: hasText(p.description),
-        description_is_null: p.description === null,
-        description_chars: chars(p.description),
-        description_read_tool: 'get_job_description',
     }
 }
 
