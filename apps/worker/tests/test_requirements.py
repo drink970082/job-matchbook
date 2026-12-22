@@ -1492,12 +1492,14 @@ def test_a_miscounted_sponsorship_answer_drops_the_citizenship_bar():
     assert _citizenship(jd, True, ["neither", "neither"])["disqualified"] is True
 
 
-def test_a_citizenship_snippet_carries_the_heading_of_its_list():
+@pytest.mark.parametrize("heading", [
+    "Nice to have", "What would set you apart", "Preferred Skills and Experience", "Good to have:",
+    "Nice-to-have skills", "Pluses", "**Nice to have**", "- Preferred Qualifications", "Bonus points:"])
+def test_a_status_in_a_list_of_optional_items_is_not_asked_about(heading):
     snippets = requirements_engine.citizenship_snippets
-    assert snippets("Nice to have\nRust\nGo\nUS citizenship") == ["Nice to have Go US citizenship"]
-    assert snippets("Requirements:\nRust\nGo\nUS citizenship") == ["Requirements: Go US citizenship"]
-    assert snippets("Nice to have\nRust\nRequirements\nGo\nUS citizenship") == [
-        "Requirements Go US citizenship"]
+    assert snippets(f"Requirements:\nRust\n{heading}\nTranslate business requirements\nGo\nUS citizenship") == []
+    assert len(snippets(f"{heading}\nRust\nMinimum Qualifications\nGo\nUS citizenship")) == 1
+    assert len(snippets(f"{heading}\nRust\nOther information\nGo\nMust be a US citizen")) == 1
 
 
 @pytest.mark.parametrize("text", [
@@ -1512,6 +1514,14 @@ def test_a_citizenship_snippet_carries_the_heading_of_its_list():
     "Must be a Canadian citizen or permanent resident of Canada.",
     "Applicants must be Singapore Citizens or Permanent Residents.",
     "You must be a permanent resident of Texas.",
+    "Nice to have: Rust; Go; US citizenship",
+    "Not required: a clearance; US citizenship.",
+    "To work with us you must be a Canadian citizen or permanent resident.",
+    "Candidates must be Israeli citizens or permanent residents.",
+    "Must be a Thai national or permanent resident.",
+    "U.S. citizenship isn\u2019t required.",
+    "No U.S. citizenship requirement.",
+    "U.S. citizens or permanent residents are\npreferred.",
 ])
 def test_more_text_that_is_no_us_citizenship_bar_is_not_asked_about(text):
     assert requirements_engine.citizenship_snippets(text) == []

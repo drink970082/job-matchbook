@@ -408,8 +408,9 @@ person who needs sponsorship and often never says `sponsor`:
    another country, and a sentence that by its own words is no bar (it prefers, says "not required"
    or "may be required", or takes a person who can get an export authorization); that test reads the
    sentence, not the window. A line break ends a sentence here, since the bar is often a bullet with
-   no full stop, so the snippet carries the nearest heading above it: "US citizenship" under "Nice
-   to have" is no bar.
+   no full stop. A bare status in a list of optional items ("Nice to have", "Preferred
+   qualifications") is skipped too: from such a heading to the next one that names requirements,
+   only a sentence that says "must", "required" or "only" is retrieved.
 2. **The model answers one question** over all the snippets, `citizens_only`, in a clause and a
    response key (`citizenship`) that exist only for a posting with such a sentence. It is one answer and not a
    label per snippet because one bar is enough and nothing in them outranks it, and the local
