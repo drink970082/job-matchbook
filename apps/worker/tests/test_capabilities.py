@@ -56,6 +56,8 @@ ONE_POSTING = {
     "workday": ("acme/wd1/Careers", None, {"total": 1, "jobPostings": [
         {"title": "Engineer", "externalPath": "/job/X/J_1"}]}),
     "smartrecruiters": ("acme", None, {"totalFound": 1, "content": [{"id": "1", "name": "Engineer"}]}),
+    "oracle": ("acme.fa.em3.oraclecloud.com/CX_1", None, {"items": [{"TotalJobsCount": 1, "requisitionList": [
+        {"Id": "1", "Title": "Engineer"}]}]}),
     "phenom": ("jobs.example.com/acme", None, {"status": 200, "data": {
         "count": 1, "positions": [{"id": 1, "name": "Engineer"}]}}),
     "icims": ("careers-acme", None, '<li class="iCIMS_JobCardItem"><div class="title">'
@@ -77,7 +79,7 @@ class _Board:
         self.listing, self.details = listing, 0
 
     def get(self, url, params=None, **kw):
-        if not url.endswith(("/postings", "/search", "/list")):
+        if not url.endswith(("/postings", "/search", "/list", "/recruitingCEJobRequisitions")):
             self.details += 1
             return FakeResponse({}, text="")
         past_the_end = (params or {}).get("pr")   # icims asks until a page is empty

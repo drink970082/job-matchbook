@@ -86,7 +86,7 @@ connects Claude Code, Codex, Gemini CLI, Claude Desktop or ChatGPT to the web ap
 
 11 platform adapters: Greenhouse, Lever, Ashby, Workday, SmartRecruiters, Workable,
 Pinpoint, iCIMS, Phenom, Oracle and Jobvite; plus custom HTTP and browser recipes.
-Oracle/Jobvite resolve feed listings rather than per-company watchlist rows.
+Jobvite resolves feed listings rather than per-company watchlist rows.
 
 Next.js 14 / React 18 / Prisma 6 / SQLite web app, which also serves MCP over streamable
 HTTP; Python 3.11 worker (container or native); Docker Compose for the schema push, web,
