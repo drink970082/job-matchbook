@@ -4,7 +4,7 @@
 > divide the load: [`SPEC.md`](./SPEC.md) says what the system *is*,
 > [`PROGRESS.md`](./PROGRESS.md) what's *open*, [`PRINCIPLES.md`](./PRINCIPLES.md)
 > how to *decide*, and this file how to *work*. `make help` lists every command the
-> gates below use; `make check` runs what CI runs on a PR, except the E2E job.
+> gates below use; `make check` runs what CI runs on a PR, except the E2E and Install jobs.
 
 Boot is the read order in `AGENTS.md`. Steps 5 and 6 apply to **every** change; 2–4
 scale with the task. [§7](#7-working-as-a-team-of-sessions) is not a step — it is how sessions
@@ -68,6 +68,7 @@ review is a separate gate on *merging*, not a second verification of the change.
 | Anything but docs | `make check` | Exit 0 |
 | `schema.prisma` | `make check`; **back up `db/applications.db` before destructive changes** (no migration history) | Exit 0 |
 | UI flow | `make test-e2e`, or a manual drive with steps + observed result written down | Observed behavior matches the spec |
+| A compose file, a Dockerfile, `.env.example`, `make up` or `make demo` | On a machine or VM without an install: `make demo`, `tools/install_smoke.sh demo`, `make up`, `tools/install_smoke.sh install` (CI's Install job) | Both print `smoke passed` |
 | Any SPEC §9 behavior/invariant | Update the §9 clause + its invariant→test traceability row | Row points at a real test, same commit |
 | Docs only | `make check-scripts` | Exit 0; links resolve; SPEC/PROGRESS/CHANGELOG stay mutually consistent |
 

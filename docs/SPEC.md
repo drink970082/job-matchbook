@@ -2597,7 +2597,7 @@ native worker, the providers and MCP. The deployment topology is §6.
 `make help` lists every target; [EVALUATION](EVALUATION.md) covers `make eval-requirements`.
 
 - **`make check`** runs what CI runs on a pull request, except the Playwright e2e
-  (`make test-e2e`): the four guards below (`make check-scripts`, the target CI's Web job
+  (`make test-e2e`) and the Install job: the four guards below (`make check-scripts`, the target CI's Web job
   runs), web lint, `prisma generate`, the type check, and both suites with coverage.
 - **Web:** Jest unit (`jest.config.ts`, Prisma mocked via `jest-mock-extended`) +
   integration (`jest.integration.config.ts`, real Prisma over a throwaway SQLite) +
@@ -2609,7 +2609,10 @@ native worker, the providers and MCP. The deployment topology is §6.
   `pyproject.toml`, read by both `make test-coverage` and CI).
 - **CI** (`.github/workflows/ci.yml`): runs both suites and the Playwright
   e2e job on every PR, on pushes to `main` and nightly, with
-  coverage gates, `prisma generate`, web lint and type check, and the four guards below.
+  coverage gates, `prisma generate`, web lint and type check, and the four guards below. Its Install job
+  runs `make demo` and `make up` on a clean runner and checks each with
+  `tools/install_smoke.sh`: the pages, the worker, and MCP `initialize`, `tools/list` and
+  `list_jobs` on the demo. No key, board or model is involved.
 - **Schema-drift guard:** `tools/check_schema_drift.mjs` fails if
   `apps/worker/tests/fixtures/schema.sql` and `apps/web/prisma/schema.prisma` differ in the
   names of their tables and columns or in their indexes (table, columns in order, unique or

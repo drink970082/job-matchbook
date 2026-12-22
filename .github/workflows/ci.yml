@@ -104,3 +104,20 @@ jobs:
           path: apps/web/playwright-report
           retention-days: 7
           if-no-files-found: ignore
+
+  install:
+    name: Install (demo and Docker install)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      # What the README tells a new user to run, on a machine with nothing of ours on it.
+      # No key and no board: the worker starts, and calls neither a job site nor a model.
+      - run: make demo
+      - run: tools/install_smoke.sh demo
+      - run: make up
+      - run: tools/install_smoke.sh install
+      - if: failure()
+        run: |
+          docker ps -a
+          docker compose logs --tail 50 || true
+          docker compose -f docker-compose.demo.yml logs --tail 50 || true

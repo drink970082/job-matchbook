@@ -50,7 +50,7 @@ gh pr create --fill --base main           # CI runs; squash-merge when green
   rule rejects direct pushes to `main`. PRs are squash-merged (one commit per PR on
   `main`) and the branch is deleted automatically.
 - **`main` is protected**: force-pushes and branch deletion are blocked, and history
-  stays linear. All three CI jobs (`Web`, `Worker`, `E2E`) run on every pull request;
+  stays linear. All four CI jobs (`Web`, `Worker`, `E2E`, `Install`) run on every pull request;
   do not merge while one is red, even if GitHub allows it. Long-lived `dev`/`release/*`
   branches are deliberately not used.
 - **Agent sessions** follow the same rules plus a few extra guards (claiming work
