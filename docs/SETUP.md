@@ -363,19 +363,28 @@ Funnel relays the encrypted connection.
 
 3. **Save the public URL** in Settings, "Connect an AI client", "Public URL, for hosted
    clients": `https://box.example.ts.net`, or `https://box.example.ts.net/ats` in the second
-   form. Saving checks it at once from the web, route by route, and says what answered: a
-   route that another app answers, or that answers nothing, is named. While it is set the MCP
-   port also answers the sign-in documents a hosted client looks for; sign-in itself is not
-   built yet (#421), so a hosted client connects with a key. Clear it and the port answers
-   `/mcp` alone again. Changing it later breaks every connector made with the old one.
+   form. Saving checks it at once, route by route, and says what answered: a route that
+   another app answers, or that answers nothing, is named. The check runs from this machine,
+   where a `ts.net` name can resolve inside your tailnet, so "ok" proves that the routes
+   answer, not that the internet reaches them: to be sure, open
+   `<public URL>/.well-known/oauth-protected-resource<prefix>/mcp` from a device off the
+   tailnet, such as a phone on mobile data. While it is set the MCP port also answers the
+   sign-in documents a hosted client looks for; sign-in itself is not built yet (#421), so a
+   hosted client connects with a key. Clear it and the port answers `/mcp` alone again.
+   Changing it later breaks every connector made with the old one. Clearing or changing it
+   revokes nothing: a grant is only inactive while the public URL differs from the one it was
+   approved for, and works again if that URL comes back. To cut a client off, revoke it under
+   "Connected clients".
 
 **claude.ai with a key.** In claude.ai, Customize, Connectors, Add, "Add custom connector":
 the server URL is the public URL followed by `/mcp`, the sign-in "No sign-in", and a request
 header `authorization` whose value is `Bearer ` and the key, as
 [`claude-ai.txt`](../apps/web/templates/mcp/claude-ai.txt) shows. Make a key for this
 connector alone, and read-only if it needs no writes: Anthropic stores it, and anyone who
-has it reaches MCP from anywhere until you revoke it in Settings. A key made in Settings
-comes with this text filled in, the public URL included once it is saved.
+has it reaches MCP from anywhere until you revoke it in Settings. Once the port is public,
+every key is accepted from the internet, the two `ATS_API_KEY_` lines of `.env` included:
+make those long random values (`openssl rand -base64 32`), or remove them. A key made in
+Settings comes with this text filled in, the public URL included once it is saved.
 
 **3. Verify.** Ask the assistant to call `get_ats_overview`, then `get_job` on a posting
 and read its description to the last chunk with `get_job_description`. A connection

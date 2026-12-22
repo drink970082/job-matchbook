@@ -14,7 +14,9 @@ These references reserve unfinished work; they do not claim the branches are cur
 executing or establish merge readiness. Inspect actual refs/worktrees and coordinate
 before changing them. No older research authorization schedules new provider calls.
 
-None.
+- [#421](https://github.com/drink970082/job-matchbook/issues/421) OAuth sign-in for hosted AI
+  clients: `docs/421-oauth-stage0` (stage 0, docs, PR #571) and `feat/421-oauth-stage1` (stage 1,
+  the resource side, PR #574, stacked on #571), both draft and awaiting review.
 
 
 ## Do next — the pick order
