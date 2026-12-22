@@ -15,8 +15,8 @@ executing or establish merge readiness. Inspect actual refs/worktrees and coordi
 before changing them. No older research authorization schedules new provider calls.
 
 - [#421](https://github.com/drink970082/job-matchbook/issues/421) OAuth sign-in for hosted AI
-  clients: `docs/421-oauth-stage0` (stage 0, docs, PR #571) and `feat/421-oauth-stage1` (stage 1,
-  the resource side, PR #574, stacked on #571), both draft and awaiting review.
+  clients: `feat/421-oauth-stage2` (stage 2, the authorization server), draft PR #577 awaiting
+  review.
 
 
 ## Do next — the pick order
@@ -27,10 +27,10 @@ before changing them. No older research authorization schedules new provider cal
    its S22 403 (J), after a week of passes.
 2. [#421](https://github.com/drink970082/job-matchbook/issues/421): OAuth sign-in for hosted
    AI clients, [approved design](specs/2026-12-18-mcp-oauth.md). Hosted clients reach port 443
-   only, on an own hostname or a path prefix (design 5.1); claude.ai connects with a key as a
-   request header. The resource side is built and dormant: the public URL, the documents, the
-   challenge and access tokens on `/mcp`, grants in Settings. Next: stage 2, the authorization
-   server (connect codes, `/register`, `/authorize`, `/token`, `/revoke`).
+   only, on an own hostname or a path prefix (design 5.1). The resource side is built and
+   dormant until a public URL is set. In review: stage 2, the authorization server (connect
+   codes, `/register`, `/authorize`, `/token`, `/revoke`). Then stage 3 (CIMD) and stage 4,
+   live verification per client.
 
 Still owed from finished epics: #273's week of passes after a deploy (#229).
 

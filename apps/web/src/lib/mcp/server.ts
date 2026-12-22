@@ -22,6 +22,9 @@ import { addWriteTools } from '@/lib/mcp/write-tools'
 import { authorizationServerMetadata, bearerChallenge, protectedResourceMetadata } from '@/lib/mcp/oauth/metadata'
 import { readPublicUrl, type PublicUrl } from '@/lib/mcp/oauth/public-url'
 import { accessTokenScope } from '@/lib/mcp/oauth/tokens'
+import { handleRegister } from '@/lib/mcp/oauth/register'
+import { handleAuthorize } from '@/lib/mcp/oauth/authorize'
+import { handleRevoke, handleToken } from '@/lib/mcp/oauth/token'
 
 // The MCP server inside the web app (#257, SPEC §7.2): streamable HTTP on its own loopback
 // port (lib/mcp/listen.ts), bearer keys read exactly as /api/v1/watchlist reads them. Every tool calls
@@ -403,13 +406,18 @@ const FAILED = 'ATS web failed; see the web server log'
 
 // The MCP listener's one entry (lib/mcp/listen.ts). POST /mcp always answers, for local clients.
 // Every other path exists only while a public URL is set (#421, lib/mcp/oauth/): <prefix>/mcp, the
-// protected resource metadata and the authorization server metadata. Without one, any other path is
-// a 404, exactly as before. Only the path is read from the request URL, never its host.
+// protected resource metadata, the authorization server metadata, and the authorization server's
+// <prefix>/register, /authorize, /token and /revoke. Without one, any other path is a 404, exactly as
+// before. Only the path is read from the request URL, never its host.
+const AS_PATH = /\/(register|authorize|token|revoke)$/
+
 export async function handleMcpRequest(req: Request): Promise<Response> {
     const path = new URL(req.url).pathname
     if (path === '/mcp') return handleMcp(req, undefined)
     // A path no public URL could open is answered with no database read: a probe costs nothing.
-    if (!path.startsWith('/.well-known/oauth-') && !path.endsWith('/mcp')) return json(404, 'Not found: the MCP endpoint is /mcp')
+    if (!path.startsWith('/.well-known/oauth-') && !path.endsWith('/mcp') && !AS_PATH.test(path)) {
+        return json(404, 'Not found: the MCP endpoint is /mcp')
+    }
     let pub: PublicUrl | null
     try {
         pub = await readPublicUrl()
@@ -419,6 +427,20 @@ export async function handleMcpRequest(req: Request): Promise<Response> {
     }
     if (!pub) return json(404, 'Not found: the MCP endpoint is /mcp')
     if (path === pub.mcpPath) return handleMcp(req, pub)
+    try {
+        switch (path) {
+            case `${pub.prefix}/register`: return await handleRegister(req)
+            case `${pub.prefix}/authorize`: return await handleAuthorize(req, pub)
+            case `${pub.prefix}/token`: return await handleToken(req, pub)
+            case `${pub.prefix}/revoke`: return await handleRevoke(req)
+        }
+    } catch (e) {
+        // Its name and code only: a Prisma error's message can quote the values of its query, which
+        // here are token hashes and client secrets' hashes.
+        const code = (e as { code?: unknown })?.code
+        console.error(`MCP: ${path} failed: ${e instanceof Error ? e.name : 'error'}${typeof code === 'string' ? ` ${code}` : ''}`)
+        return json(500, FAILED)
+    }
     const doc = path === pub.prmPath || path === pub.prmRootPath ? protectedResourceMetadata(pub)
         : path === pub.asmPath ? authorizationServerMetadata(pub) : null
     if (!doc) return json(404, 'Not found')

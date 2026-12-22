@@ -864,7 +864,7 @@ through Prisma and writes only through Server Actions.
   key. `last_used_at` is written at most once a minute. The first authorized MCP request, with any
   key, stores its time in `app_settings` (`ai_client_connected_at`). MCP and `/api/v1` cannot
   create, list or revoke a key.
-- **OAuth, resource side (#421 stage 1)** (`lib/mcp/oauth/`, `lib/public-url-actions.ts`;
+- **OAuth (#421)** (`lib/mcp/oauth/`, `lib/public-url-actions.ts`;
   [design](specs/2026-12-18-mcp-oauth.md)). The **public URL** (`app_settings` `public_url`, set in
   Settings from loopback or a `WEB_HOSTS` name only, audited) is an https URL on 443 with no query,
   on a DNS name (no IP literal in any notation, at least one dot, labels of `a-z0-9-`): an origin
@@ -873,25 +873,86 @@ through Prisma and writes only through Server Actions.
   plus `/mcp` the resource; neither is ever read from `Host` or `X-Forwarded-*`. While it is set the
   MCP listener also answers `<prefix>/mcp`, the protected resource metadata at
   `/.well-known/oauth-protected-resource<prefix>/mcp` (and, with no prefix, at
-  `/.well-known/oauth-protected-resource`) and the authorization server metadata at
-  `/.well-known/oauth-authorization-server<prefix>` (`GET`/`HEAD`, `no-store`). A path that neither
-  starts with `/.well-known/oauth-` nor ends with `/mcp` is a `404` with no database read, and on
-  `/mcp` a public URL that cannot be read counts as none. The metadata names
-  `<pub>/authorize`, `/token`, `/register` and `/revoke`, which answer `404`: nothing issues a token
-  yet, and `client_id_metadata_document_supported` is left out until the CIMD fetch exists. On `/mcp`
-  a key is checked first (the `Bearer` scheme in any case, for keys and tokens); failing that, a
-  bearer that is a live OAuth access token (looked up by
-  its SHA-256 in `oauth_tokens`, kind `access`, unexpired, unused) of a live grant (not revoked, used
-  within 90 days, scope `read` or `read_write`) whose `resource` equals the current canonical
-  resource gets that scope; `last_used_at` is written at most once a minute. Anything else is `401`
-  with `WWW-Authenticate: Bearer [error="invalid_token", ]resource_metadata="<origin>/.well-known/oauth-protected-resource<prefix>/mcp",
-  scope="read_write"`, never `503`. Settings' check (`lib/mcp/oauth/check.ts`, from loopback or a
-  `WEB_HOSTS` name only) fetches the two documents and posts to `<pub>/mcp` from the web, no redirect
-  followed, 5 s and 64 KB each, and says per route what answered; it says too that, run from this
-  machine, it proves the routes answer, not that the internet reaches them. A grant whose resource is
-  not the current one (the public URL changed or is unset) is inactive, not revoked: it works again if
-  that URL comes back. Revoking one (`revokeGrant`) needs the same Host as the setting. The four OAuth tables (§8) are written only by tests and revocation until
-  the authorization server lands.
+  `/.well-known/oauth-protected-resource`), the authorization server metadata at
+  `/.well-known/oauth-authorization-server<prefix>` (`GET`/`HEAD`, `no-store`), and the authorization
+  server's `<prefix>/register`, `/authorize`, `/token` and `/revoke`. A path that neither starts with
+  `/.well-known/oauth-`, nor ends with `/mcp`, `/register`, `/authorize`, `/token` or `/revoke`, is a
+  `404` with no database read, and on `/mcp` a public URL that cannot be read counts as none.
+  `client_id_metadata_document_supported` is left out until the CIMD fetch exists, so every client
+  registers by DCR.
+  - **`/mcp`:** a key is checked first (the `Bearer` scheme in any case, for keys and tokens);
+    failing that, a bearer that is a live OAuth access token (looked up by its SHA-256 in
+    `oauth_tokens`, kind `access`, unexpired, unused) of a live grant (not revoked, used within 90
+    days, scope `read` or `read_write`) whose `resource` equals the current canonical resource gets
+    that scope; `last_used_at` is written at most once a minute. Anything else is `401` with
+    `WWW-Authenticate: Bearer [error="invalid_token", ]resource_metadata="<origin>/.well-known/oauth-protected-resource<prefix>/mcp",
+    scope="read_write"`, never `503`.
+  - **Connect code** (`connect-codes.ts`): `createConnectCode`, from loopback or a `WEB_HOSTS` name
+    and only while a public URL is set, makes 8 characters of Crockford base32 (shown `XXXX-XXXX`,
+    read case-free with I/L as 1 and O as 0), valid 10 minutes, stored as its SHA-256; it deletes
+    every other row, so one code is live. A consent spends it once. A wrong code burns nothing, and
+    it and no live code get one answer; guessing is bounded by the global budget of 60 wrong codes
+    a minute (600 over a code's life, against 2^40).
+  - **`/register`** (DCR, RFC 7591; JSON, 16 KB; 60 registrations that write a row a minute,
+    globally): every redirect URI is in canonical form with no user name, query, fragment or port,
+    and is one of the vendors' callbacks, `https://claude.ai/api/mcp/auth_callback`,
+    `https://chatgpt.com/connector_platform_oauth_redirect`,
+    `https://chatgpt.com/connector/oauth/<one segment of A-Za-z0-9_->`,
+    `https://antigravity.google/oauth-callback`, `https://antigravity.google.com/oauth/callback`,
+    or `https://oauth-redirect{,-sandbox,-test}.googleusercontent.com` under `/r/<project>` or
+    `/a/<project>`, or http on `localhost`, `127.0.0.1` or `[::1]` (any path); else
+    `invalid_redirect_uri`. Grants `authorization_code`
+    (with `refresh_token` or not), response type `code`, `token_endpoint_auth_method` `none` (the
+    default), `client_secret_post` or `client_secret_basic` (a secret is returned once and stored
+    as its SHA-256). `client_name` is one line with no bidi or control character, not naming this
+    app, cut to 60 characters. Each registration first drops clients with no grant registered over
+    24 hours ago, then the oldest grantless ones beyond 5000 rows.
+  - **`/authorize`** (600 requests that wait for consent a minute, globally, and memory for 6000 of
+    them, so the store never fills): an unknown `client_id`, a `redirect_uri` that is not registered
+    (exact match; on loopback any port, never `localhost` for `127.0.0.1`) or a repeated parameter is
+    an HTML error page, never a redirect. After that an error goes to a vendor client's redirect URI
+    with `state` and `iss`, and is an error page for a loopback client, whose URI may be any port and
+    path on the user's machine (RFC 9700 section 4.11.2): `response_type` not `code`, PKCE missing or
+    not S256, a `resource` other than the canonical one (`invalid_target`; absent means the
+    canonical one), a scope other than `read`, `read_write` and `offline_access`, or the minute's
+    budget spent. A valid request waits in memory 10 minutes under a random id, and the consent
+    page shows the redirect host first and then the whole redirect URI (Google's `/r/<project>` names
+    any project, so the host alone does not identify the client), the client's name as its claim, a warning to enter a code
+    only for a connection started minutes ago (and, when every redirect URI is loopback, that the
+    client runs on a computer), the scope (the request's preselected: `read` only when it asks for
+    `read` without `read_write`) and a code field. The page sends `Content-Security-Policy:
+    default-src 'none'; style-src 'unsafe-inline'; form-action 'self' <redirect origin>;
+    frame-ancestors 'none'; base-uri 'none'` (browsers apply `form-action` to the redirect that
+    follows the POST, so `'self'` alone would block the way back to the client), `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`
+    and `no-store`. The POST carries the request id, the code, the scope and the decision: deny
+    redirects (`303`) with `access_denied`; approve with the live code creates the grant (audited,
+    actor `web`) and a code (60 s, its PKCE challenge kept) and redirects with `code`, `state` and
+    `iss`; a missing, expired, used or wrong code re-renders the page with one message and approves
+    nothing; while the minute's 60 wrong codes are spent no code is checked (`429`). The POST has no
+    other limit. A request is answered once, and one waiting while the public URL changed is dead.
+  - **`/token`** (form-urlencoded, 8 KB, each parameter once; past 600 failed requests a minute,
+    globally, a failure answers `429`, and a valid request is never limited): the client
+    authenticates by `client_id` alone if public, else by its secret once, HTTP Basic or in the body
+    (`invalid_client`, `401`). `authorization_code`: the first try spends the code whatever it
+    brings; a second revokes its grant; it works only unexpired, for the client and the exact
+    `redirect_uri` it was issued to, with the verifier whose S256 is the challenge, on a live grant
+    for the current resource. `refresh_token`: rotated on every use; a rotated one presented again
+    by the same client within 30 s of its rotation is rotated again (a retry whose answer was lost,
+    or a race), and later revokes the grant. Both answer `access_token` (1 hour), a new `refresh_token` (dead with the
+    grant's 90 idle days), `token_type` `Bearer`, `expires_in` and the grant's `scope`; the scope
+    parameter of a refresh is not read, so it never widens. A `resource` other than the grant's is
+    `invalid_target`; every other failure `invalid_grant`. Rows dead for a day are deleted.
+  - **`/revoke`** (RFC 7009, same client authentication, failures limited like `/token`): a token of the calling
+    client revokes its whole grant (audited, actor `mcp`); an unknown token or another client's is a
+    `200` that changes nothing.
+  - Answers carry fixed text and `no-store`; no log line holds a body, a token, a code, a secret or
+    a hash (a failed handler logs the error's name and code only, `500` with the fixed text).
+    Settings' check (`check.ts`, from loopback or a `WEB_HOSTS` name only) fetches the two documents
+    and posts to `<pub>/mcp` from the web, no redirect followed, 5 s and 64 KB each, and says per
+    route what answered; it says too that, run from this machine, it proves the routes answer, not
+    that the internet reaches them. A grant whose resource is not the current one (the public URL
+    changed or is unset) is inactive, not revoked: it works again if that URL comes back. Revoking
+    one in Settings (`revokeGrant`) needs the same Host as the setting.
 - **`lib/mcp/` — the MCP server inside the web (#257).** Streamable HTTP,
   stateless, `POST /mcp` only (any other path `404`, another method `405`), on its own
   listener started by `src/instrumentation.ts` when `MCP_PORT` is set (bound to `MCP_HOST`,
@@ -900,7 +961,7 @@ through Prisma and writes only through Server Actions.
   publishes it on the host's `127.0.0.1:3001` only, so a tunnel pointed there reaches no
   other web route. With no public URL set it takes the client keys above: none anywhere `503`, a
   missing, wrong or revoked key `401`; with one, it also takes OAuth access tokens and answers the
-  paths of "OAuth, resource side" above. Each request builds a server for its key's scope (§9 "MCP
+  paths of "OAuth" above. Each request builds a server for its key's scope (§9 "MCP
   key scope"). Both scopes list thirteen read tools: `get_ats_overview`, `list_jobs`, `get_job`,
   `get_job_description`, `list_applications`, `get_application`,
   `get_application_notes`, `list_application_history`, `suggest_application_links`,
@@ -1083,7 +1144,8 @@ through Prisma and writes only through Server Actions.
     by its client's name and redirect host, marked inactive while the public URL differs or is not
     set, and revoked with its tokens; a revoked row last. "Public URL, for hosted clients" (`PublicUrlSettings`)
     saves or clears the public URL, checks it on save and on request, and fills it into the claude.ai
-    text. Below are the copy-paste texts of
+    text; while one is set, "Connect a hosted AI client" makes a connect code and shows it once with
+    its expiry and the server URL. Below are the copy-paste texts of
     `apps/web/templates/mcp/` (`lib/mcp/templates.ts`). The connection templates each point at
     `http://127.0.0.1:3001/mcp` with a bearer key (Claude Desktop through `npx mcp-remote`,
     ChatGPT through the tunnel, Claude Code, the Codex CLI and Gemini CLI by a one-time terminal
@@ -1111,8 +1173,8 @@ Twenty-one tables, owned solely by `apps/web/prisma/schema.prisma` (`application
 `status_history`, `job_postings`, `watchlist`, `audit_log`, `app_settings`,
 `requirements_verdicts`, `triage_verdicts`, `overrides`, `candidate_profile`, `runtime_settings`, `runtime_secrets`,
 `api_keys`, `oauth_clients`, `oauth_grants`, `oauth_tokens`, `connect_codes`, `connection_tests`, `board_checks`,
-`pass_requests`, `pass_records`). The four OAuth tables (#421) hold hashes, client names and redirect URIs
-only; the worker never reads them. Dates are stored as **ISO-8601 strings** for sortability and
+`pass_requests`, `pass_records`). The four OAuth tables (#421) hold hashes, client names, redirect URIs and
+PKCE challenges only; the worker never reads them. Dates are stored as **ISO-8601 strings** for sortability and
 timezone-independence (`date_applied` as `YYYY-MM-DD`; timestamps as full ISO with
 millisecond precision to match Prisma / the worker's `_now()`).
 
@@ -1785,11 +1847,16 @@ to other adapters.
 registers no write tool, so a write tool name is unknown to it and a call writes nothing; a `read_write` key's session lists the write tools. The guarantee is
 code, not the connection: both scopes use the web's read-write Prisma client.
 
-**OAuth on MCP** (§7.2 "OAuth, resource side"): with no public URL the MCP listener answers
+**OAuth on MCP** (§7.2 "OAuth"): with no public URL the MCP listener answers
 `/mcp` alone, exactly as with keys only, and an access token is never looked at. With one, the
 issuer and resource come from the setting whatever the request's headers say; an access token works
 only for the current canonical resource, from a live grant, with that grant's scope; a revoked grant's
-tokens fail their next request; no token, code or hash reaches a log, a read or the audit log.
+tokens fail their next request; no token, code or hash reaches a log, a read or the audit log. A
+grant exists only by a consent that spent the live connect code, which only a page at loopback or a
+`WEB_HOSTS` name can make; codes go only to an allowlisted vendor or loopback redirect URI, and a bad
+client or redirect URI never redirects; a code is redeemed once with its PKCE verifier, and a second
+try revokes its grant; a refresh token works once, and a second use revokes its grant; a `read` grant
+reaches no write tool.
 
 **Cross-service data invariant:** the schema is owned solely by Prisma; the worker
 reads/writes rows but issues **no DDL**. The worker's test fixture
@@ -2329,6 +2396,22 @@ changes it.
 | No token or hash reaches a log; a failed lookup is a fixed 500 | `apps/web/src/__tests__/mcp-oauth.int.test.ts::a token that cannot be checked is a 500 with the fixed text; no log line holds the token or its hash` |
 | A revoked grant's tokens fail their next request; grants are listed by client and host | `apps/web/src/__tests__/mcp-oauth.int.test.ts::are listed with the client name and redirect host, marked when for another public URL, and revoked with their tokens` |
 | The Settings check proves each tunnel route and follows no redirect | `apps/web/src/__tests__/mcp-oauth.int.test.ts::names what fails: another app at the root, a 404, a redirect, a non-JSON or oversized answer, no answer` |
+| A spec-following client connects end to end through DCR, a connect code, PKCE and refresh, in both URL forms | `apps/web/src/__tests__/mcp-oauth-server.int.test.ts::connects end to end: challenge, discovery, DCR, consent with a connect code, PKCE exchange, MCP calls, refresh` |
+| With no public URL every authorization server path is the old 404 | `apps/web/src/__tests__/mcp-oauth-server.int.test.ts::every authorization server path is the old 404, whatever is in the database` |
+| A connect code is made only from loopback or a `WEB_HOSTS` name, stored hashed, one live | `apps/web/src/__tests__/mcp-oauth-server.int.test.ts::are made only from loopback or a WEB_HOSTS name, shown once, stored hashed, and a new one burns the old` |
+| A wrong connect code burns nothing and tells nothing; 60 wrong codes a minute bound guessing | `apps/web/src/__tests__/mcp-oauth-server.int.test.ts::no code live and a wrong code are one answer; wrong codes burn nothing; past 60 a minute no code is checked` |
+| Junk at `/token` never blocks a valid refresh | `apps/web/src/__tests__/mcp-oauth-server.int.test.ts::refuses other grant types, bodies and repeated parameters; counts only failures, so junk never blocks a valid refresh` |
+| A refresh token retried within 30 s keeps working | `apps/web/src/__tests__/mcp-oauth-server.int.test.ts::within 30 s of its rotation, the same refresh token by the same client is rotated again: a retry or a race keeps working` |
+| A loopback client's errors before consent are an error page, not a redirect | `apps/web/src/__tests__/mcp-oauth-server.int.test.ts::a loopback client gets an error page, not a redirect, for an error before consent; the decision still goes back` |
+| DCR takes the vendors' callback paths and loopback redirect URIs only | `apps/web/src/__tests__/mcp-oauth-server.int.test.ts::takes the vendors of the matrix and loopback only` |
+| A bad client or redirect URI at `/authorize` is an error page, never a redirect | `apps/web/src/__tests__/mcp-oauth-server.int.test.ts::a bad client_id or redirect_uri is an error page, never a redirect` |
+| The consent page forbids framing and scripts and escapes the client name | `apps/web/src/__tests__/mcp-oauth-server.int.test.ts::the consent page forbids framing and scripts, escapes the client name, and preselects the asked scope` |
+| A code is spent by its first try; a wrong verifier, client or redirect URI is `invalid_grant` | `apps/web/src/__tests__/mcp-oauth-server.int.test.ts::a wrong verifier, another redirect_uri, another client or an expired code is invalid_grant, and the code is spent` |
+| A code used twice revokes its grant | `apps/web/src/__tests__/mcp-oauth-server.int.test.ts::a code used twice revokes its grant and the tokens it minted` |
+| A rotated refresh token used again revokes the grant | `apps/web/src/__tests__/mcp-oauth-server.int.test.ts::a rotated refresh token used again after 30 s revokes the whole grant` |
+| A `resource` other than this server is `invalid_target` | `apps/web/src/__tests__/mcp-oauth-server.int.test.ts::a resource other than this server is invalid_target, on the code and on refresh` |
+| A `read` grant reaches no write tool, and a refresh never widens it | `apps/web/src/__tests__/mcp-oauth-server.int.test.ts::a read grant cannot write: no write tool listed, a write call refused, a refresh asking for more still read` |
+| No log line holds a token, code or secret | `apps/web/src/__tests__/mcp-oauth-server.int.test.ts::no log line holds a token, code, secret or connect code; a failure is a fixed 500` |
 | A key made in the web has its scope on MCP and `/api/v1`, and no MCP tool concerns keys | `apps/web/src/__tests__/client-keys.int.test.ts::a key made in the web works with no .env key; a read key lists no write tool and may not write` |
 | A revoked key fails its next request | `apps/web/src/__tests__/client-keys.int.test.ts::a revoked key fails its next request on MCP and /api/v1, also for a client that is connected` |
 | The `.env` keys work beside stored ones, with no database read | `apps/web/src/__tests__/client-keys.int.test.ts::both .env keys work beside stored ones, need no database, and show as from .env with no way to revoke` |

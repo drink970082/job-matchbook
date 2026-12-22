@@ -38,7 +38,7 @@ const at = (path: string, init: RequestInit = {}, base = 'http://127.0.0.1:3001'
 const tools = (key: string | null, path = '/mcp') => handleMcpRequest(post(rpc('tools/list'), key, path))
 const iso = (ms: number) => new Date(Date.now() + ms).toISOString()
 
-// A grant and one token of it, as stage 2 will write them.
+// A grant and one token of it, as consent and /token write them.
 async function grant(over: { scope?: string; resource?: string; created_at?: string; last_used_at?: string | null; revoked_at?: string | null } = {},
     token: { kind?: string; expires_at?: string; used_at?: string | null; value?: string } = {}) {
     await prisma.oauth_clients.upsert({ where: { client_id: 'c1' }, update: {}, create: { client_id: 'c1', registration: 'dcr', client_name: 'Claude',
@@ -120,7 +120,7 @@ describe('with no public URL', () => {
         const read = jest.spyOn(prisma.app_settings, 'findUnique').mockRejectedValue(new Error('database is locked'))
         const errors = jest.spyOn(console, 'error').mockImplementation(() => {})
         try {
-            for (const path of ['/favicon.ico', '/', '/register', '/ats/token', '/.well-known/security.txt', '/mcp/']) {
+            for (const path of ['/favicon.ico', '/', '/registered', '/ats/tokens', '/token/', '/.well-known/security.txt', '/mcp/']) {
                 const res = await at(path)
                 expect([path, res.status, await res.json()]).toEqual([path, 404, { error: 'Not found: the MCP endpoint is /mcp' }])
             }
@@ -159,7 +159,8 @@ describe.each([['an own origin', OWN, ''], ['a path prefix', PREFIXED, '/ats']])
 
     test('serves the two documents at the path-inserted paths only, from the setting whatever the request says', async () => {
         const served = [prm, asm, ...(prefix ? [] : ['/.well-known/oauth-protected-resource'])]
-        for (const path of PATHS.filter((p) => !served.includes(p) && p !== `${prefix}/mcp`)) {
+        const endpoints = ['register', 'authorize', 'token', 'revoke'].map((e) => `${prefix}/${e}`)
+        for (const path of PATHS.filter((p) => !served.includes(p) && !endpoints.includes(p) && p !== `${prefix}/mcp`)) {
             expect([path, (await at(path)).status]).toEqual([path, 404])
         }
         // A forged Host and proxy headers change nothing: the issuer is the setting.

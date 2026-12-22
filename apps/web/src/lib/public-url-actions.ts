@@ -5,6 +5,7 @@ import { prisma } from '@/lib/db'
 import { atTrustedHost } from '@/lib/client-keys'
 import { checkPublicUrlAt, type CheckResult } from '@/lib/mcp/oauth/check'
 import { parsePublicUrl, PUBLIC_URL_KEY, readPublicUrl } from '@/lib/mcp/oauth/public-url'
+import { newConnectCode } from '@/lib/mcp/oauth/connect-codes'
 
 // Settings, "Public URL" (#421): the web only; MCP has no tool for it. Setting it turns the OAuth
 // documents on, so like a client key it is saved, and checked, only from a page opened at loopback or
@@ -44,4 +45,15 @@ export async function checkPublicUrl(): Promise<{ success: true; result: CheckRe
     if (!atTrustedHost(headers())) return { success: false, error: `The public URL is checked ${HOSTS}` }
     const pub = await readPublicUrl()
     return { success: true, result: pub ? await checkPublicUrlAt(pub) : null }
+}
+
+// A connect code (#421, design section 5.5): what a consent page asks for to approve a hosted client.
+// Shown once; a new one burns the last. Only from a page at loopback or a WEB_HOSTS name: typing it is
+// the proof that the person approving reached this web, so a page elsewhere must not be able to make
+// and read one.
+export async function createConnectCode(): Promise<{ success: true; code: string; expires_at: string; server_url: string } | { success: false; error: string }> {
+    if (!atTrustedHost(headers())) return { success: false, error: `A connect code is made ${HOSTS}` }
+    const pub = await readPublicUrl()
+    if (!pub) return { success: false, error: 'Save the public URL first: a hosted client signs in there' }
+    return { success: true, ...(await newConnectCode()), server_url: pub.resource }
 }
