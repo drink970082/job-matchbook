@@ -50,16 +50,18 @@ AI client gives that chat whatever its MCP tools return.
 
 ## Quick start
 
-There is no published image: you build it from a checkout. You need git and Docker with
-Compose; no host Node or Python.
+The images are published on GHCR, so an install is the compose file and an `.env`, with no
+build and no checkout. You need Docker with Compose; no git, Node or Python.
 
 ```bash
-git clone https://github.com/drink970082/job-matchbook.git
-cd job-matchbook
-cp .env.example .env     # turns on the worker service; set HOST_UID/HOST_GID if `id -u` is not 1000
-mkdir -p db
-docker compose up -d --build     # the first build takes several minutes
+mkdir job-matchbook && cd job-matchbook
+curl -fsSLO https://github.com/drink970082/job-matchbook/releases/latest/download/docker-compose.yml
+curl -fsSL -o .env https://github.com/drink970082/job-matchbook/releases/latest/download/env.example
+mkdir -p db              # set HOST_UID/HOST_GID in .env if `id -u` is not 1000
+docker compose up -d     # pulls the images of that release
 ```
+
+The images are built for linux/amd64 and linux/arm64; only amd64 is tested.
 
 Open `http://127.0.0.1:3000` and work through the setup checklist: your candidate
 profile (requirements and target roles), at least one board, the first fetch
@@ -70,7 +72,7 @@ provider; after you confirm, the worker evaluates on every pass.
 native worker for the `codex` and `claude-code` subscription providers.
 
 **Upgrading from before v2.0.0:** the database must go to v2.0.0 first, through one-time
-migrations; follow the [v2.0.0 release notes](https://github.com/drink970082/job-matchbook/releases/tag/v2.0.0) before you check out v2.0.0.
+migrations; follow the [v2.0.0 release notes](https://github.com/drink970082/job-matchbook/releases/tag/v2.0.0) before you install a later release.
 **Every other upgrade:** [SETUP](docs/SETUP.md#docker-install-default), "Upgrading".
 
 **Tracker only** (applications, no worker or model; needs Node 24): [SETUP Path A](docs/SETUP.md#path-a--tracker-only).
@@ -86,7 +88,7 @@ Oracle/Jobvite resolve feed listings rather than per-company watchlist rows.
 
 Next.js 14 / React 18 / Prisma 6 / SQLite web app, which also serves MCP over streamable
 HTTP; Python 3.11 worker (container or native); Docker Compose for the schema push, web,
-worker and autoheal. See the [specification](docs/SPEC.md).
+worker and autoheal, on images published to GHCR. See the [specification](docs/SPEC.md).
 
 ## Documentation
 

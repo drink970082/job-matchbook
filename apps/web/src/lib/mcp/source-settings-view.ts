@@ -5,7 +5,7 @@ import { DEFAULT_FEED_CATEGORIES, DEFAULT_PASS_INTERVAL, sourceFields } from '@/
 import { getSourceSettings } from '@/lib/source-settings-actions'
 
 const INSTALL = 'under Docker, set WORKER_TARGET=worker-browser in .env, then run ' +
-    '`docker compose up -d --build worker`; for a worker run outside Docker, run `pip install -r ' +
+    '`docker compose up -d worker`; for a worker run outside Docker, run `pip install -r ' +
     'requirements-browser.txt && playwright install chromium` in apps/worker'
 
 // The newest pass that looked for Playwright: one with browser sources off records null, and

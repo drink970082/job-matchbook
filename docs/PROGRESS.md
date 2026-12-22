@@ -16,6 +16,9 @@ before changing them. No older research authorization schedules new provider cal
 
 - [#421](https://github.com/drink970082/job-matchbook/issues/421) OAuth sign-in for hosted AI
   clients: `feat/421-oauth-stage3` (stage 3, client metadata documents), draft PR #579 awaiting review.
+- [#575](https://github.com/drink970082/job-matchbook/issues/575) Published images on GHCR:
+  `feat/575-published-images`, draft PR awaiting review; no image exists until a release tag runs
+  the release workflow.
 
 
 ## Do next — the pick order

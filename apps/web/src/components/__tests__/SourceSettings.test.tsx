@@ -81,7 +81,7 @@ it('a container worker gets Playwright from its image, not from pip', async () =
     jest.mocked(getSourceSettings).mockResolvedValue(loaded({ container: true }) as any)
     render(<SourceSettings />)
     expect(await screen.findByText('WORKER_TARGET=worker-browser')).toBeInTheDocument()
-    expect(screen.getByText('docker compose up -d --build worker')).toBeInTheDocument()
+    expect(screen.getByText('docker compose up -d worker')).toBeInTheDocument()
     expect(screen.queryByText(/playwright install chromium/)).toBeNull()
 })
 

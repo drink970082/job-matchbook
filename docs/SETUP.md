@@ -25,19 +25,26 @@ bills.
 
 ## Docker install (default)
 
-There is no published image: compose builds the images from a checkout. You need git and
-Docker with Compose; no host Node or Python.
+The images are published on GHCR, so an install is the compose file and an `.env` beside
+it: no build, no checkout. You need Docker with Compose; no git, Node or Python.
 
 ```bash
-git clone https://github.com/drink970082/job-matchbook.git
-cd job-matchbook
-cp .env.example .env     # sets COMPOSE_PROFILES=worker; set HOST_UID/HOST_GID if `id -u` is not 1000
-mkdir -p db
-docker compose up -d --build     # the first build takes several minutes
+mkdir job-matchbook && cd job-matchbook
+curl -fsSLO https://github.com/drink970082/job-matchbook/releases/latest/download/docker-compose.yml
+curl -fsSL -o .env https://github.com/drink970082/job-matchbook/releases/latest/download/env.example
+mkdir -p db              # set HOST_UID/HOST_GID in .env if `id -u` is not 1000
+docker compose up -d     # pulls the images of that release
 ```
 
+The images (`ghcr.io/drink970082/job-matchbook-web`, `-worker` and `-worker-browser`) are
+built for linux/amd64 and linux/arm64 (Apple silicon, Raspberry Pi); only amd64 is tested.
+The compose file pulls the release it came from (`ATS_VERSION` in `.env` picks another).
+The containers run as `HOST_UID`/`HOST_GID` (1000 when unset), which must own `db/`.
+To build the images from a checkout instead, see [CONTRIBUTING](../CONTRIBUTING.md)
+(`make up`).
+
 The `schema` service creates the database in `db/` and exits; the web and the worker
-start after it. The containers are named `ats-web`, `ats-worker` and `ats-autoheal`, and
+start after it, and only if it succeeded. The containers are named `ats-web`, `ats-worker` and `ats-autoheal`, and
 the web publishes `127.0.0.1:3000` and `127.0.0.1:3001`, so one host runs one install.
 The worker runs a pass at launch; on a new install it has no board to fetch yet
 (`docker compose logs worker`).
@@ -81,7 +88,8 @@ hour when the clocks change.
   unvalidated, no spend cap (only the triage limit), and its keep or cut verdicts are final
   (nothing re-evaluates them).
 - **Browser sources** need the Playwright image: set `WORKER_TARGET=worker-browser` in
-  `.env`, then `docker compose up -d --build worker`. It includes `playwright-stealth`.
+  `.env`, then `docker compose up -d worker`, which pulls `job-matchbook-worker-browser`, a
+  much larger image. It includes `playwright-stealth`.
 - **Other machines**: the web has no login, so it listens on `127.0.0.1` only. To open it from
   your own other machines, set `WEB_BIND` in `.env` to this host's address on a private mesh
   (Tailscale, WireGuard) whose machines are all yours, then `docker compose up -d`. **Never
@@ -97,10 +105,11 @@ hour when the clocks change.
 - **Test connection** is answered by the worker container.
 - **Upgrading**: before anything else, read the upgrade notes of the new version in the
   [CHANGELOG](../CHANGELOG.md); a list of steps there replaces the two commands that
-  follow. Without one, `git pull`, then `docker compose up -d --build`. The `schema`
-  service brings the schema up to date, and refuses a change that would lose data: then
-  the worker does not start, the web runs on the old schema, and `docker compose logs
-  schema` names the change. **A refusal almost always means that a step of the upgrade
+  follow. Without one, download the new release's `docker-compose.yml` over the old one (the
+  first `curl` above; it pins the new version), then `docker compose up -d`, which pulls its
+  images. The `schema` service brings the schema up to date before anything else starts, and
+  refuses a change that would lose data: then `docker compose up` fails, neither the web nor
+  the worker starts, and `docker compose logs schema` names the change. **A refusal almost always means that a step of the upgrade
   notes is not done**: to the push, a renamed table or column is one to drop, with
   everything in it, and an empty new one.
   - **A database from before v2.0.0** (it still has the tables `job_screenings`,
@@ -135,8 +144,9 @@ with a test fixture. Docker users can run web with `make up` after configuration
 
 ## Path B — native worker (advanced)
 
-Without `COMPOSE_PROFILES=worker` in the root `.env`, `docker compose up` starts the web
-and autoheal only; run the worker on the host:
+Without `COMPOSE_PROFILES=worker` in the root `.env`, `docker compose up` starts the schema
+push, the web and autoheal only; run the worker on the host. `make up` builds the web from
+the checkout, so it matches the worker you run from it:
 
 ```bash
 python3 -m venv .venv && . .venv/bin/activate   # a distribution's python3 refuses a system-wide pip install (PEP 668)

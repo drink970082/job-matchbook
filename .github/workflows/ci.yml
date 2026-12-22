@@ -104,3 +104,76 @@ jobs:
           path: apps/web/playwright-report
           retention-days: 7
           if-no-files-found: ignore
+
+  install:
+    name: Install (published-image compose)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      # Every kind of private file, in every build context, so the privacy check below proves
+      # the .dockerignore files keep them out rather than finding a clean checkout clean.
+      - name: Plant private files in the build contexts
+        run: |
+          for d in apps apps/web apps/worker apps/worker/ats_worker; do
+            echo planted > "$d/.env"; echo planted > "$d/.env.local"
+            mkdir -p "$d/resume" "$d/db"; echo planted > "$d/resume/cv.txt"
+            echo planted > "$d/config.yaml"; echo planted > "$d/db/applications.db"
+            echo planted > "$d/applications.db-wal"
+          done
+      # The names and the version the compose file pulls: this checks the published-image
+      # path itself, only with images built here instead of pulled from GHCR.
+      - name: Build the images under the names the compose file pulls
+        run: |
+          v=$(grep -o 'ATS_VERSION:-[^}]*' docker-compose.yml | sort -u | sed 's/.*:-//')
+          [ "$(echo "$v" | wc -l)" = 1 ] || { echo "docker-compose.yml pins more than one version: $v"; exit 1; }
+          echo "ATS_VERSION=$v" >> "$GITHUB_ENV"
+          docker build -t "ghcr.io/drink970082/job-matchbook-web:$v" apps/web
+          docker build -t "ghcr.io/drink970082/job-matchbook-worker:$v" -f apps/worker/Dockerfile --target worker apps
+          docker build -t "ghcr.io/drink970082/job-matchbook-worker-browser:$v" -f apps/worker/Dockerfile --target worker-browser apps
+      - name: No image holds a private file
+        run: |
+          node tools/check_image_privacy.mjs --self-test \
+            "ghcr.io/drink970082/job-matchbook-web:$ATS_VERSION" \
+            "ghcr.io/drink970082/job-matchbook-worker:$ATS_VERSION" \
+            "ghcr.io/drink970082/job-matchbook-worker-browser:$ATS_VERSION"
+      # The documented install: a directory with docker-compose.yml and a .env, nothing else.
+      # The runner's UID is not 1000, so this also runs the images as another user.
+      - name: Start the stack from the compose file and an .env alone
+        run: |
+          dir=$(mktemp -d) && echo "INSTALL_DIR=$dir" >> "$GITHUB_ENV"
+          cp docker-compose.yml "$dir/" && cp .env.example "$dir/.env"
+          key=$(openssl rand -hex 24) && echo "::add-mask::$key" && echo "MCP_KEY=$key" >> "$GITHUB_ENV"
+          printf 'HOST_UID=%s\nHOST_GID=%s\nATS_API_KEY_READ=%s\n' "$(id -u)" "$(id -g)" "$key" >> "$dir/.env"
+          cd "$dir" && mkdir db && docker compose up -d --pull never
+      - run: make health
+      - name: The schema ran, the worker runs, the web answers, MCP replies
+        working-directory: ${{ env.INSTALL_DIR }}
+        run: |
+          docker compose ps -a
+          [ "$(docker compose ps -a schema --format '{{.ExitCode}}')" = 0 ]
+          [ "$(docker inspect -f '{{.State.Running}}' ats-worker)" = true ]
+          # `/` is a prerendered redirect (307 and a meta refresh); a page answers 200.
+          [ "$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/applications)" = 200 ]
+          curl -fsS http://127.0.0.1:3000/api/health
+          reply=$(curl -fsS http://127.0.0.1:3001/mcp \
+            -H "Authorization: Bearer $MCP_KEY" -H 'Content-Type: application/json' \
+            -H 'Accept: application/json, text/event-stream' \
+            -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"ci","version":"0"}}}')
+          echo "$reply"
+          echo "$reply" | grep -q '"serverInfo"'
+      # A schema push that fails keeps web and the worker down (depends_on
+      # service_completed_successfully). A database folder the containers cannot write makes
+      # the push fail.
+      - name: A failed schema push starts neither web nor the worker
+        working-directory: ${{ env.INSTALL_DIR }}
+        run: |
+          docker compose down
+          rm -rf db && mkdir db && chmod 555 db
+          if docker compose up -d --pull never; then echo "up succeeded on a failed schema push"; exit 1; fi
+          docker compose logs schema
+          [ "$(docker compose ps -a schema --format '{{.ExitCode}}')" != 0 ]
+          [ -z "$(docker compose ps -q web worker)" ]
+      - name: Logs
+        if: failure()
+        working-directory: ${{ env.INSTALL_DIR }}
+        run: docker compose logs --no-color

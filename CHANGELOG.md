@@ -7,6 +7,20 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **Published images on GHCR; an install needs no build (#575)**: this supersedes v2.0.0's "the
+  release target is a clone, not a published image". A version tag pushes
+  `ghcr.io/drink970082/job-matchbook-web`, `-worker` and `-worker-browser` (linux/amd64 and
+  linux/arm64; arm64 is built, not tested) under the version and `latest`, with the workflow's
+  own token. `docker-compose.yml` pulls them at `ATS_VERSION`, whose default is the release the
+  file belongs to, so an install is that file and an `.env` from the release's assets.
+  `WORKER_TARGET=worker-browser` now picks the browser image's package. The `schema` service runs
+  the web image, which now carries the Prisma CLI, and has no profile: it runs before web and the
+  worker on every `up`, and a refused push now keeps the web down too (`docker compose logs
+  schema`). The containers run as `HOST_UID`/`HOST_GID` at run time (`user:`), not as a UID built
+  into the image. CI's new `Install` job plants every private file in the build contexts, checks
+  that no image holds one, starts the stack from the compose file and an `.env` alone and reaches
+  the web and an MCP reply. **Upgrade**: on a checkout, `make up` builds as before
+  (`docker-compose.build.yml`); a bare `docker compose up` now pulls the published images.
 - **A Workday board walled past its first page is read on in the browser (#580)**: with browser
   sources on, a bot wall on a later list page or on a detail call no longer ends the board after
   the postings plain HTTP read. The rest is read through the career page from that request on.

@@ -16,7 +16,7 @@ def install_hint() -> str:
     (#553), else the pip install."""
     if in_container():
         return ("set WORKER_TARGET=worker-browser in the .env beside docker-compose.yml, then run "
-                "docker compose up -d --build worker")
+                "docker compose up -d worker")
     return "pip install -r requirements-browser.txt && playwright install chromium"
 
 

@@ -50,7 +50,7 @@ gh pr create --fill --base main           # CI runs; squash-merge when green
   rule rejects direct pushes to `main`. PRs are squash-merged (one commit per PR on
   `main`) and the branch is deleted automatically.
 - **`main` is protected**: force-pushes and branch deletion are blocked, and history
-  stays linear. All three CI jobs (`Web`, `Worker`, `E2E`) run on every pull request;
+  stays linear. All four CI jobs (`Web`, `Worker`, `E2E`, `Install`) run on every pull request;
   do not merge while one is red, even if GitHub allows it. Long-lived `dev`/`release/*`
   branches are deliberately not used.
 - **Agent sessions** follow the same rules plus a few extra guards (claiming work
@@ -59,5 +59,13 @@ gh pr create --fill --base main           # CI runs; squash-merge when green
   §7.
 - **Releases** are [SemVer](https://semver.org/) tags on `main`. To cut one: move
   `CHANGELOG.md`'s `[Unreleased]` entries into a new dated version section, bump the
-  version in `apps/web/package.json` and `apps/worker/pyproject.toml`, tag, then
-  `gh release create vX.Y.Z` with that section as the notes.
+  version in `apps/web/package.json`, `apps/worker/pyproject.toml` and the `ATS_VERSION`
+  default in `docker-compose.yml` (every occurrence), then tag. The tag runs
+  `.github/workflows/release-images.yml`, which refuses a tag that differs from those
+  versions and pushes the web, worker and worker-browser images to GHCR (linux/amd64 and
+  linux/arm64) under the version and `latest`. Once it is green, `cp .env.example
+  env.example && gh release create vX.Y.Z docker-compose.yml env.example` with that section
+  as the notes: SETUP's install downloads those two files from the latest release. Running
+  the workflow by hand is a dry run that builds and pushes nothing.
+- **Building the images from a checkout**: `make up` adds `docker-compose.build.yml`, which
+  builds them under local tags (`ats-*:local`) and starts the stack.

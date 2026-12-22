@@ -40,7 +40,7 @@ The web app holds tracking, setup and the kept postings, the loopback write API
   the requirements stage without requiring it for discovery or MCP access.
 - Keep the two services safely co-writing one SQLite database.
 - Stay runnable on a single host: `docker compose up` brings up the web, the worker
-  and autoheal (§12); a native worker is the advanced path.
+  and autoheal (§12) from published images, with no build; a native worker is the advanced path.
 
 **Non-goals**
 
@@ -161,7 +161,7 @@ applied to, in none, derived from its stored facts (§[9](#9-behaviors-and-invar
 |-------|---------|----------|
 | Next.js web app | `web` service (`ats-web` container) | shared SQLite (read postings, write applications); serves `/api/v1/watchlist` on the same loopback port, enabled by a client key (§7.2 "Client keys"); serves MCP at `/mcp` on its own loopback port 3001, with the same keys (§7.2 `lib/mcp/`) |
 | fetch / requirements / triage | `worker` service (`ats-worker` container, compose profile `worker`), or **host** — `python3 -m ats_worker.run` (advanced; the only path for `codex`/`claude-code`) | board APIs (also for the web's board check), the provider backend (host Ollama or an API provider; a CLI provider natively), OpenRouter when triage runs on `openrouter-native` |
-| schema | `schema` service (profile `worker`): `prisma db push --skip-generate` from the web image, then exits | shared SQLite |
+| schema | `schema` service (no profile): `prisma db push --skip-generate` from the web image, then exits | shared SQLite |
 | Ollama | **host** (GPU) — not containerized | — |
 | SQLite db | `./db` directory, bind-mounted into the `web`, `schema` and `worker` containers | — |
 
@@ -170,8 +170,9 @@ applied to, in none, derived from its stored facts (§[9](#9-behaviors-and-invar
 as the host UID/GID. It starts only under the compose profile `worker`, which the root
 `.env.example` sets (`COMPOSE_PROFILES=worker`): a root `.env` without it (a native-worker
 host) starts web and autoheal only, so `docker compose up` never adds a second worker
-beside a native one. It waits for the `schema` service to exit 0. `web` waits for it to end
-and starts whatever its exit (`required: false`), or at once without the profile. The worker stops on
+beside a native one. Both it and `web` wait for the `schema` service to exit 0
+(`service_completed_successfully`): a refused or failed push starts neither, and `docker
+compose up` fails naming `schema`. The worker stops on
 `SIGINT` (`stop_signal`): the worker is PID 1 with no SIGTERM handler, and
 `KeyboardInterrupt` lets a main-thread pass record itself failed; a pass in a scheduler
 thread is killed at the stop timeout and recorded abandoned when the daemon starts again. In the container the
@@ -184,6 +185,27 @@ deploy only: Settings does not offer them for a container worker (the last pass 
 `container`, or before any pass the web's `COMPOSE_PROFILES` names `worker`); a saved one
 stays listed, marked. The image target
 `worker-browser` (`WORKER_TARGET`) adds Playwright and Chromium for browser-source boards.
+
+**Published images.** A version tag runs `.github/workflows/release-images.yml`, which
+pushes `ghcr.io/drink970082/job-matchbook-web`, `-worker` and `-worker-browser` (the
+`worker-browser` target, its own package so the default stays small) under the version and
+`latest`, for linux/amd64 and linux/arm64 (arm64 built, untested), with OCI labels whose
+`org.opencontainers.image.source` links each package to the repository. It uses the
+workflow's `GITHUB_TOKEN` only, and refuses a tag that differs from the `ATS_VERSION`
+default in `docker-compose.yml` or the web's package version. `docker-compose.yml` names
+these images, at `ATS_VERSION` (default: the release the file belongs to; the worker's
+package is `job-matchbook-${WORKER_TARGET}`), so an install is that file and an `.env` with no
+build. The `schema` service runs the web image, which carries the Prisma CLI at the
+lockfile's version, with the entrypoint `prisma db push --skip-generate`.
+`docker-compose.build.yml` (added by `make up`) builds the same services from the checkout
+under local tags (`ats-*:local`). No image holds an `.env*`, a `resume` folder, a
+`config.yaml` or a database: both `.dockerignore` files exclude them, and
+`tools/check_image_privacy.mjs` lists each built image's filesystem and fails on one, in the
+release workflow before a push and in CI's `Install` job after it plants every such file in
+the build contexts. The `Install` job also starts the stack from `docker-compose.yml` and an
+`.env` alone in an empty directory, on images built under the published names, and requires
+a healthy web, an MCP `initialize` reply, and that a failed schema push starts neither web
+nor the worker.
 The pass lock is `<db>.pass.lock` beside the database, so it holds across containers and a
 native `--once`.
 
@@ -193,7 +215,7 @@ sets it explicitly (`db.py:connect`, 5000 ms); the web Prisma client (`lib/db.ts
 same 5000 ms, verified by `db-pragma.int.test.ts` — no `connection_limit` tuning or
 pragma call was required on the web side.
 
-The `web` container runs as the host user (UID/GID build args, from `HOST_UID`/`HOST_GID`) so bind-mount writes
+Every container but autoheal runs as the host user (compose `user:`, from `HOST_UID`/`HOST_GID`, 1000 when unset) so bind-mount writes
 work without `chmod 777`. The database is mounted as a **directory** (not a single
 file) so SQLite's WAL `-wal`/`-shm` sidecars are visible to both processes — a
 single-file mount silently breaks cross-container WAL. Ollama runs on the host
@@ -1900,8 +1922,8 @@ reads/writes rows but issues **no DDL**. The worker's test fixture
 (`apps/worker/tests/fixtures/schema.sql`) is kept in sync with `schema.prisma` by a
 CI guard (`tools/check_schema_drift.mjs`, `make check-schema`; what it compares is in §13).
 
-**One worker per database under compose:** the `worker` and `schema` services start only
-under the compose profile `worker`; `web` and `autoheal` carry no profile. A root `.env`
+**One worker per database under compose:** the `worker` service starts only under the
+compose profile `worker`; `schema`, `web` and `autoheal` carry no profile. A root `.env`
 without `COMPOSE_PROFILES=worker` therefore starts no worker, so a host that runs the
 worker natively never gets a second one from `docker compose up`. Every service mounts
 `./db` as a directory.
@@ -2502,6 +2524,8 @@ changes it.
 | MCP lists every cut with its reason in one call | `apps/web/src/__tests__/mcp.int.test.ts::list_jobs(state=cut) is every cut with its reason, in one call` |
 | A second pass on one database is refused, never queued | `apps/worker/tests/test_lock.py::test_a_second_pass_is_refused_while_the_first_holds_the_lock` |
 | Compose starts the worker only under the profile `worker`, and mounts `./db` as a directory | `apps/worker/tests/test_compose.py::test_compose_starts_the_worker_only_under_its_profile` |
+| Compose starts web and the worker only after a schema push that exited 0 | `apps/worker/tests/test_compose.py::test_compose_starts_web_and_the_worker_only_after_a_schema_push_that_succeeded` |
+| Compose pulls the published images at one pinned `ATS_VERSION`, as `HOST_UID`/`HOST_GID`; only `docker-compose.build.yml` builds, under local tags | `apps/worker/tests/test_compose.py::test_compose_pulls_the_published_images_and_the_override_builds` |
 | The pass lock is keyed on the resolved database path | `apps/worker/tests/test_lock.py::test_the_lock_is_keyed_on_the_db_not_on_the_temp_dir` |
 | An old environment name starts the worker and changes no setting | `apps/worker/tests/test_runtime_settings_pass.py::test_an_old_environment_name_starts_the_worker_and_changes_no_setting` |
 | A removed flag, or an abbreviation of one, stops `--once` and the daemon before any pass | `apps/worker/tests/test_run.py::test_a_removed_flag_or_its_abbreviation_refuses_the_start` |

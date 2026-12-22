@@ -195,7 +195,7 @@ def test_a_container_worker_is_told_to_use_the_browser_image(tmp_path, monkeypat
                          find_spec=lambda n: None if n == "playwright" else object()))["browser extra"]
     assert run.in_container() is True
     for text in (row.detail, stealth.install_hint()):
-        assert "WORKER_TARGET=worker-browser" in text and "docker compose up -d --build worker" in text
+        assert "WORKER_TARGET=worker-browser" in text and "docker compose up -d worker" in text
         assert "pip" not in text
     monkeypatch.setattr(browser, "stealth_class", lambda: None)
     monkeypatch.setattr(browser, "_unpatched_said", False)
