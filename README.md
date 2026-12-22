@@ -50,8 +50,7 @@ AI client gives that chat whatever its MCP tools return.
 
 ## Quick start
 
-There is no published image: you build it from a checkout. You need git and Docker with
-Compose; no host Node or Python.
+You need git and Docker with Compose; no host Node or Python.
 
 ```bash
 git clone https://github.com/drink970082/job-matchbook.git
@@ -60,6 +59,11 @@ cp .env.example .env     # turns on the worker service; set HOST_UID/HOST_GID if
 mkdir -p db
 docker compose up -d --build     # the first build takes several minutes
 ```
+
+**Without a checkout or a build**: from the first release that publishes images on GHCR
+(its assets list `docker-compose.yml` and `env.example`), an install is those two files
+([SETUP](docs/SETUP.md#docker-install-default), "From a release"). Until such a release
+exists, install from a clone as above.
 
 Open `http://127.0.0.1:3000` and work through the setup checklist: your candidate
 profile (requirements and target roles), at least one board, the first fetch
@@ -86,7 +90,7 @@ Jobvite resolves feed listings rather than per-company watchlist rows.
 
 Next.js 14 / React 18 / Prisma 6 / SQLite web app, which also serves MCP over streamable
 HTTP; Python 3.11 worker (container or native); Docker Compose for the schema push, web,
-worker and autoheal. See the [specification](docs/SPEC.md).
+worker and autoheal; a release also publishes the images on GHCR. See the [specification](docs/SPEC.md).
 
 ## Documentation
 

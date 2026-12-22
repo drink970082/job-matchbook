@@ -7,6 +7,22 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **A release publishes images on GHCR; an install from one needs no build (#575)**: this
+  supersedes v2.0.0's "the release target is a clone, not a published image". A version tag on
+  `main` pushes `ghcr.io/drink970082/job-matchbook-web`, `-worker` and `-worker-browser`
+  (linux/amd64 and linux/arm64; arm64 is built, not tested) under the version, moves `latest`
+  only for the highest release tag, and creates the release with two assets: a
+  `docker-compose.yml` generated from the repository's that pulls those images and builds
+  nothing, and `env.example`. Only the workflow's own token is used. In a clone,
+  `docker-compose.yml` still builds, as before. The `schema` service now runs the web image,
+  which carries the Prisma CLI, and has no profile: it runs before web and the worker on every
+  `up`, and a refused push now also keeps the web from being recreated (`docker compose logs
+  schema`; containers started before keep running). When it fails on a `db/` its user cannot
+  write, its log says why (owned by root: chown it; another UID: set `HOST_UID`/`HOST_GID`). The containers run as `HOST_UID`/`HOST_GID` at
+  run time (`user:`). CI's new `Install` job plants every private file in the build contexts,
+  checks that no image holds one, starts the stack from the generated compose file and an `.env`
+  alone, and reaches the web and an MCP reply. **Upgrade**: nothing to do; `docker compose up
+  -d --build` from a clone works as before.
 - **A location entry is a country or a US state, matched as typed (#569)**: a US state (`Massachusetts`,
   `MA`) keeps only postings in that state, not the whole US; a US posting that names no state is
   kept with no verdict. The web and MCP `set_candidate_profile` refuse a city or an area (`Boston`,

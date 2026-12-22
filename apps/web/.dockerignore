@@ -2,18 +2,20 @@ node_modules
 .npm
 .next
 .git
-.env
-.env.local
-.env.development.local
-.env.test.local
-.env.production.local
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
 
-# A local database: the build needs only the Prisma schema, and the database is mounted at runtime.
-db/*.db
-prisma/*.db
+# Private files never enter an image (published on GHCR): environment files (Path A writes
+# apps/web/.env), a resume, a config file, a database and its WAL sidecars. CI plants each
+# in the context and fails if a built image holds one (tools/check_image_privacy.mjs).
+**/.env
+**/.env.*
+**/resume
+**/config.yaml
+**/db
+**/*.db
+**/*.db-*
 # The custom triage texts the upgrade saves beside the database (CHANGELOG, #433).
 **/custom-triage-texts.txt*

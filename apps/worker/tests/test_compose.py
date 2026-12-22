@@ -27,9 +27,9 @@ def _services(text: str) -> dict[str, list[str]]:
 def test_compose_starts_the_worker_only_under_its_profile():
     services = _services(COMPOSE.read_text(encoding="utf-8"))
     assert set(services) == {"web", "autoheal", "schema", "worker"}
-    for name in ("worker", "schema"):
-        assert 'profiles: ["worker"]' in services[name], name
-    for name in ("web", "autoheal"):
+    assert 'profiles: ["worker"]' in services["worker"]
+    # The schema push runs on every `up`, a native-worker host's included.
+    for name in ("web", "autoheal", "schema"):
         assert not any(line.startswith("profiles:") for line in services[name]), name
     # The Docker install's template is what turns the profile on.
     template = (ROOT / ".env.example").read_text(encoding="utf-8").splitlines()
@@ -45,3 +45,28 @@ def test_compose_passes_the_root_env_lines_the_web_reads():
     for name in ("WEB_HOSTS", "ATS_API_KEY_READ_WRITE", "ATS_API_KEY_READ"):
         assert f'{name}: "${{{name}:-}}"' in web, name
         assert f"# {name}=" in (ROOT / ".env.example").read_text(encoding="utf-8").splitlines(), name
+
+
+def test_compose_starts_web_and_the_worker_only_after_a_schema_push_that_succeeded():
+    """SPEC section 6: a refused or failed push starts neither (#575)."""
+    services = _services(COMPOSE.read_text(encoding="utf-8"))
+    for name in ("web", "worker"):
+        lines = services[name]
+        start = lines.index("depends_on:")
+        assert lines[start + 1:start + 3] == ["schema:", "condition: service_completed_successfully"], name
+        assert "required: false" not in lines, name
+
+
+def test_compose_builds_from_the_checkout_and_runs_as_the_host_user():
+    """A clone builds with no release; tools/release_compose.mjs turns each `build:` and local
+    image into the published one for a release's file (#575)."""
+    services = _services(COMPOSE.read_text(encoding="utf-8"))
+    for name, image in (("web", "ats-web:local"), ("schema", "ats-web:local"), ("worker", "ats-worker:local")):
+        lines = services[name]
+        assert any(line.startswith("build:") for line in lines), name
+        assert f"image: {image}" in lines, name
+        assert 'user: "${HOST_UID:-1000}:${HOST_GID:-1000}"' in lines, name
+    # The schema push forwards its arguments (`run --rm schema --accept-data-loss`).
+    schema = "\n".join(services["schema"])
+    assert 'prisma db push --skip-generate "$$@"' in schema
+    assert "HOST_UID/HOST_GID" in schema

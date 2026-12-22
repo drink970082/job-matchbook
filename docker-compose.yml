@@ -1,11 +1,16 @@
 # Two ways to run this file:
 #
 # - Docker install (SETUP): the root `.env` copied from `.env.example` sets
-#   COMPOSE_PROFILES=worker, so `docker compose up` also starts `schema` (creates or
-#   updates the database schema) and `worker` (the pass loop).
-# - Native worker (advanced): without that profile, `docker compose up` starts the web and
-#   autoheal only, and the worker runs on the host (docs/SETUP.md Path B). A host whose root
-#   `.env` predates the profile stays on this path: no second worker writes its database.
+#   COMPOSE_PROFILES=worker, so `docker compose up` also starts `worker` (the pass loop).
+# - Native worker (advanced): without that profile, `docker compose up` starts `schema`, the
+#   web and autoheal only, and the worker runs on the host (docs/SETUP.md Path B). A host
+#   whose root `.env` predates the profile stays on this path: no second worker writes its
+#   database.
+#
+# In a checkout this file builds the images (`docker compose up -d --build`). A release
+# publishes them on GHCR and attaches a docker-compose.yml generated from this one
+# (tools/release_compose.mjs): each `build:` and local `image:` becomes the published image
+# at the release's version, so that file pulls and builds nothing.
 
 services:
   web:
@@ -13,13 +18,15 @@ services:
       context: ./apps/web
       dockerfile: Dockerfile
       args:
-        # Match the host user that owns ./db so bind-mount writes
-        # work without chmod 777. HOST_UID, not UID: bash's UID is read-only,
-        # so a `UID=$(id -u)` prefix never reaches compose.
+        # The image's default user; the container runs as `user:` below either way.
         UID: ${HOST_UID:-1000}
         GID: ${HOST_GID:-1000}
     image: ats-web:local
     container_name: ats-web
+    # Run as the host user that owns ./db, so bind-mount writes work without chmod 777.
+    # HOST_UID, not UID: bash's UID is read-only, so a `UID=$(id -u)` prefix never reaches
+    # compose.
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
     ports:
       # Loopback by DEFAULT — single-user localhost, no auth layer (a non-goal).
       # Publishing on 0.0.0.0 exposes the unauthenticated server actions to any LAN
@@ -71,13 +78,11 @@ services:
       COMPOSE_PROFILES: "${COMPOSE_PROFILES:-}"
     volumes:
       - ./db:/data            # shared SQLite directory (db + WAL sidecars)
-    # Under the profile `worker`, web starts after `schema` has run. `required: false`: without
-    # the profile there is no `schema` service, and web starts all the same. It also starts
-    # when `schema` refused a push, then on the old schema.
+    # Starts only after `schema` brought the database up to date: never on a schema it does
+    # not know.
     depends_on:
       schema:
         condition: service_completed_successfully
-        required: false
     restart: unless-stopped
     # Probe DB reachability, NOT just the HTTP port: the WSL2 stale-bind-mount
     # failure leaves the server up but Prisma unable to open /data/applications.db
@@ -140,18 +145,43 @@ services:
       start_period: 10s
 
   # Creates the schema in ./db on a new install and brings it up to date after an upgrade
-  # (`prisma db push`, Prisma owns the schema), then exits. It refuses a change that would
-  # lose data, and then web starts and the worker does not: read `docker compose logs schema`,
+  # (`prisma db push`, Prisma owns the schema), then exits. It runs the web image, which
+  # carries the Prisma CLI, before web and worker on every `up`, with or without the
+  # profile. It refuses a change that would lose data, and then neither web nor the worker
+  # starts: read `docker compose logs schema`,
   # then the upgrade notes in CHANGELOG (SETUP, "Upgrading"). Do not answer a refusal with
   # `--accept-data-loss`: to the push a renamed table is one to drop. On a database that still
   # has `watched_companies` or `worker_runs` the flag empties the watchlist and the pass records,
   # and on one from before v2.0.0 it drops every stored verdict.
+  #
+  # The entrypoint runs `prisma db push --skip-generate` with any arguments given
+  # (`docker compose run --rm schema --accept-data-loss`); when the push fails and ./db is
+  # not writable by the container's user, it says why: owned by root (Docker creates a
+  # missing ./db as root), chown it; else set HOST_UID/HOST_GID to its owner.
   schema:
-    profiles: ["worker"]
-    build:
-      <<: *web-build
-      target: schema
-    image: ats-schema:local
+    build: *web-build
+    image: ats-web:local
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+    entrypoint:
+      - sh
+      - -c
+      - >-
+        prisma db push --skip-generate "$$@" && exit 0; rc=$$?; f=/data;
+        [ -w /data ] && [ -e /data/applications.db ] && [ ! -w /data/applications.db ] && f=/data/applications.db;
+        if [ ! -w "$$f" ]; then owner=$$(stat -c %u "$$f");
+        if [ "$$owner" = 0 ]; then
+        echo "schema: ./db is owned by root, so UID $$(id -u) cannot write it. On the host, run
+        sudo chown -R \"\$$(id -u):\$$(id -g)\" db (or create db with mkdir -p db before the
+        first up), then up again." >&2;
+        elif [ "$$owner" = "$$(id -u)" ]; then
+        echo "schema: ./db is owned by UID $$owner, the containers' user, but is not writable. On
+        the host, run chmod -R u+rwX db, then up again." >&2;
+        else
+        echo "schema: ./db is not writable by UID $$(id -u), GID $$(id -g), the HOST_UID/HOST_GID
+        of .env (1000 when unset). Set them to the owner of db/ (UID $$owner; ls -ln db), then up
+        again." >&2;
+        fi; fi; exit $$rc
+      - schema
     environment:
       DATABASE_URL: "file:/data/applications.db"
     volumes:
@@ -166,7 +196,8 @@ services:
   # Providers in the container: `api`, `openrouter-native` and `ollama` on the host (base
   # URL http://host.docker.internal:11434; under Docker Engine on Linux, Ollama must listen
   # on the docker0 address, SETUP). `codex` and `claude-code` authenticate from a CLI login on
-  # the host and stay native deploy only. Browser-source boards need the Playwright image:
+  # the host and stay native deploy only. Browser-source boards need the Playwright image,
+  # published as its own package (job-matchbook-worker-browser) so the default stays small:
   # WORKER_TARGET=worker-browser in the root `.env`.
   worker:
     profiles: ["worker"]
@@ -179,6 +210,7 @@ services:
         GID: ${HOST_GID:-1000}
     image: ats-worker:local
     container_name: ats-worker
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
     environment:
       DB_PATH: /data/applications.db
       # The pass interval counts hours of this zone, and the log shows them; same variable as web.
