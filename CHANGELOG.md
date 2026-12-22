@@ -7,6 +7,11 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **The published ports are settings**: `WEB_PUBLISH_PORT` and `MCP_PUBLISH_PORT` in the root `.env`
+  (default 3000 and 3001), and the texts that connect an AI client show the MCP port in use. An
+  install with no such line keeps its ports.
+- **The Simplify feed's default categories are Software and AI/ML/Data**; Quant is one to add. Stored
+  categories are not touched: the default applies only where none are stored.
 - **"Run a pass now" (#551)**: a button on Activity, and in the setup checklist at the first fetch and
   once the profile is confirmed, asks the worker daemon to run a pass. The worker decides: one pass at a
   time, none within 15 minutes of the last start unless one is due anyway or the last one failed

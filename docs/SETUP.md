@@ -37,7 +37,9 @@ docker compose up -d --build     # the first build takes several minutes
 
 The `schema` service creates the database in `db/` and exits; the web and the worker
 start after it. The containers are named `ats-web`, `ats-worker` and `ats-autoheal`, and
-the web publishes `127.0.0.1:3000` and `127.0.0.1:3001`, so one host runs one install.
+the web publishes `127.0.0.1:3000` and `127.0.0.1:3001`. When a port is taken, set
+`WEB_PUBLISH_PORT` or `MCP_PUBLISH_PORT` in `.env`; Settings then shows the MCP address with that
+port. The container names are fixed, so one host runs one install.
 The worker runs a pass at launch; on a new install it has no board to fetch yet
 (`docker compose logs worker`).
 

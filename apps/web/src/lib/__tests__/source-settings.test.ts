@@ -29,7 +29,7 @@ test('a saved row is normalized: categories trimmed and deduplicated, the feed o
     // Only a number is an interval: the text '6' or true (Number(true) === 1) is refused.
     expect(() => validateSourcesRow({ pass_interval_hours: '6' })).toThrow(/^pass_interval_hours:/)
     expect(() => validateSourcesRow({ pass_interval_hours: true })).toThrow(/^pass_interval_hours:/)
-    expect(validateSourcesRow({ feeds_enabled: true }).feed_categories).toBe('["Software","AI/ML/Data","Quant"]')
+    expect(validateSourcesRow({ feeds_enabled: true }).feed_categories).toBe('["Software","AI/ML/Data"]')
 })
 
 test('one cap on the feed categories for both writers: their number and the length of a name (#554)', () => {

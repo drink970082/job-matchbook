@@ -191,7 +191,7 @@ export function addWriteTools(server: McpServer) {
             feeds_enabled: z.boolean().optional().describe('The Simplify feed: a public listing stream; each listing is ' +
                 'fetched from its own board.'),
             feed_categories: z.array(z.string()).optional().describe('Keep a feed listing only in one of these Simplify ' +
-                "categories, each the exact name (the default is ['Software', 'AI/ML/Data', 'Quant']). At least one while the feed is on; at most " +
+                "categories, each the exact name (the default is ['Software', 'AI/ML/Data']). At least one while the feed is on; at most " +
                 `${MAX_FEED_CATEGORIES}, each at most ${MAX_FEED_CATEGORY_CHARS} characters.`),
             browser_sources: z.boolean().optional().describe('Fetch the boards whose source is browser, and read a Workday ' +
                 'board behind a bot wall, in a headless Chromium. The worker needs Playwright for it. Off, the browser boards are skipped.'),

@@ -1,5 +1,5 @@
 import { DEGREES, FIELD_LABELS, PROFILE_FIELDS, SECURITY_CLEARANCES, WORK_AUTHORIZATIONS, type ProfileField } from '@/lib/candidate-profile'
-import { getMcpTemplates } from '@/lib/mcp/templates'
+import { getMcpTemplates, mcpUrl } from '@/lib/mcp/templates'
 
 // Line ends are layout: a rule may break across two.
 const t = Object.fromEntries(Object.entries(getMcpTemplates()).map(([name, text]) => [name, text.replace(/\s+/g, ' ')]))
@@ -68,4 +68,25 @@ test('the fill-in text guesses nothing, says what a title word drops, and saves 
         'nothing is evaluated until I confirm the profile in the web, in the setup checklist',
     ]) expect(t['prompt-fill-in-profile.txt']).toContain(rule)
     expect(t['prompt-fill-in-profile.txt']).not.toMatch(/state or city I will work in|it cuts nothing/)
+})
+
+test('the address follows the published port, else the listener, else 3001; a value that is no port is ignored', () => {
+    expect(mcpUrl({})).toBe('http://127.0.0.1:3001/mcp')
+    expect(mcpUrl({ MCP_PUBLISH_PORT: '', MCP_PORT: '3001' })).toBe('http://127.0.0.1:3001/mcp')
+    expect(mcpUrl({ MCP_PORT: '3005' })).toBe('http://127.0.0.1:3005/mcp')
+    expect(mcpUrl({ MCP_PUBLISH_PORT: '3101', MCP_PORT: '3001' })).toBe('http://127.0.0.1:3101/mcp')
+    expect(mcpUrl({ MCP_PUBLISH_PORT: '1; rm -rf ~' })).toBe('http://127.0.0.1:3001/mcp')
+})
+
+test('every client text carries the published port', () => {
+    process.env.MCP_PUBLISH_PORT = '3101'
+    try {
+        const texts = getMcpTemplates()
+        for (const name of ['claude-code.txt', 'claude-desktop.json', 'codex.txt', 'gemini-cli.txt', 'chatgpt.txt'] as const) {
+            expect(texts[name]).toContain('http://127.0.0.1:3101/mcp')
+            expect(texts[name]).not.toContain(':3001/')
+        }
+    } finally {
+        delete process.env.MCP_PUBLISH_PORT
+    }
 })

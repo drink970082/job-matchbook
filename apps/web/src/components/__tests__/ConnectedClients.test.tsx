@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { AiClientSettings } from '@/components/AiClientSettings'
 import { createClientKey, getConnectedClients, revokeClientKey, type ConnectedClient } from '@/lib/client-key-actions'
-import { getMcpTemplates } from '@/lib/mcp/templates'
+import { getMcpTemplates, mcpUrl } from '@/lib/mcp/templates'
 import { toast } from 'sonner'
 
 jest.mock('sonner', () => ({ toast: { error: jest.fn(), success: jest.fn() } }))
@@ -19,7 +19,7 @@ beforeEach(() => {
 })
 
 async function create() {
-    const view = render(<AiClientSettings templates={getMcpTemplates()} />)
+    const view = render(<AiClientSettings templates={getMcpTemplates()} url={mcpUrl()} />)
     await screen.findByText('No key yet, so no client can connect.')
     fireEvent.change(screen.getByLabelText('Name of the new key'), { target: { value: 'Laptop' } })
     fireEvent.change(screen.getByLabelText('It may'), { target: { value: 'read' } })
@@ -52,7 +52,7 @@ it('a page the browser keeps in memory does not keep the key', async () => {
 
 it('a refused creation shows why and no key', async () => {
     jest.mocked(createClientKey).mockResolvedValue({ success: false, error: 'only from localhost' })
-    render(<AiClientSettings templates={getMcpTemplates()} />)
+    render(<AiClientSettings templates={getMcpTemplates()} url={mcpUrl()} />)
     fireEvent.change(await screen.findByLabelText('Name of the new key'), { target: { value: 'Laptop' } })
     fireEvent.click(screen.getByRole('button', { name: 'Create key' }))
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('only from localhost'))
@@ -64,7 +64,7 @@ it('lists what can connect; only a live key of the web has Revoke, after a confi
         row({ kind: 'env', id: null, name: 'ATS_API_KEY_READ', scope: 'read', created_at: null }),
         row({ last_used_at: '2026-12-02T15:00:00.000Z' }),
         row({ id: 2, name: 'Old', revoked_at: '2026-12-03T15:00:00.000Z' })])
-    render(<AiClientSettings templates={getMcpTemplates()} />)
+    render(<AiClientSettings templates={getMcpTemplates()} url={mcpUrl()} />)
     const line = async (name: string) => (await screen.findByText(name)).closest('tr')!
     expect(await line('ATS_API_KEY_READ')).toHaveTextContent('Key from .envRead onlynot recordedRemove it in .env')
     expect(await line('Laptop')).toHaveTextContent('12/2/2026')

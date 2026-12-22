@@ -472,7 +472,7 @@ test('applications: links, null and empty notes, redacted URLs, history', async 
 })
 
 test('get_source_settings gives the four source settings, with the defaults, and nothing of the provider (#554)', async () => {
-    const fresh = { source_settings: { feeds_enabled: false, feed_categories: ['Software', 'AI/ML/Data', 'Quant'],
+    const fresh = { source_settings: { feeds_enabled: false, feed_categories: ['Software', 'AI/ML/Data'],
         browser_sources: false, pass_interval_hours: 24 }, operator_steps: [] }
     expect((await call('get_source_settings')).data).toEqual(fresh)
     await prisma.runtime_settings.create({ data: { id: 1, provider_backend: 'api', provider_base_url: 'https://llm.test/v1',

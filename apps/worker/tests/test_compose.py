@@ -45,3 +45,15 @@ def test_compose_passes_the_root_env_lines_the_web_reads():
     for name in ("WEB_HOSTS", "ATS_API_KEY_READ_WRITE", "ATS_API_KEY_READ"):
         assert f'{name}: "${{{name}:-}}"' in web, name
         assert f"# {name}=" in (ROOT / ".env.example").read_text(encoding="utf-8").splitlines(), name
+
+
+def test_compose_publishes_on_ports_the_root_env_can_change():
+    web = _services(COMPOSE.read_text(encoding="utf-8"))["web"]
+    # MCP stays on loopback whatever WEB_BIND is; only its port moves.
+    assert '- "${WEB_BIND:-127.0.0.1}:${WEB_PUBLISH_PORT:-3000}:3000"' in web
+    assert '- "127.0.0.1:${MCP_PUBLISH_PORT:-3001}:3001"' in web
+    # The web shows the published port in the commands that connect a client.
+    assert 'MCP_PUBLISH_PORT: "${MCP_PUBLISH_PORT:-}"' in web
+    template = (ROOT / ".env.example").read_text(encoding="utf-8").splitlines()
+    for line in ("# WEB_PUBLISH_PORT=3000", "# MCP_PUBLISH_PORT=3001"):
+        assert line in template, line

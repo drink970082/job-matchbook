@@ -128,7 +128,7 @@ def test_feeds_browser_and_interval_are_stored_or_default():
     assert [(f.name, f.enabled, f.categories) for f in s.feeds] == [("simplify", True, ["Software"])]
     s = _resolve({"feeds_enabled": True, **ollama})
     assert [(f.enabled, f.categories) for f in s.feeds] == [
-        (True, ["Software", "AI/ML/Data", "Quant"])]
+        (True, ["Software", "AI/ML/Data"])]
     s = _resolve(ollama)
     assert not s.browser_sources and s.feeds == () and s.pass_interval_hours == 24
     with pytest.raises(SettingsInvalid):

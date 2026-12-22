@@ -866,8 +866,8 @@ through Prisma and writes only through Server Actions.
   listener started by `src/instrumentation.ts` when `MCP_PORT` is set (bound to `MCP_HOST`,
   default `127.0.0.1`; it logs `MCP listening on host:port`, and a bind failure exits the
   process so the container restarts). The image sets `MCP_PORT=3001` and `MCP_HOST=0.0.0.0`; compose
-  publishes it on the host's `127.0.0.1:3001` only, so a tunnel pointed there reaches no
-  other web route. It takes the client keys above: none anywhere `503`, a
+  publishes it on the host's `127.0.0.1` only (port 3001, or `MCP_PUBLISH_PORT` in the root `.env`,
+  which the connection texts in Settings then show), so a tunnel pointed there reaches no other web route. It takes the client keys above: none anywhere `503`, a
   missing, wrong or revoked key `401`. Each request builds a server for its key's scope (§9 "MCP
   key scope"). Both scopes list thirteen read tools: `get_ats_overview`, `list_jobs`, `get_job`,
   `get_job_description`, `list_applications`, `get_application`,

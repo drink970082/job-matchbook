@@ -1,6 +1,6 @@
 import Link from 'next/link'
 import { getCategories } from '@/lib/category-actions'
-import { getMcpTemplates } from '@/lib/mcp/templates'
+import { getMcpTemplates, mcpUrl } from '@/lib/mcp/templates'
 import { AppShell } from '@/components/AppShell'
 import { AiClientSettings } from '@/components/AiClientSettings'
 import { CandidateProfileForm } from '@/components/CandidateProfileForm'
@@ -21,7 +21,7 @@ export default async function SettingsPage() {
                         What the last pass did, the intake funnel and the timeline of changes are on the{' '}
                         <Link className="underline" href="/activity">Activity</Link> page.
                     </p>
-                    <AiClientSettings templates={getMcpTemplates()} />
+                    <AiClientSettings templates={getMcpTemplates()} url={mcpUrl()} />
                     <div className="border-t pt-8"><ProviderSettings /></div>
                     <div className="border-t pt-8"><SourceSettings /></div>
                     <div className="border-t pt-8"><CandidateProfileForm /></div>

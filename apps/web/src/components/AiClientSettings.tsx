@@ -5,7 +5,7 @@ import type { McpTemplates } from '@/lib/mcp/templates'
 
 // "Connect an AI client" in Settings: there whether or not setup is complete, so a second
 // client, or a text needed again, is always found. The setup checklist links here.
-export function AiClientSettings({ templates }: { templates: McpTemplates }) {
+export function AiClientSettings({ templates, url }: { templates: McpTemplates; url: string }) {
     return (
         <section id="ai-client" className="scroll-mt-6 space-y-4">
             <div>
@@ -21,7 +21,7 @@ export function AiClientSettings({ templates }: { templates: McpTemplates }) {
                 <summary className="cursor-pointer text-sm font-medium">Connection templates</summary>
                 <div className="mt-2 space-y-3 text-sm text-muted-foreground">
                     <p>
-                        This app serves MCP at <code>http://127.0.0.1:3001/mcp</code>. A new key above comes with these
+                        This app serves MCP at <code>{url}</code>. A new key above comes with these
                         texts filled in; here, put yours in place of <code>&lt;key&gt;</code>.
                     </p>
                     <ConnectionTemplates templates={templates} />
