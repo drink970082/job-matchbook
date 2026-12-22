@@ -863,24 +863,31 @@ through Prisma and writes only through Server Actions.
   create, list or revoke a key.
 - **OAuth, resource side (#421 stage 1)** (`lib/mcp/oauth/`, `lib/public-url-actions.ts`;
   [design](specs/2026-12-18-mcp-oauth.md)). The **public URL** (`app_settings` `public_url`, set in
-  Settings from loopback or a `WEB_HOSTS` name only, audited) is an https URL on 443 with no query:
-  an origin (`https://box.example.ts.net`) or a path prefix (`https://box.example.ts.net/ats`), kept
-  in one canonical form; a stored value that is not canonical counts as none. It is the issuer, and it
+  Settings from loopback or a `WEB_HOSTS` name only, audited) is an https URL on 443 with no query,
+  on a DNS name (no IP literal in any notation, at least one dot, labels of `a-z0-9-`): an origin
+  (`https://box.example.ts.net`) or a path prefix (`https://box.example.ts.net/ats`), kept in one
+  canonical form; a stored value that is not canonical counts as none. It is the issuer, and it
   plus `/mcp` the resource; neither is ever read from `Host` or `X-Forwarded-*`. While it is set the
   MCP listener also answers `<prefix>/mcp`, the protected resource metadata at
   `/.well-known/oauth-protected-resource<prefix>/mcp` (and, with no prefix, at
   `/.well-known/oauth-protected-resource`) and the authorization server metadata at
-  `/.well-known/oauth-authorization-server<prefix>` (`GET`/`HEAD`, `no-store`). The metadata names
+  `/.well-known/oauth-authorization-server<prefix>` (`GET`/`HEAD`, `no-store`). A path that neither
+  starts with `/.well-known/oauth-` nor ends with `/mcp` is a `404` with no database read, and on
+  `/mcp` a public URL that cannot be read counts as none. The metadata names
   `<pub>/authorize`, `/token`, `/register` and `/revoke`, which answer `404`: nothing issues a token
   yet, and `client_id_metadata_document_supported` is left out until the CIMD fetch exists. On `/mcp`
-  a key is checked first; failing that, a bearer that is a live OAuth access token (looked up by
+  a key is checked first (the `Bearer` scheme in any case, for keys and tokens); failing that, a
+  bearer that is a live OAuth access token (looked up by
   its SHA-256 in `oauth_tokens`, kind `access`, unexpired, unused) of a live grant (not revoked, used
   within 90 days, scope `read` or `read_write`) whose `resource` equals the current canonical
   resource gets that scope; `last_used_at` is written at most once a minute. Anything else is `401`
   with `WWW-Authenticate: Bearer [error="invalid_token", ]resource_metadata="<origin>/.well-known/oauth-protected-resource<prefix>/mcp",
-  scope="read_write"`, never `503`. Settings' check (`lib/mcp/oauth/check.ts`) fetches the two
-  documents and posts to `<pub>/mcp` from the web, no redirect followed, 5 s and 64 KB each, and says
-  per route what answered. The four OAuth tables (§8) are written only by tests and revocation until
+  scope="read_write"`, never `503`. Settings' check (`lib/mcp/oauth/check.ts`, from loopback or a
+  `WEB_HOSTS` name only) fetches the two documents and posts to `<pub>/mcp` from the web, no redirect
+  followed, 5 s and 64 KB each, and says per route what answered; it says too that, run from this
+  machine, it proves the routes answer, not that the internet reaches them. A grant whose resource is
+  not the current one (the public URL changed or is unset) is inactive, not revoked: it works again if
+  that URL comes back. Revoking one (`revokeGrant`) needs the same Host as the setting. The four OAuth tables (§8) are written only by tests and revocation until
   the authorization server lands.
 - **`lib/mcp/` — the MCP server inside the web (#257).** Streamable HTTP,
   stateless, `POST /mcp` only (any other path `404`, another method `405`), on its own
@@ -1069,8 +1076,8 @@ through Prisma and writes only through Server Actions.
     from a name and a scope, and shows it once, inside each client's text; it is in the component's
     state alone, so leaving the page loses it. "Connected clients" lists every key and OAuth grant
     (name, kind, scope, created, last used): one from `.env` as that, with nothing to revoke; a grant
-    by its client's name and redirect host, marked when it was approved for another public URL, and
-    revoked with its tokens; a revoked row last. "Public URL, for hosted clients" (`PublicUrlSettings`)
+    by its client's name and redirect host, marked inactive while the public URL differs or is not
+    set, and revoked with its tokens; a revoked row last. "Public URL, for hosted clients" (`PublicUrlSettings`)
     saves or clears the public URL, checks it on save and on request, and fills it into the claude.ai
     text. Below are the copy-paste texts of
     `apps/web/templates/mcp/` (`lib/mcp/templates.ts`). The connection templates each point at
@@ -2303,7 +2310,10 @@ changes it.
 | The fill-in text guesses nothing and saves only after the user agrees | `apps/web/src/lib/__tests__/mcp-templates.test.ts::the fill-in text guesses nothing, says what a title word drops, and saves only once the user agrees (#555)` |
 | A pasted block adds one entry per line to a preference list | `apps/web/src/components/__tests__/CandidateProfileForm.test.tsx::a pasted block adds one entry per line to each preference list, commas and all (#555)` |
 | With no public URL nothing new answers, and /mcp answers as before | `apps/web/src/__tests__/mcp-oauth.int.test.ts::nothing new answers: every other path is the old 404, and /mcp answers as before` |
-| The public URL is an https origin or prefix on 443, in one canonical form | `apps/web/src/__tests__/mcp-oauth.int.test.ts::is an https origin or a path prefix on 443, kept in one canonical form` |
+| A path no public URL could open costs no database read; an unreadable public URL on /mcp is none | `apps/web/src/__tests__/mcp-oauth.int.test.ts::a path no public URL could open costs no database read; on /mcp an unreadable public URL is none` |
+| The `Bearer` scheme is read in any case, for keys and tokens | `apps/web/src/__tests__/mcp-oauth.int.test.ts::the Bearer scheme is read in any case, for a token and for a key (RFC 6750)` |
+| The Settings check runs only from loopback or a `WEB_HOSTS` name | `apps/web/src/__tests__/mcp-oauth.int.test.ts::runs only from a page at loopback or a WEB_HOSTS name` |
+| The public URL is an https origin or prefix on 443 on a DNS name, in one canonical form | `apps/web/src/__tests__/mcp-oauth.int.test.ts::is an https origin or a path prefix on 443, kept in one canonical form` |
 | The public URL is set only from loopback or a `WEB_HOSTS` name, and audited | `apps/web/src/__tests__/mcp-oauth.int.test.ts::is set and cleared only from loopback or a WEB_HOSTS name, audited, and refused when malformed` |
 | The OAuth documents sit at the path-inserted paths and name the setting, whatever the request's Host | `apps/web/src/__tests__/mcp-oauth.int.test.ts::serves the two documents at the path-inserted paths only, from the setting whatever the request says` |
 | A spec-following client finds both documents, at the path-inserted URLs only | `apps/web/src/__tests__/mcp-oauth.int.test.ts::the SDK client finds both documents from the challenge, asking nothing at the root when there is a prefix` |

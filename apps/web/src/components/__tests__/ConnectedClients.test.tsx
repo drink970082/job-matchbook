@@ -10,7 +10,7 @@ jest.mock('@/lib/client-key-actions')
 jest.mock('@/lib/public-url-actions')
 
 const KEY = `ats_${'k'.repeat(43)}`
-const row = (over: Partial<ConnectedClient>): ConnectedClient => ({ kind: 'key', id: 1, name: 'Laptop', scope: 'read_write', redirect_host: null, other_url: false,
+const row = (over: Partial<ConnectedClient>): ConnectedClient => ({ kind: 'key', id: 1, name: 'Laptop', scope: 'read_write', redirect_host: null, inactive: null,
     created_at: '2026-12-01T15:00:00.000Z', last_used_at: null, revoked_at: null, ...over })
 
 beforeEach(() => {
@@ -87,11 +87,17 @@ it('lists what can connect; only a live key of the web has Revoke, after a confi
 it('a grant is listed by its client and redirect host, and revoked as a grant', async () => {
     jest.mocked(getConnectedClients).mockResolvedValue([
         row({ kind: 'grant', id: 3, name: 'Claude', redirect_host: 'claude.ai' }),
-        row({ kind: 'grant', id: 4, name: 'Old one', redirect_host: 'chatgpt.com', scope: 'read', other_url: true })])
+        row({ kind: 'grant', id: 4, name: 'Old one', redirect_host: 'chatgpt.com', scope: 'read', inactive: 'other_url' }),
+        row({ kind: 'grant', id: 5, name: 'Unset one', redirect_host: 'chatgpt.com', inactive: 'no_url' }),
+        // A key and a grant can share an id: each is its own row.
+        row({ kind: 'key', id: 3, name: 'Key three' })])
     render(<AiClientSettings templates={getMcpTemplates()} />)
     const line = (await screen.findByText(/^Claude via/)).closest('tr')!
     expect(line).toHaveTextContent('Claude via claude.aiSign-inRead and write')
-    expect((await screen.findByText(/^Old one/)).closest('tr')!).toHaveTextContent('Sign-in, for another public URL: it works no more')
+    expect((await screen.findByText(/^Old one/)).closest('tr')!).toHaveTextContent('Sign-in, inactive while the public URL differs')
+    expect((await screen.findByText(/^Unset one/)).closest('tr')!).toHaveTextContent('Sign-in, inactive: the public URL is not set')
+    expect(screen.getByText('Key three').closest('tr')).toHaveTextContent('Key')
+    expect(screen.getAllByRole('row')).toHaveLength(5)
     const confirm = jest.spyOn(window, 'confirm').mockReturnValue(true)
     fireEvent.click(screen.getByRole('button', { name: 'Revoke Claude' }))
     await waitFor(() => expect(revokeGrant).toHaveBeenCalledWith(3))
@@ -103,15 +109,16 @@ it('a grant is listed by its client and redirect host, and revoked as a grant', 
 it('saving the public URL checks it, fills it into the claude.ai text, and clearing it takes it out', async () => {
     jest.mocked(setPublicUrl).mockResolvedValueOnce({ success: true, url: 'https://box.example.ts.net/ats' })
         .mockResolvedValueOnce({ success: true, url: null })
-    jest.mocked(checkPublicUrl).mockResolvedValue({ ok: false, lines: [
+    jest.mocked(checkPublicUrl).mockResolvedValue({ success: true, result: { ok: false, note: 'This check runs from this machine', lines: [
         { what: 'Protected resource metadata', ok: true, detail: 'reachable' },
-        { what: 'MCP endpoint', ok: false, detail: 'answered 404' }] })
+        { what: 'MCP endpoint', ok: false, detail: 'answered 404' }] } })
     await create()
     fireEvent.change(screen.getByLabelText('Public URL'), { target: { value: 'https://box.example.ts.net/ats/' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     const check = await screen.findByRole('list', { name: 'Check of the public URL' })
     expect(setPublicUrl).toHaveBeenCalledWith('https://box.example.ts.net/ats/')
     expect(check).toHaveTextContent('ok: Protected resource metadata, reachablefailed: MCP endpoint, answered 404')
+    expect(screen.getByText('This check runs from this machine')).toBeInTheDocument()
     expect(screen.getByRole('region', { name: 'New key' })).toHaveTextContent('https://box.example.ts.net/ats/mcp')
     expect(screen.getByLabelText('Public URL')).toHaveValue('https://box.example.ts.net/ats')
     fireEvent.click(screen.getByRole('button', { name: 'Clear' }))

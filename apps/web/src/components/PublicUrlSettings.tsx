@@ -20,7 +20,9 @@ export function PublicUrlSettings({ url, onSaved }: { url: string | null; onSave
     const runCheck = async () => {
         setBusy(true)
         try {
-            setCheck(await checkPublicUrl())
+            const r = await checkPublicUrl()
+            if (!r.success) toast.error(r.error)
+            else setCheck(r.result)
         } catch (e) {
             tellWriteFailed(e)
         }
@@ -65,11 +67,14 @@ export function PublicUrlSettings({ url, onSaved }: { url: string | null; onSave
             </form>
             {url && <p className="text-sm">Server URL for a client: <code>{url}/mcp</code></p>}
             {check && (
-                <ul aria-label="Check of the public URL" className="space-y-1 text-sm">
-                    {check.lines.map((l) => (
-                        <li key={l.what} className={l.ok ? '' : 'text-destructive'}>{l.ok ? 'ok' : 'failed'}: {l.what}, {l.detail}</li>
-                    ))}
-                </ul>
+                <>
+                    <ul aria-label="Check of the public URL" className="space-y-1 text-sm">
+                        {check.lines.map((l) => (
+                            <li key={l.what} className={l.ok ? '' : 'text-destructive'}>{l.ok ? 'ok' : 'failed'}: {l.what}, {l.detail}</li>
+                        ))}
+                    </ul>
+                    <p className="text-xs text-muted-foreground">{check.note}</p>
+                </>
             )}
         </div>
     )

@@ -120,7 +120,9 @@ application is in no state.
   `read_write`. Made and revoked in Settings, or a line of `.env`. The key of a provider is a
   **provider key**.
 - **grant**: one approval of an AI client that signs in with OAuth instead of sending a client key,
-  with the scope `read` or `read_write`, for one public URL. Listed and revoked in Settings.
+  with the scope `read` or `read_write`, for one public URL. Listed and revoked in Settings. While
+  the public URL differs from that one, or is not set, the grant is inactive: not revoked, and it
+  works again if that URL comes back.
 - **public URL**: the https address at which a tunnel the user runs exposes MCP to clients that call
   from their vendor's cloud: an origin of its own, or a path prefix on a hostname another app owns.
   Unset, OAuth is off.

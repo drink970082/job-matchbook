@@ -3,7 +3,7 @@ import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/
 import { z } from 'zod'
 import packageJson from '../../../package.json'
 import { prisma } from '@/lib/db'
-import { keyScope, type Scope } from '@/lib/api-v1'
+import { bearerOf, keyScope, type Scope } from '@/lib/api-v1'
 import { noteAiClient } from '@/lib/client-keys'
 import { getJobPosting, getJobPostings, getStateCounts } from '@/lib/job-actions'
 import { POSTING_STATES } from '@/lib/posting-state.mjs'
@@ -408,6 +408,8 @@ const FAILED = 'ATS web failed; see the web server log'
 export async function handleMcpRequest(req: Request): Promise<Response> {
     const path = new URL(req.url).pathname
     if (path === '/mcp') return handleMcp(req, undefined)
+    // A path no public URL could open is answered with no database read: a probe costs nothing.
+    if (!path.startsWith('/.well-known/oauth-') && !path.endsWith('/mcp')) return json(404, 'Not found: the MCP endpoint is /mcp')
     let pub: PublicUrl | null
     try {
         pub = await readPublicUrl()
@@ -434,11 +436,14 @@ async function handleMcp(req: Request, known: PublicUrl | null | undefined): Pro
     try {
         scope = await keyScope(req)
         if (scope === null || scope === 'disabled') {
-            if (pub === undefined) pub = await readPublicUrl()
-            if (pub) {
-                const token = /^Bearer (.+)$/.exec(req.headers.get('authorization') || '')?.[1] ?? ''
-                scope = (await accessTokenScope(token, pub.resource)) ?? null
+            // A public URL that cannot be read on /mcp is none: the request is answered as before OAuth.
+            if (pub === undefined) {
+                pub = await readPublicUrl().catch((e) => {
+                    console.error('MCP: the public URL could not be read; answered as without one:', e)
+                    return null
+                })
             }
+            if (pub) scope = (await accessTokenScope(bearerOf(req), pub.resource)) ?? null
         }
     } catch (e) {
         console.error('MCP: the key could not be checked:', e)

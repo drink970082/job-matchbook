@@ -103,10 +103,11 @@ export function ConnectedClients({ templates }: { templates: McpTemplates }) {
                             </thead>
                             <tbody>
                                 {clients.map((c) => (
-                                    <tr key={c.id ?? c.name} className={`border-t ${c.revoked_at ? 'text-muted-foreground' : ''}`}>
+                                    <tr key={`${c.kind}-${c.id ?? c.name}`} className={`border-t ${c.revoked_at ? 'text-muted-foreground' : ''}`}>
                                         <td className="break-words py-1.5 pr-4">{c.name}{c.kind === 'grant' && <> via {c.redirect_host ?? 'unknown host'}</>}</td>
                                         <td className="py-1.5 pr-4">{c.kind === 'env' ? <>Key from <code>.env</code></>
-                                            : c.kind === 'grant' ? <>Sign-in{c.other_url && !c.revoked_at && ', for another public URL: it works no more'}</> : 'Key'}</td>
+                                            : c.kind === 'grant' ? <>Sign-in{!c.revoked_at && c.inactive === 'other_url' ? ', inactive while the public URL differs'
+                                                : !c.revoked_at && c.inactive === 'no_url' ? ', inactive: the public URL is not set' : ''}</> : 'Key'}</td>
                                         <td className="py-1.5 pr-4">{c.scope === 'read_write' ? 'Read and write' : 'Read only'}</td>
                                         <td className="py-1.5 pr-4">{time(c.created_at)}</td>
                                         <td className="py-1.5 pr-4">{c.kind === 'env' ? 'not recorded' : time(c.last_used_at) || 'never'}</td>

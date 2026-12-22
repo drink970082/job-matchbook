@@ -70,12 +70,19 @@ describe('the public URL', () => {
             mcpPath: '/ats/mcp', prmPath: '/.well-known/oauth-protected-resource/ats/mcp', prmRootPath: null,
             asmPath: '/.well-known/oauth-authorization-server/ats', resourceMetadataUrl: `${OWN}/.well-known/oauth-protected-resource/ats/mcp` })
         expect(ok('https://box.example.ts.net/a.b/c_d~e-f').prefix).toBe('/a.b/c_d~e-f')
+        expect(ok('https://xn--bcher-kva.example/ats').url).toBe('https://xn--bcher-kva.example/ats')
+        expect(ok('https://bücher.example').url).toBe('https://xn--bcher-kva.example')
+        expect(ok('https://a-1.b2.example').url).toBe('https://a-1.b2.example')
         for (const bad of ['', '  ', 'http://box.example.ts.net', 'box.example.ts.net', 'ftp://box.example.ts.net', 'https://box.example.ts.net:8443',
             'https://box.example.ts.net:10000/ats', 'https://u:p@box.example.ts.net', 'https://u@box.example.ts.net', 'https://box.example.ts.net/?x=1',
             'https://box.example.ts.net/#x', 'https://box.example.ts.net/ats?x', 'https://box.example.ts.net/a/../b', 'https://box.example.ts.net/./a',
             'https://box.example.ts.net/%61ts', 'https://box.example.ts.net/.well-known', 'https://box.example.ts.net/.hidden', 'https://box.example.ts.net/a//b',
             'https://box.example.ts.net./', 'https://box.example.ts.net/a b', 'https://box.example.ts.net\\a', 'https://box.example.ts.net/a"b',
-            'https://', `https://box.example.ts.net/${'a'.repeat(200)}`]) {
+            'https://', `https://box.example.ts.net/${'a'.repeat(200)}`,
+            // Not a DNS name: an IP literal in any notation, a single label, a bad label.
+            'https://127.0.0.1', 'https://100.64.0.1/ats', 'https://0x7f.1', 'https://2130706433', 'https://017700000001', 'https://1.2.3',
+            'https://[::1]', 'https://[fd00::1]/ats', 'https://localhost', 'https://box', 'https://-box.example.ts.net', 'https://box-.example.ts.net',
+            'https://box_1.example.ts.net', `https://${'a'.repeat(64)}.example.ts.net`, 'https://box..example.ts.net']) {
             expect([bad, 'error' in parsePublicUrl(bad)]).toEqual([bad, true])
         }
         for (const v of [null, undefined, 7, { url: OWN }]) expect('error' in parsePublicUrl(v)).toBe(true)
@@ -93,7 +100,7 @@ describe('the public URL', () => {
         expect(await setPublicUrl(PREFIXED)).toEqual({ success: true, url: PREFIXED }) // unchanged: no second audit row
         expect(await getPublicUrl()).toBe(PREFIXED)
         expect(await setPublicUrl('')).toEqual({ success: true, url: null })
-        expect([await getPublicUrl(), await checkPublicUrl()]).toEqual([null, null])
+        expect([await getPublicUrl(), await checkPublicUrl()]).toEqual([null, { success: true, result: null }])
         expect((await getActivityTimeline()).items.map((i) => i.text)).toEqual(['Cleared the public URL', `Set the public URL to ${PREFIXED}`])
     })
 
@@ -108,6 +115,26 @@ describe('the public URL', () => {
 })
 
 describe('with no public URL', () => {
+    test('a path no public URL could open costs no database read; on /mcp an unreadable public URL is none', async () => {
+        await createClientKey('x', 'read')
+        const read = jest.spyOn(prisma.app_settings, 'findUnique').mockRejectedValue(new Error('database is locked'))
+        const errors = jest.spyOn(console, 'error').mockImplementation(() => {})
+        try {
+            for (const path of ['/favicon.ico', '/', '/register', '/ats/token', '/.well-known/security.txt', '/mcp/']) {
+                const res = await at(path)
+                expect([path, res.status, await res.json()]).toEqual([path, 404, { error: 'Not found: the MCP endpoint is /mcp' }])
+            }
+            expect(read).not.toHaveBeenCalled()
+            const wrong = await tools('nope')
+            expect([wrong.status, wrong.headers.get('www-authenticate')]).toEqual([401, 'Bearer'])
+            await prisma.api_keys.deleteMany()
+            expect((await tools('nope')).status).toBe(503)
+        } finally {
+            read.mockRestore()
+            errors.mockRestore()
+        }
+    })
+
     test('nothing new answers: every other path is the old 404, and /mcp answers as before', async () => {
         await grant() // even a live token in the database
         for (const path of PATHS) {
@@ -223,6 +250,25 @@ describe('access tokens', () => {
         expect((await tools(TOKEN)).status).toBe(401)
     })
 
+    test('the Bearer scheme is read in any case, for a token and for a key (RFC 6750)', async () => {
+        await grant({ scope: 'read' })
+        process.env.ATS_API_KEY_READ = 'read-key-0123456789'
+        try {
+            for (const scheme of ['Bearer', 'bearer', 'BEARER', 'bEaReR']) {
+                for (const credential of [TOKEN, 'read-key-0123456789']) {
+                    const res = await handleMcpRequest(new Request('http://127.0.0.1:3001/mcp', { method: 'POST',
+                        headers: { authorization: `${scheme} ${credential}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+                        body: JSON.stringify(rpc('tools/list')) }))
+                    expect([scheme, credential, res.status]).toEqual([scheme, credential, 200])
+                }
+            }
+            const basic = await handleMcpRequest(new Request('http://127.0.0.1:3001/mcp', { method: 'POST', headers: { authorization: `Basic ${TOKEN}` }, body: '{}' }))
+            expect(basic.status).toBe(401)
+        } finally {
+            delete process.env.ATS_API_KEY_READ
+        }
+    })
+
     test('only the token itself works: not its hash, another case, or a token of the moment the public URL changes', async () => {
         await grant()
         expect([(await tools(hashToken(TOKEN))).status, (await tools(TOKEN.toUpperCase())).status, (await tools(` ${TOKEN}`)).status]).toEqual([401, 401, 401])
@@ -268,8 +314,8 @@ describe('grants in Connected clients', () => {
         const id = await grant()
         const other = await grant({ resource: `${PREFIXED}/mcp`, scope: 'read' }, { value: 'tok_other' })
         const list = await getConnectedClients()
-        expect(list.map((c) => [c.kind, c.name, c.scope, c.redirect_host, c.other_url])).toEqual([
-            ['key', 'Laptop', 'read', null, false], ['grant', 'Claude', 'read', 'claude.ai', true], ['grant', 'Claude', 'read_write', 'claude.ai', false]])
+        expect(list.map((c) => [c.kind, c.name, c.scope, c.redirect_host, c.inactive])).toEqual([
+            ['key', 'Laptop', 'read', null, null], ['grant', 'Claude', 'read', 'claude.ai', 'other_url'], ['grant', 'Claude', 'read_write', 'claude.ai', null]])
         expect((await tools(TOKEN)).status).toBe(200)
         expect(await revokeGrant(id)).toEqual({ success: true })
         expect(await revokeGrant(id)).toEqual({ success: true }) // once audited
@@ -278,11 +324,24 @@ describe('grants in Connected clients', () => {
         expect(await prisma.oauth_tokens.count({ where: { grant_id: other } })).toBe(1)
         expect((await getConnectedClients()).map((c) => [c.id, c.kind, !!c.revoked_at])).toEqual([[1, 'key', false], [other, 'grant', false], [id, 'grant', true]])
         expect(await revokeGrant(999)).toEqual({ success: false, error: 'This grant does not exist' })
+        // Only from a page at loopback or a WEB_HOSTS name.
+        for (const h of [{ host: 'evil.example' }, { host: 'localhost', 'x-forwarded-host': 'evil.example' }, {}] as Record<string, string>[]) {
+            sent = h
+            expect(await revokeGrant(other)).toEqual({ success: false, error: expect.stringContaining('WEB_HOSTS') })
+        }
+        sent = { host: 'localhost' }
+        expect(await prisma.oauth_grants.count({ where: { revoked_at: null } })).toBe(1)
         expect((await revokeGrant({ gt: 0 } as any)).success).toBe(false)
         const audit = await prisma.audit_log.findMany({ where: { entity: 'oauth_grants' } })
         expect(audit.map((a) => [a.action, a.entity_id, JSON.parse(a.payload)])).toEqual([
             ['revoke', id, { client_name: 'Claude', redirect_host: 'claude.ai', scope: 'read_write' }]])
         expect((await getActivityTimeline()).items[0].text).toBe('Revoked the grant of Claude (claude.ai)')
+        // Clearing the public URL revokes nothing: the grants read as inactive, and come back with it.
+        await prisma.app_settings.deleteMany()
+        expect((await getConnectedClients()).filter((c) => c.kind === 'grant').map((c) => c.inactive)).toEqual(['no_url', 'no_url'])
+        await store(PREFIXED)
+        expect((await getConnectedClients()).filter((c) => c.kind === 'grant').map((c) => c.inactive)).toEqual([null, 'other_url'])
+        expect((await tools('tok_other')).status).toBe(200)
         const reads = JSON.stringify([await getConnectedClients(), await getActivityTimeline(), audit])
         expect(reads).not.toContain(TOKEN)
         expect(reads).not.toContain(hashToken(TOKEN))
@@ -301,10 +360,21 @@ describe('the Settings check', () => {
         if ('error' in parsed) throw new Error(parsed.error)
         const log: RequestInit[] = []
         const r = await checkPublicUrlAt(parsed.url, routed(log))
-        expect(r.lines.map((l) => [l.what, l.ok])).toEqual([['Protected resource metadata', true], ['Authorization server metadata', true], ['MCP endpoint', true]])
+        expect(r.lines.map((l) => [l.what, l.ok])).toEqual([[`Protected resource metadata (${parsed.url.resourceMetadataUrl})`, true],
+            ['Authorization server metadata', true], ['MCP endpoint', true]])
+        // ok from here is not proof from the internet, and it says so.
+        expect(r.note).toContain('not that the internet reaches them')
         expect(r.ok).toBe(true)
         expect(log.map((i) => i.redirect)).toEqual(['manual', 'manual', 'manual'])
         expect(log.every((i) => !new Headers(i.headers).has('authorization'))).toBe(true)
+    })
+
+    test('runs only from a page at loopback or a WEB_HOSTS name', async () => {
+        await store(OWN)
+        for (const h of [{ host: 'evil.example' }, { host: '127.0.0.1', 'x-forwarded-host': 'evil.example' }] as Record<string, string>[]) {
+            sent = h
+            expect(await checkPublicUrl()).toEqual({ success: false, error: expect.stringContaining('WEB_HOSTS') })
+        }
     })
 
     test('names what fails: another app at the root, a 404, a redirect, a non-JSON or oversized answer, no answer', async () => {

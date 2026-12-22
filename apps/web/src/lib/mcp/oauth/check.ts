@@ -7,7 +7,12 @@ import type { PublicUrl } from '@/lib/mcp/oauth/public-url'
 // 5 s, and nothing is logged. What another server answered is quoted only as a short string.
 
 export interface CheckLine { what: string; ok: boolean; detail: string }
-export interface CheckResult { ok: boolean; lines: CheckLine[] }
+export interface CheckResult { ok: boolean; lines: CheckLine[]; note: string }
+
+// The check runs from this machine, where a tailnet name (*.ts.net) can resolve inside the tailnet.
+export const CHECK_NOTE = 'This check runs from this machine, where the name can resolve inside a private network such as ' +
+    'your tailnet: ok means the routes answer, not that the internet reaches them. To be sure, open the first address ' +
+    'below from a device off that network, such as a phone on mobile data.'
 
 const TIMEOUT_MS = 5_000
 const MAX_BYTES = 64 * 1024
@@ -62,7 +67,7 @@ async function document(fetchFn: Fetch, url: string, what: string, matches: (doc
 export async function checkPublicUrlAt(pub: PublicUrl, fetchFn: Fetch = fetch): Promise<CheckResult> {
     const other = 'another server answers this path'
     const lines = [
-        await document(fetchFn, pub.resourceMetadataUrl, 'Protected resource metadata', (d) => {
+        await document(fetchFn, pub.resourceMetadataUrl, `Protected resource metadata (${pub.resourceMetadataUrl})`, (d) => {
             if (d.resource !== pub.resource) return `names ${quote(d.resource)} as its resource, not ${quote(pub.resource)}: ${other}`
             const servers = d.authorization_servers
             const first = Array.isArray(servers) ? servers[0] : undefined
@@ -82,5 +87,5 @@ export async function checkPublicUrlAt(pub: PublicUrl, fetchFn: Fetch = fetch): 
             return { what, ok: false, detail: `answered ${got.res.status} without this server's sign-in challenge: the tunnel does not route ${pub.mcpPath} here` }
         })(),
     ]
-    return { ok: lines.every((l) => l.ok), lines }
+    return { ok: lines.every((l) => l.ok), lines, note: CHECK_NOTE }
 }

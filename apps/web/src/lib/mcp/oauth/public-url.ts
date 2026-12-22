@@ -39,7 +39,13 @@ export function parsePublicUrl(input: unknown): { url: PublicUrl } | { error: st
     }
     if (u.username || u.password) return refuse('The public URL has no user name or password')
     if (u.port) return refuse('Hosted AI clients reach port 443 only: leave the port out')
-    if (!u.hostname || u.hostname.endsWith('.')) return refuse('The public URL needs a host name with no dot at its end')
+    // A DNS name, as the URL parser leaves it (lower case, punycode): an IPv4 address in any notation
+    // comes out dotted-decimal and IPv6 bracketed, so neither passes, nor does a name with no dot.
+    const labels = u.hostname.split('.')
+    if (/^\d+(\.\d+){3}$/.test(u.hostname) || labels.length < 2
+        || !labels.every((l) => l.length <= 63 && /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(l))) {
+        return refuse('The public URL needs a DNS host name, such as box.example.ts.net: not an IP address')
+    }
     // The path as typed, after the host: a parser would resolve `..` or decode, so check the raw text.
     const slash = raw.indexOf('/', 'https://'.length)
     const typedPath = slash === -1 ? '' : raw.slice(slash)
