@@ -183,7 +183,7 @@ posting.
 
 One row per posting in `requirements_verdicts`: `state` `complete` or `provider_error`, the
 result JSON, a closed `error_category`, a fixed error message, and provenance (`backend`,
-`model`, `effort`, `evaluator_version` `requirements-v2`, `profile_version`). `evaluator_version`
+`model`, `effort`, `evaluator_version` `requirements-v3`, `profile_version`). `evaluator_version`
 names the prompt and the checks the result came from; nothing compares it, so a new one re-checks
 no posting. The stage settles the verdict (section 2) and writes nothing else on the posting. The
 result JSON:
@@ -316,7 +316,8 @@ rejects a request otherwise; absence is an explicit `null`. One required `requir
 holds `degree` (`degree_levels` string array or null, `degree_required` boolean or null),
 `authorization` (`sponsorship_labels`, an array of the three labels, or null) and
 `clearance` (`requires_clearance` boolean or null). `REQUIREMENTS_SCHEMA_WITH_SALARY` adds
-`salary` (two numbers or nulls, three strings). The label enum is enforced in code as
+`salary` (two numbers or nulls, three strings), and a posting that names a U.S. national status
+adds `citizenship` (`citizens_only`, a boolean or null). The label enum is enforced in code as
 well, since `ollama` ignores the schema.
 
 ### 3.6 Reading the response
@@ -397,6 +398,28 @@ label, never create one:
   already have the right to work").
 - `_PREFERENCE_ONLY`: the snippet only prefers candidates who need no sponsorship. A
   preference is not a bar.
+
+**A bar on citizenship is a second question under the same check.** "US citizens only" bars a
+person who needs sponsorship and often never says `sponsor`:
+
+1. **Code retrieves** (`citizenship_snippets`) each sentence that names a U.S. national status:
+   U.S. citizen or citizenship, permanent resident, green card, or a "U.S. person" (by case).
+   Bare `citizen` is not a term (section 5.2). Skipped: equal-opportunity wording, and a sentence
+   that by its own words is no bar (it prefers, says "may be required", or takes a person who can
+   get an export authorization); that test reads the sentence, not the window. A line break ends a
+   sentence here, since the bar is often a bullet with no full stop.
+2. **The model answers one question** over all the snippets, `citizens_only`, in a clause and a
+   response key (`citizenship`) that exist only for a posting with such a sentence. Every other
+   posting gets the same prompt and schema as without the question. It is one answer and not a
+   label per snippet because one bar is enough and nothing in them outranks it, and the local
+   model returned one label for several snippets. The example answer in the header names the key
+   too: without it the local model never returned it.
+3. **Code decides** (`_limited_to_citizens`): a real `true` cuts. Anything else keeps, and there is
+   no phrase floor: with the provider `none` the bar is a miss. An `offers` label on sponsorship
+   keeps the posting here too.
+
+The note is "open to U.S. citizens or permanent residents only". "U.S. person" also takes in
+refugees and asylees, who need no sponsorship, so it bars this candidate as well.
 
 `authorization` records a verdict whenever it is configured and the posting reached the
 model step, even when nothing was retrieved and no call was made, because an absent key
@@ -811,6 +834,12 @@ Spend a redesign's budget on unanswered questions, not on re-running these.
   count both ways). The 72 of 156 authorization cuts with no `sponsor` token are damage
   from before the 2026-07-25 relevance gate; the genuine ones among them are foreign
   on-site roles the location check cuts independently.
+- **A named national status retrieves cleanly where bare `citizen` does not** (section 3.7.2). On 54
+  public postings not used to write the rules, one draw each, 2026-12-22: `gpt-5.6-luna` cut 37 of 41
+  that take only citizens, permanent residents or U.S. persons, and 0 of 7 that state no such bar;
+  `qwen3.5:4b` cut 23 and 0. Three of the four misses offer sponsorship elsewhere in the text, which
+  keeps by rule. "A permanent resident in one of the following states" was cut in an earlier run on
+  the same postings and is excluded by the pattern since. The labels are one AI reader's.
 - **Speculative vocabulary collides.** A round of added terms (`opt `, `cpt `, `e-3`, `us
   person`) each matched common boilerplate and was reverted. Add a term to a retrieval,
   floor or veto list only with a must-flag sentence that needs it and must-keep still

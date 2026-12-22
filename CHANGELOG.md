@@ -7,6 +7,14 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **A posting open to U.S. citizens only is cut for a person who needs sponsorship (#572)**: the
+  authorization check read only sentences with "sponsor", so "US citizens only", "U.S. citizenship
+  required" and "must be a U.S. person" were kept. They are now retrieved and put to the model in a question
+  of their own, and the cut says "open to U.S. citizens or permanent residents only". A preference, a
+  "may be required", an export-control line that also takes a person who can get an authorization, and
+  equal-opportunity text do not cut. A posting that names no such status gets the same prompt as
+  before. New results carry the evaluator version `requirements-v3`; stored ones are not checked
+  again.
 - **The public URL, and OAuth's resource side on MCP (#421, stage 1)**: Settings, "Connect an AI
   client", takes the public URL at which a tunnel exposes MCP (an own hostname, or a path such as
   `/ats` on a hostname another app owns) and checks each route of it from the web. While it is set,

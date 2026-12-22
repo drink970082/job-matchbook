@@ -1379,3 +1379,98 @@ def test_contract_title_kept_without_the_flag():
         {"requirements": {}, "disqualified": False, "disqualification_reason": ""},
         {**POSTING, "job_title": "Engineer (Contract)"}, {"exclude_internships": True})
     assert out["disqualified"] is False
+
+
+# ---- a bar on citizenship that never says "sponsor" (#572) ----
+
+
+def _citizenship(description, answer, sponsorship=None, candidate=_NEEDS_VISA):
+    http = FakeHttp(json.dumps({"requirements": {
+        "authorization": {"sponsorship_labels": sponsorship},
+        "citizenship": {"citizens_only": answer}}}))
+    return requirements_engine.evaluate_requirements(
+        dict(POSTING, description=description), extract=_ollama(http), candidate=candidate)
+
+
+@pytest.mark.parametrize("bar", [
+    "US citizens only.",
+    "Must be a U.S. citizen or permanent resident.",
+    "Due to ITAR, applicants must be U.S. persons.",
+    "U.S. citizenship is required for this role.",
+    "This position is restricted to lawful permanent residents or citizens of the United States.",
+    "Applicants must hold U.S. Permanent Residency.",
+    "US citizenship or green card",
+])
+def test_a_citizenship_bar_cuts_with_a_reason_of_its_own(bar):
+    jd = f"About the role\n{bar}\nApply now"
+    assert len(requirements_engine.citizenship_snippets(jd)) == 1
+    out = _citizenship(jd, True)
+    assert out["disqualified"] is True
+    assert out["disqualification_reason"] == (
+        "authorization: open to U.S. citizens or permanent residents only")
+    assert _citizenship(jd, False)["disqualified"] is False
+
+
+@pytest.mark.parametrize("text", [
+    "We hire without regard to citizenship status, U.S. citizenship or national origin.",
+    "Be a good citizen in our monorepo.",
+    "You will build services for senior citizens.",
+    "Safety is a first-class citizen in every design discussion.",
+    "Contact us personally, or meet us person to person.",
+    "You will know the ITAR and EAR export rules.",
+    "You must be a permanent resident in one of the following states: AZ, CA, NC.",
+])
+def test_text_that_names_no_national_status_is_never_asked_about(text):
+    assert requirements_engine.citizenship_snippets(text) == []
+    assert requirements_engine.requirements_need_provider(
+        dict(POSTING, description=text), extract=lambda *_: {}, candidate=_NEEDS_VISA) is False
+
+
+@pytest.mark.parametrize("text", [
+    "U.S. citizenship is not required.",
+    "US citizens preferred.",
+    "U.S. citizenship may be required for certain customer engagements.",
+    "You may also do work that only a U.S. citizen can perform.",
+    "Applicant must be a U.S. citizen, or be eligible to obtain the required authorizations "
+    "from the U.S. Department of State.",
+    "You must be a U.S. person as defined by 22 C.F.R. 120.62 or otherwise eligible for an "
+    "export control license.",
+])
+def test_a_sentence_that_is_no_bar_is_not_asked_about_and_cannot_cut(text):
+    assert requirements_engine.citizenship_snippets(text) == []
+    assert _citizenship(text, True)["disqualified"] is False
+
+
+def test_a_neighbouring_bullet_does_not_overrule_a_citizenship_bar():
+    jd = "Preferred: a master's degree\nU.S. citizenship required\nNice to have: Rust"
+    assert _citizenship(jd, True)["disqualified"] is True
+
+
+def test_an_offer_of_sponsorship_outranks_a_citizenship_bar():
+    jd = "We sponsor visas for this role.\nSome teams take U.S. citizens only."
+    assert _citizenship(jd, True, ["offers"])["disqualified"] is False
+
+
+@pytest.mark.parametrize("answer", [None, [], "true", 1])
+def test_an_unusable_citizenship_answer_keeps(answer):
+    assert _citizenship("US citizens only.", answer)["disqualified"] is False
+
+
+def test_a_citizenship_bar_does_not_touch_a_person_who_needs_no_sponsorship():
+    out = _citizenship("US citizens only.", True,
+                              candidate={"work_authorization": "permanent resident"})
+    assert out["disqualified"] is False
+
+
+def test_the_citizenship_question_is_asked_only_where_the_posting_names_it():
+    from ats_worker.requirements.prompts import (
+        REQUIREMENTS_SCHEMA, candidate_block, header_and_schema)
+    header, schema = header_and_schema(_NEEDS_VISA)
+    assert schema is REQUIREMENTS_SCHEMA and "citizenship" not in header and "_example" not in header
+    snippets = ["US citizens only."]
+    facts = header_and_schema(_NEEDS_VISA, snippets)[1]["properties"]["requirements"]
+    # The local model copies the example answer: a key missing there is never answered.
+    assert '"citizenship": {"citizens_only"' in header_and_schema(_NEEDS_VISA, snippets)[0]
+    assert "citizenship" in facts["properties"] and "citizenship" in facts["required"]
+    assert "citizens_only" in candidate_block(_NEEDS_VISA, (), snippets)
+    assert "citizenship" not in candidate_block(_NEEDS_VISA, ["We do not sponsor."])
