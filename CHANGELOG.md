@@ -12,8 +12,10 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
   ChatGPT, Codex and Antigravity name their vendor's published document as `client_id` instead of
   registering. Only those vendors' document URLs are fetched, from a public address the connection is
   pinned to (no private, loopback, CGNAT or IPv4-mapped address; no second DNS answer), with no
-  redirect, 5 KB and 5 s at most, and 30 fetches a minute; the document is kept a day or its shorter
-  `max-age`, and a failed fetch never touches the stored one. Registration stays for the other
+  redirect, 5 KB and 5 s at most, and 30 fetches a minute (ChatGPT's per-connection form counted
+  apart); the document is kept a day or its shorter `max-age`, never under a minute, a failed
+  fetch never touches the stored one, and one read within the day stands in while a fetch cannot
+  run or read. Registration stays for the other
   clients. **Upgrade**: one new nullable column, `oauth_clients.expires_at`; run `prisma db push`
   first (the compose `schema` service does).
 - **Hosted AI clients sign in with OAuth (#421, stage 2)**: while a public URL is set, the MCP port

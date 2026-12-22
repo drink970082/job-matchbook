@@ -918,8 +918,8 @@ through Prisma and writes only through Server Actions.
     resolves the host itself and connects only if every address is globally reachable (IPv4 outside
     every non-global special-purpose range, CGNAT included; IPv6 in `2000::/3` outside Teredo, 6to4
     and documentation, so no loopback, private, link-local, unique-local, multicast, IPv4-mapped,
-    -compatible or NAT64 address; only canonical address text parses), and then to the first of
-    them, pinned, so the name is not resolved again. It is https with the certificate checked for the
+    -compatible or NAT64 address; only canonical address text parses), and then to them in order,
+    each pinned, the first that connects, so the name is not resolved again. It is https with the certificate checked for the
     name, no redirect followed (any status but `200` fails), at most 5 KB, within 5 s, with no
     credential or cookie and the User-Agent `oauth-client-metadata-fetch/1`. The document must be a
     JSON object whose `client_id` is the URL exactly, with no client secret, `none` as its
@@ -927,12 +927,16 @@ through Prisma and writes only through Server Actions.
     `private_key_jwt` and lists `none`), `authorization_code` in `grant_types` and `code` in
     `response_types` when present (other grant types are ignored), 1 to 10 redirect URIs each one
     `/register` would take, and a `client_name` by `/register`'s rule. It is stored in `oauth_clients`
-    (`registration` `cimd`, `fetched_at`, `expires_at`) and used without a fetch for 24 hours, or a
-    shorter `Cache-Control` `max-age`; `no-store` or `no-cache` stores it already stale. A failed
-    fetch changes no row: the error page is `502` (unreadable) or `400` (invalid), and the URL and
-    reason are logged. Fetches are limited to 30 a minute, globally, failed or not (`429` page past
-    it), and one runs per URL at a time. `/token` and `/revoke` use the stored row, fresh or not, and
-    never fetch.
+    (`registration` `cimd`, `fetched_at`, `expires_at`; pruned and capped like a registration) and
+    used without a fetch for 24 hours, or a shorter `Cache-Control` `max-age`, never under 60 s
+    (`no-store` and `no-cache` get the 60 s). A failed fetch changes no row: the error page is `502`
+    (unreadable) or `400` (invalid), and the URL and reason are logged. Fetches are limited to 30 a
+    minute for the five fixed URLs and 30 for ChatGPT's per-connection form, globally, failed or
+    not (`429` page past it), and one runs per URL at a time. While the budget is spent or the
+    document is unreadable, a stored one read within the last 24 hours is used; an invalid one is
+    never overridden. A per-connection URL whose fetch was refused is answered `502` from memory
+    for 5 minutes, at most 1000 remembered. `/token` and `/revoke` use the stored row, fresh or not,
+    and never fetch.
   - **`/authorize`** (600 requests that wait for consent a minute, globally, and memory for 6000 of
     them, so the store never fills): a CIMD `client_id` is resolved first (above); an unknown
     `client_id`, a `redirect_uri` that is not registered
@@ -1886,7 +1890,8 @@ try revokes its grant; a refresh token works once, and a second use revokes its 
 reaches no write tool. A client metadata document is fetched only from a vendor URL on the allowlist,
 only from a globally reachable address that the connection is pinned to, with no redirect, 5 KB and
 5 s at most, and 30 fetches a minute; its `client_id` must be its URL and every redirect URI one DCR
-would take.
+would take. A flood of made-up connection ids or of sign-ins never blocks a fixed vendor's client
+with a document stored in the last day.
 
 **Cross-service data invariant:** the schema is owned solely by Prisma; the worker
 reads/writes rows but issues **no DDL**. The worker's test fixture
@@ -2448,8 +2453,13 @@ changes it.
 | The CIMD fetch reads at most 5 KB within 5 s | `apps/web/src/__tests__/mcp-oauth-cimd.int.test.ts::a body over 5 KB is refused: by its Content-Length unread, or as it streams in` |
 | A CIMD document's `client_id` is its URL exactly | `apps/web/src/__tests__/mcp-oauth-cimd.int.test.ts::client_id must be the URL exactly` |
 | A CIMD redirect URI must be in the document and on the DCR allowlist | `apps/web/src/__tests__/mcp-oauth-cimd.int.test.ts::a redirect URI not in the document is the error page; one in it but off the allowlist refuses the whole document` |
-| A CIMD document is kept 24 hours or its shorter `max-age`, not at all with `no-store` | `apps/web/src/__tests__/mcp-oauth-cimd.int.test.ts::the cache: kept until it expires, then fetched again; max-age shortens it; no-store keeps it not at all` |
-| A failed CIMD fetch changes no stored row, and grants keep working | `apps/web/src/__tests__/mcp-oauth-cimd.int.test.ts::a failed fetch leaves a stored document as it was; a fresh one is used without a fetch; grants keep working` |
+| A CIMD document is kept 24 hours or its shorter `max-age`, never under a minute | `apps/web/src/__tests__/mcp-oauth-cimd.int.test.ts::the cache: kept until it expires, then fetched again; max-age shortens it; no-store keeps it a minute` |
+| A failed CIMD fetch changes no stored row; one read within a day stands in; grants keep working | `apps/web/src/__tests__/mcp-oauth-cimd.int.test.ts::a failed fetch leaves a stored document as it was; one read within a day stands in for an unreadable one; grants keep working` |
+| Made-up ChatGPT connection ids do not block the fixed vendor URLs | `apps/web/src/__tests__/mcp-oauth-cimd.int.test.ts::the review repro: 30 made-up ChatGPT connection ids do not shut out claude.ai` |
+| `max-age=0` cannot force a fetch per sign-in; a spent budget falls back on a stored document | `apps/web/src/__tests__/mcp-oauth-cimd.int.test.ts::the review repro: a document with max-age=0 is fetched once a minute, and a spent budget falls back on a stored document` |
+| A refused per-connection URL is not fetched again for 5 minutes, at most 1000 remembered | `apps/web/src/__tests__/mcp-oauth-cimd.int.test.ts::a refused per-connection URL is not fetched again for 5 minutes; at most 1000 are remembered` |
+| A CIMD fetch prunes and caps `oauth_clients` like a registration | `apps/web/src/__tests__/mcp-oauth-cimd.int.test.ts::a fetch prunes like a registration: a day-old grantless client goes, and at most 5000 rows stay` |
+| The CIMD fetch tries the checked addresses in order within one deadline | `apps/web/src/__tests__/mcp-oauth-cimd.int.test.ts::the checked addresses are tried in order: an IPv6 address that cannot connect falls through to the next, within one deadline` |
 | CIMD fetches are limited to 30 a minute | `apps/web/src/__tests__/mcp-oauth-cimd.int.test.ts::fetches are limited: 30 a minute, failed or not; a stored document needs none; one fetch per URL at a time` |
 | A spec-following client signs in by CIMD end to end, in both URL forms, and Connected clients lists it | `apps/web/src/__tests__/mcp-oauth-cimd.int.test.ts::signs in end to end with no registration, and Connected clients shows it` |
 | With no public URL a CIMD `client_id` fetches nothing | `apps/web/src/__tests__/mcp-oauth-cimd.int.test.ts::with no public URL, a CIMD client_id is the old 404 and nothing is fetched` |

@@ -9,8 +9,12 @@
 //   minute, 600 over a code's 10 minutes, against 2^40 codes;
 // - token_failed, revoke_failed: failed requests only. A token, code or secret is 256 bits, so a
 //   success needs no throttle, and a flood of junk never delays a valid refresh;
-// - cimd_fetch: fetches of a client metadata document, failed or not: what a flood of sign-ins can
-//   make this server cost a vendor. A fresh stored document is no fetch.
+// - cimd_fetch, cimd_fetch_connection: fetches of a client metadata document, failed or not: what a
+//   flood of sign-ins can make this server cost a vendor. The five fixed vendor URLs and ChatGPT's
+//   per-connection form count apart, since anyone can name a new connection id. A stored document is
+//   kept at least a minute, so a fixed URL costs a fetch a minute at most while it answers; while a
+//   budget is spent, a document read within the last day is used (cimd.ts), so holding it spent
+//   blocks only a client with no such document.
 // A fixed one-minute window per counter, in this process's memory; a restart clears it.
 
 const WINDOW_MS = 60_000
@@ -22,6 +26,7 @@ export const LIMITS = {
     token_failed: 600,
     revoke_failed: 600,
     cimd_fetch: 30,
+    cimd_fetch_connection: 30,
 } as const
 
 export type Limited = keyof typeof LIMITS

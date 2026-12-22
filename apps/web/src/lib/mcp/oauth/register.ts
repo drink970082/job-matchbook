@@ -87,7 +87,7 @@ export function clientName(v: unknown): string | null {
 // Clients with no grant 24 hours after registering, or after their metadata document was last read,
 // are dropped, and at most 5000 rows stay: the oldest clients with no grant go first. A client with a
 // grant is never dropped here.
-async function prune(now: number): Promise<void> {
+export async function prune(now: number): Promise<void> {
     const granted = (await prisma.oauth_grants.findMany({ select: { client_id: true }, distinct: ['client_id'] })).map((g) => g.client_id)
     const before = new Date(now - UNGRANTED_TTL_MS).toISOString()
     await prisma.oauth_clients.deleteMany({ where: { client_id: { notIn: granted },

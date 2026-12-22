@@ -4,7 +4,7 @@ import type { LookupFunction } from 'node:net'
 import { prisma } from '@/lib/db'
 import { count, retryAfter, spent } from '@/lib/mcp/oauth/limits'
 import { isPublicAddress } from '@/lib/mcp/oauth/public-address'
-import { allowedRedirect, clientName, findClient, MAX_URIS, type Client } from '@/lib/mcp/oauth/register'
+import { allowedRedirect, clientName, findClient, MAX_URIS, prune, type Client } from '@/lib/mcp/oauth/register'
 
 // Client ID metadata documents (CIMD; #421, design sections 5.5, 5.6 and 6). A client whose client_id
 // is an https URL is a CIMD client: the URL names a JSON document the vendor publishes, and the document
@@ -14,7 +14,9 @@ import { allowedRedirect, clientName, findClient, MAX_URIS, type Client } from '
 // is resolved here, every address checked, and the connection pinned to the checked address, so a
 // second resolution (DNS rebinding) never happens. A document is valid when its client_id is its URL,
 // it is a public client, and every redirect URI passes the DCR allowlist (register.ts). It is kept in
-// oauth_clients for 24 hours, or less when Cache-Control says so; a failed fetch changes no row.
+// oauth_clients for 24 hours, or less when Cache-Control says so but never under a minute; a failed
+// fetch changes no row. When a refetch cannot happen or fails, a document read within the last day is
+// used (stale-if-error), so a flood of sign-ins never shuts out a vendor's client.
 
 // The document URLs of the clients in the design's matrix (section 3), each as its vendor publishes it.
 const CIMD_URLS = new Set([
@@ -30,6 +32,12 @@ const CHATGPT_PER_CONNECTION = /^https:\/\/chatgpt\.com\/oauth\/[A-Za-z0-9_-]{1,
 export const MAX_BYTES = 5 * 1024
 export const TIMEOUT_MS = 5000
 export const CACHE_MS = 24 * 3600_000
+// The shortest a document is kept, whatever Cache-Control says: max-age=0 or no-store cannot make
+// every sign-in a fetch.
+export const MIN_CACHE_MS = 60_000
+// How long a refused per-connection URL is answered from memory, and how many are remembered.
+export const REFUSED_MS = 5 * 60_000
+export const MAX_REFUSED = 1000
 // Generic on purpose: it names neither this install nor its operator.
 export const USER_AGENT = 'oauth-client-metadata-fetch/1'
 
@@ -102,17 +110,17 @@ async function readBody(body: AsyncIterable<Uint8Array>): Promise<string | null>
     return new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks))
 }
 
-// How long a document may be kept: 24 hours, or a shorter max-age; no-store and no-cache keep it not
-// at all (the row stays, as the client of its grants, but the next sign-in fetches again).
+// How long a document is used without a new fetch: 24 hours, or a shorter max-age, but at least a
+// minute. no-store and no-cache get that minute: a sign-in after it fetches again.
 export function lifetimeOf(cacheControl: string | null): number {
     let ms = CACHE_MS
     for (const part of (cacheControl ?? '').toLowerCase().split(',')) {
         const d = part.trim()
-        if (d === 'no-store' || d === 'no-cache') return 0
+        if (d === 'no-store' || d === 'no-cache') return MIN_CACHE_MS
         const m = /^max-age\s*=\s*"?(\d{1,10})"?$/.exec(d)
         if (m) ms = Math.min(ms, Number(m[1]) * 1000)
     }
-    return ms
+    return Math.max(ms, MIN_CACHE_MS)
 }
 
 // The document's rules (draft-ietf-oauth-client-id-metadata-document, MCP 2025-11-25): its client_id is
@@ -150,7 +158,9 @@ export function validateDocument(url: string, raw: string): Omit<Document, 'life
     return { client_name: name, redirect_uris: uris }
 }
 
-// Resolves, checks the addresses, fetches from the checked one and validates, all within `timeoutMs`.
+// Resolves, checks the addresses, fetches from the checked ones in order (the first that connects;
+// an IPv6 address first on an IPv4-only host fails and the next is tried) and validates, all within
+// `timeoutMs`.
 export async function fetchDocument(url: string, deps: CimdDeps, timeoutMs = TIMEOUT_MS): Promise<Document | Refusal> {
     const u = new URL(url)
     if (u.protocol !== 'https:' || u.href !== url) return unreadable('its address is not a canonical https URL')
@@ -169,12 +179,16 @@ export async function fetchDocument(url: string, deps: CimdDeps, timeoutMs = TIM
         // Every address must be public, not only the one used: an answer that mixes in a private one is
         // a rebinding attempt or a misconfiguration, and either way not a vendor's.
         if (addresses.length === 0 || !addresses.every(isPublicAddress)) return unreadable('its host resolves to an address that is not public')
-        let res: Fetched
-        try {
-            res = await deps.get(u, addresses[0], abort.signal)
-        } catch {
-            return unreadable('the request failed')
+        let res: Fetched | null = null
+        for (const address of addresses) {
+            try {
+                res = await deps.get(u, address, abort.signal)
+                break
+            } catch {
+                if (abort.signal.aborted) break
+            }
         }
+        if (!res) return unreadable('the request failed')
         if (res.status !== 200) return unreadable(res.status >= 300 && res.status < 400 ? 'it answered with a redirect' : 'it did not answer 200')
         if (Number(res.contentLength) > MAX_BYTES) return unreadable('it is larger than 5 KB')
         let text: string | null
@@ -199,37 +213,79 @@ export type Resolved = { client: Client } | { status: number; text: string }
 
 // One fetch per URL at a time: a second sign-in that arrives mid-fetch waits for the same answer.
 const inFlight = new Map<string, Promise<Document | Refusal>>()
+// Per-connection URLs whose fetch was refused, until when: anyone can name a new one, so a refused one
+// is not fetched again for 5 minutes. At most 1000, the oldest forgotten first.
+const refused = new Map<string, number>()
+
+// Tests only.
+export function resetCimd(): void {
+    refused.clear()
+}
+
+function remember(url: string, now: number): void {
+    refused.delete(url)
+    refused.set(url, now + REFUSED_MS)
+    for (const [k, until] of refused) {
+        if (refused.size <= MAX_REFUSED && until > now) break
+        refused.delete(k)
+    }
+}
+
+const refusal = (doc: Refusal): Resolved => (doc.error === 'invalid'
+    ? { status: 400, text: `This client's metadata document is not valid here: ${doc.reason}.` }
+    : { status: 502, text: `This client's metadata document could not be read (${doc.reason}). Try again in a minute.` })
 
 // The client of a CIMD client_id for /authorize: the stored document while it is fresh, else a new
 // fetch. A refused fetch leaves the stored row as it was: its grants keep working, and the next
-// sign-in tries again.
+// sign-in tries again. When no fetch may run (the minute's budget is spent) or the fetch cannot read
+// the document, a stored one read within the last day is used (stale-if-error); a document the vendor
+// now serves and that fails a rule is not overridden by an older one. The five fixed URLs and the
+// per-connection form have budgets of their own, so a flood of made-up connection ids leaves the
+// fixed clients alone.
 export async function cimdClient(url: string, deps: CimdDeps, now = Date.now()): Promise<Resolved> {
-    if (!allowedCimdUrl(url)) return { status: 400, text: 'This client names a metadata address that Job Matchbook does not accept.' }
-    const row = await prisma.oauth_clients.findUnique({ where: { client_id: url }, select: { registration: true, expires_at: true } })
-    if (row?.registration === 'cimd' && Date.parse(row.expires_at ?? '') > now) {
+    const fixed = CIMD_URLS.has(url)
+    if (!fixed && !CHATGPT_PER_CONNECTION.test(url)) {
+        return { status: 400, text: 'This client names a metadata address that Job Matchbook does not accept.' }
+    }
+    const row = await prisma.oauth_clients.findUnique({ where: { client_id: url }, select: { registration: true, expires_at: true, fetched_at: true } })
+    const stored = row?.registration === 'cimd'
+    if (stored && Date.parse(row.expires_at ?? '') > now) {
         const client = await findClient(url)
         if (client) return { client }
+    }
+    // stale-if-error: a document read within the last day.
+    const stale = async (): Promise<Client | null> => (stored && now - Date.parse(row.fetched_at ?? '') < CACHE_MS ? findClient(url) : null)
+    if (!fixed && (refused.get(url) ?? 0) > now) {
+        return { status: 502, text: "This client's metadata document could not be read a few minutes ago. Try again later." }
     }
     let pending = inFlight.get(url)
     if (!pending) {
         // Every fetch counts, failed or not: the limit is what this server may cost a vendor.
-        if (spent('cimd_fetch', now)) {
-            return { status: 429, text: `Too many client metadata documents were fetched in the last minute. Try again in ${retryAfter('cimd_fetch', now)} s.` }
+        const counter = fixed ? 'cimd_fetch' : 'cimd_fetch_connection'
+        if (spent(counter, now)) {
+            const client = await stale()
+            if (client) return { client }
+            return { status: 429, text: `Too many client metadata documents were fetched in the last minute. Try again in ${retryAfter(counter, now)} s.` }
         }
-        count('cimd_fetch', now)
+        count(counter, now)
         pending = fetchDocument(url, deps).finally(() => inFlight.delete(url))
         inFlight.set(url, pending)
     }
     const doc = await pending
     if ('error' in doc) {
         console.warn(`MCP: the client metadata document ${url} was refused: ${doc.reason}`)
-        return doc.error === 'invalid'
-            ? { status: 400, text: `This client's metadata document is not valid here: ${doc.reason}.` }
-            : { status: 502, text: `This client's metadata document could not be read (${doc.reason}). Try again in a minute.` }
+        if (doc.error === 'unreadable') {
+            const client = await stale()
+            if (client) return { client }
+        }
+        if (!fixed) remember(url, now)
+        return refusal(doc)
     }
     const at = new Date(now).toISOString()
     const data = { registration: 'cimd', client_name: doc.client_name, redirect_uris: JSON.stringify(doc.redirect_uris), secret_hash: null,
         fetched_at: at, expires_at: new Date(now + doc.lifetimeMs).toISOString() }
+    // The same pruning and 5000-row cap as a registration.
+    await prune(now)
     await prisma.oauth_clients.upsert({ where: { client_id: url }, create: { client_id: url, created_at: at, ...data }, update: data })
     return { client: { client_id: url, client_name: doc.client_name, redirect_uris: doc.redirect_uris, secret_hash: null } }
 }

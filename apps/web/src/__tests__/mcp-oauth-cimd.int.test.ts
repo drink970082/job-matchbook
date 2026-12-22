@@ -13,8 +13,8 @@ import type { OAuthClientInformationMixed, OAuthClientMetadata, OAuthTokens } fr
 import { handleMcpRequest } from '@/lib/mcp/server'
 import { PUBLIC_URL_KEY } from '@/lib/mcp/oauth/public-url'
 import { isPublicAddress } from '@/lib/mcp/oauth/public-address'
-import { allowedCimdUrl, CACHE_MS, fetchDocument, lifetimeOf, MAX_BYTES, pinnedLookup, realCimdDeps, TIMEOUT_MS, USER_AGENT,
-    validateDocument, type CimdDeps, type Fetched } from '@/lib/mcp/oauth/cimd'
+import { allowedCimdUrl, CACHE_MS, cimdClient, fetchDocument, lifetimeOf, MAX_BYTES, MAX_REFUSED, MIN_CACHE_MS, pinnedLookup, realCimdDeps,
+    REFUSED_MS, resetCimd, TIMEOUT_MS, USER_AGENT, validateDocument, type CimdDeps, type Fetched } from '@/lib/mcp/oauth/cimd'
 import { LIMITS, resetLimits } from '@/lib/mcp/oauth/limits'
 import { resetPending } from '@/lib/mcp/oauth/authorize'
 import { createConnectCode } from '@/lib/public-url-actions'
@@ -52,7 +52,7 @@ const never = <T>() => new Promise<T>(() => {})
 interface Serve { status?: number; body?: unknown; cacheControl?: string | null; contentLength?: string | null; chunks?: AsyncIterable<Uint8Array> }
 
 // An injected resolver and fetch, recording each call; `serve` answers by URL, `addresses` by call.
-function fake(serve: (url: string) => Serve | Promise<Serve> = (u) => ({ body: DOCS[u] }), addresses: (n: number) => string[] = () => [PUBLIC_IP]) {
+function fake(serve: (url: string, address: string) => Serve | Promise<Serve> = (u) => ({ body: DOCS[u] }), addresses: (n: number) => string[] = () => [PUBLIC_IP]) {
     const calls = { resolve: [] as string[], get: [] as string[], signals: [] as AbortSignal[] }
     const deps: CimdDeps = {
         resolve: async (host) => {
@@ -62,7 +62,7 @@ function fake(serve: (url: string) => Serve | Promise<Serve> = (u) => ({ body: D
         get: async (url, address, signal): Promise<Fetched> => {
             calls.get.push(`${url.href} @ ${address}`)
             calls.signals.push(signal)
-            const s = await serve(url.href)
+            const s = await serve(url.href, address)
             const text = typeof s.body === 'string' ? s.body : JSON.stringify(s.body ?? null)
             return { status: s.status ?? 200, contentLength: s.contentLength ?? null, cacheControl: s.cacheControl ?? null, body: s.chunks ?? once(text) }
         },
@@ -79,6 +79,7 @@ beforeEach(async () => {
     await resetDb()
     resetLimits()
     resetPending()
+    resetCimd()
     cimd = fake()
     sent = { host: '127.0.0.1:3000' }
 })
@@ -238,6 +239,26 @@ describe('the fetch', () => {
         expect(f.calls.get).toHaveLength(1)
     })
 
+    test('the checked addresses are tried in order: an IPv6 address that cannot connect falls through to the next, within one deadline', async () => {
+        const V6 = '2606:4700::6810:84e5'
+        const f = fake((u, address) => {
+            if (address === V6) throw new Error('ENETUNREACH')
+            return { body: DOCS[u] }
+        }, () => [V6, PUBLIC_IP])
+        expect(await fetchDocument(CLAUDE_ID, f.deps)).toMatchObject({ client_name: 'Claude' })
+        expect(f.calls.get).toEqual([`${CLAUDE_ID} @ ${V6}`, `${CLAUDE_ID} @ ${PUBLIC_IP}`])
+        const none = fake(() => { throw new Error('ECONNREFUSED') }, () => [V6, PUBLIC_IP])
+        expect(await fetchDocument(CLAUDE_ID, none.deps)).toEqual({ error: 'unreadable', reason: 'the request failed' })
+        expect(none.calls.get).toHaveLength(2)
+        // A first address that hangs spends the one deadline; nothing is tried after it.
+        const hang = fake((_u, address) => (address === V6 ? never<Serve>() : { body: DOCS[CLAUDE_ID] }), () => [V6, PUBLIC_IP])
+        expect(await fetchDocument(CLAUDE_ID, hang.deps, 30)).toMatchObject({ reason: 'it did not arrive within 5 s' })
+        // Every address is checked before any is tried.
+        const mixed = fake(undefined, () => [V6, '10.0.0.1'])
+        expect(await fetchDocument(CLAUDE_ID, mixed.deps)).toMatchObject({ reason: 'its host resolves to an address that is not public' })
+        expect(mixed.calls.get).toEqual([])
+    })
+
     test('a resolver failure, a failed request and a status other than 200 are refusals; a redirect is never followed', async () => {
         const down: CimdDeps = { resolve: async () => { throw new Error('ENOTFOUND') }, get: async () => never() }
         expect(await fetchDocument(CLAUDE_ID, down)).toEqual({ error: 'unreadable', reason: 'its host name did not resolve' })
@@ -362,10 +383,12 @@ describe('the document', () => {
         for (const text of ['not json', '[]', 'null', '"x"']) expect(reason(text)).toMatch(/^it is not (JSON|a JSON object)$/)
     })
 
-    test('the cache lifetime: 24 hours, a shorter max-age, none for no-store or no-cache', () => {
+    test('the cache lifetime: 24 hours, a shorter max-age, never under a minute, a minute for no-store or no-cache', () => {
+        expect(MIN_CACHE_MS).toBe(60_000)
         expect([null, '', 'public', 'max-age=172800', 'max-age=abc', 'max-age=-1'].map(lifetimeOf)).toEqual(Array(6).fill(CACHE_MS))
-        expect(['max-age=60', 'public, Max-Age=120', 'max-age="30"', 'max-age=0', 'max-age=600, max-age=60'].map(lifetimeOf)).toEqual([60_000, 120_000, 30_000, 0, 60_000])
-        expect(['no-store', 'max-age=600, no-store', 'No-Cache'].map(lifetimeOf)).toEqual([0, 0, 0])
+        expect(['max-age=300', 'public, Max-Age=120', 'max-age="30"', 'max-age=0', 'max-age=600, max-age=60'].map(lifetimeOf))
+            .toEqual([300_000, 120_000, 60_000, 60_000, 60_000])
+        expect(['no-store', 'max-age=600, no-store', 'No-Cache'].map(lifetimeOf)).toEqual([60_000, 60_000, 60_000])
     })
 })
 
@@ -382,6 +405,8 @@ describe.each([['an own origin', OWN, ''], ['a path prefix', PREFIXED, '/ats']])
         const page = await fetchFn(String(authUrl))
         const html = await page.text()
         expect([page.status, html.includes('Sign-in goes back to: claude.ai'), html.includes('calls itself <q>Claude</q>')]).toEqual([200, true, true])
+        // The document's name is labelled as the client's own claim, as for DCR.
+        expect(html).toContain('That name is its own claim; the address above is where the approval goes.')
         expect(cimd.calls.get).toEqual([`${CLAUDE_ID} @ ${PUBLIC_IP}`])
         const params = await approve(url, /name="request" value="([^"]+)"/.exec(html)![1])
         expect([params.get('state'), params.get('iss')]).toEqual(['state-123', url])
@@ -465,7 +490,7 @@ describe('authorize with a CIMD client', () => {
         expect((await authorize(OWN, CLAUDE_ID)).res.status).toBe(502)
     })
 
-    test('the cache: kept until it expires, then fetched again; max-age shortens it; no-store keeps it not at all', async () => {
+    test('the cache: kept until it expires, then fetched again; max-age shortens it; no-store keeps it a minute', async () => {
         expect((await authorize(OWN, CLAUDE_ID)).res.status).toBe(200)
         expect((await authorize(OWN, CLAUDE_ID)).res.status).toBe(200)
         expect(cimd.calls.get).toHaveLength(1)
@@ -476,15 +501,19 @@ describe('authorize with a CIMD client', () => {
         const row = await prisma.oauth_clients.findUniqueOrThrow({ where: { client_id: CLAUDE_ID } })
         expect([row.client_name, Date.parse(row.expires_at!) - Date.parse(row.fetched_at!)]).toEqual(['Claude 2', 60_000])
         cimd = fake(() => ({ body: DOCS[CLAUDE_ID], cacheControl: 'no-store' }))
-        await prisma.oauth_clients.update({ where: { client_id: CLAUDE_ID }, data: { expires_at: new Date(Date.now() - 1).toISOString() } })
-        for (let i = 0; i < 3; i++) expect((await authorize(OWN, CLAUDE_ID)).res.status).toBe(200)
-        expect(cimd.calls.get).toHaveLength(3)
+        for (let i = 0; i < 2; i++) {
+            await prisma.oauth_clients.update({ where: { client_id: CLAUDE_ID }, data: { expires_at: new Date(Date.now() - 1).toISOString() } })
+            for (let j = 0; j < 3; j++) expect((await authorize(OWN, CLAUDE_ID)).res.status).toBe(200)
+        }
+        expect(cimd.calls.get).toHaveLength(2) // once a minute at most, however many sign-ins
+        const kept = await prisma.oauth_clients.findUniqueOrThrow({ where: { client_id: CLAUDE_ID } })
+        expect(Date.parse(kept.expires_at!) - Date.parse(kept.fetched_at!)).toBe(MIN_CACHE_MS)
         // The row stays, as the client of the pending sign-ins.
         const pending = await authorize(OWN, CLAUDE_ID)
         expect((await approve(OWN, pending.id!)).get('code')).toBeTruthy()
     })
 
-    test('a failed fetch leaves a stored document as it was; a fresh one is used without a fetch; grants keep working', async () => {
+    test('a failed fetch leaves a stored document as it was; one read within a day stands in for an unreadable one; grants keep working', async () => {
         const page = await authorize(OWN, CLAUDE_ID)
         const params = await approve(OWN, page.id!)
         const tokens = await (await tokenRequest(OWN, { grant_type: 'authorization_code', client_id: CLAUDE_ID, code: params.get('code')!,
@@ -494,7 +523,10 @@ describe('authorize with a CIMD client', () => {
         expect((await authorize(OWN, CLAUDE_ID)).res.status).toBe(200) // fresh: no fetch at all
         expect(cimd.calls.get).toEqual([])
         await prisma.oauth_clients.update({ where: { client_id: CLAUDE_ID }, data: { expires_at: new Date(Date.now() - 1).toISOString() } })
-        expect((await authorize(OWN, CLAUDE_ID)).res.status).toBe(502)
+        // stale-if-error: unreadable now, read within the day, so the stored document is used.
+        const stale = await authorize(OWN, CLAUDE_ID)
+        expect([stale.res.status, stale.html.includes('<q>Claude</q>'), cimd.calls.get.length]).toEqual([200, true, 1])
+        // A document the vendor serves that fails a rule is not overridden by the older one.
         cimd = fake(() => ({ body: { ...DOCS[CLAUDE_ID], client_id: 'https://evil.example/x' } }))
         expect((await authorize(OWN, CLAUDE_ID)).res.status).toBe(400)
         const after = await prisma.oauth_clients.findUniqueOrThrow({ where: { client_id: CLAUDE_ID } })
@@ -502,6 +534,72 @@ describe('authorize with a CIMD client', () => {
         // /token never fetches: the stored client stands for its grant, fresh or not.
         const res = await tokenRequest(OWN, { grant_type: 'refresh_token', client_id: CLAUDE_ID, refresh_token: tokens.refresh_token })
         expect([res.status, cimd.calls.get.length]).toEqual([200, 1])
+        // Read over a day ago: no stand-in.
+        await prisma.oauth_clients.update({ where: { client_id: CLAUDE_ID }, data: { fetched_at: new Date(Date.now() - CACHE_MS - 1).toISOString() } })
+        cimd = fake(() => ({ status: 500 }))
+        expect((await authorize(OWN, CLAUDE_ID)).res.status).toBe(502)
+    })
+
+    test('the review repro: 30 made-up ChatGPT connection ids do not shut out claude.ai', async () => {
+        cimd = fake(() => ({ status: 404 }))
+        for (let i = 0; i < LIMITS.cimd_fetch_connection; i++) {
+            expect((await authorize(OWN, `https://chatgpt.com/oauth/junk${i}/client.json`, 'https://chatgpt.com/connector/oauth/junk')).res.status).toBe(502)
+        }
+        const over = await authorize(OWN, 'https://chatgpt.com/oauth/junk-over/client.json', 'https://chatgpt.com/connector/oauth/junk')
+        expect([over.res.status, over.html.includes('Too many client metadata documents')]).toEqual([429, true])
+        cimd = fake()
+        const claude = await authorize(OWN, CLAUDE_ID)
+        expect([claude.res.status, cimd.calls.get]).toEqual([200, [`${CLAUDE_ID} @ ${PUBLIC_IP}`]])
+    })
+
+    test('the review repro: a document with max-age=0 is fetched once a minute, and a spent budget falls back on a stored document', async () => {
+        const ANTIGRAVITY = 'https://antigravity.google/oauth/client-metadata.json'
+        const doc = { client_id: ANTIGRAVITY, client_name: 'Google Antigravity', redirect_uris: ['https://antigravity.google/oauth-callback'],
+            grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'], token_endpoint_auth_method: 'none' }
+        cimd = fake(() => ({ body: doc, cacheControl: 'max-age=0' }))
+        for (let i = 0; i < 40; i++) expect((await authorize(OWN, ANTIGRAVITY, 'https://antigravity.google/oauth-callback')).res.status).toBe(200)
+        expect(cimd.calls.get).toHaveLength(1)
+        // claude.ai's document, as served live with max-age=300, gone stale while the fixed budget is spent.
+        cimd = fake((u) => ({ body: DOCS[u], cacheControl: 'max-age=300' }))
+        expect((await authorize(OWN, CLAUDE_ID)).res.status).toBe(200)
+        await prisma.oauth_clients.updateMany({ data: { expires_at: new Date(Date.now() - 1).toISOString() } })
+        cimd = fake(() => ({ status: 500 }))
+        await prisma.oauth_clients.delete({ where: { client_id: ANTIGRAVITY } })
+        resetLimits() // a new minute: the two fetches above spent part of the last one
+        for (let i = 0; i < LIMITS.cimd_fetch; i++) expect((await authorize(OWN, ANTIGRAVITY, 'https://antigravity.google/oauth-callback')).res.status).toBe(502)
+        expect(cimd.calls.get).toHaveLength(LIMITS.cimd_fetch)
+        const claude = await authorize(OWN, CLAUDE_ID)
+        expect([claude.res.status, cimd.calls.get.length]).toEqual([200, LIMITS.cimd_fetch])
+        // With nothing stored, a spent budget is still a 429.
+        expect((await authorize(OWN, ANTIGRAVITY, 'https://antigravity.google/oauth-callback')).res.status).toBe(429)
+    })
+
+    test('a refused per-connection URL is not fetched again for 5 minutes; at most 1000 are remembered', async () => {
+        const junk = (i: number) => `https://chatgpt.com/oauth/junk${i}/client.json`
+        cimd = fake(() => ({ status: 404 }))
+        const now = Date.now()
+        expect(await cimdClient(junk(0), cimd.deps, now)).toMatchObject({ status: 502 })
+        const again = await cimdClient(junk(0), cimd.deps, now + REFUSED_MS - 1)
+        expect([again, cimd.calls.get.length]).toEqual([{ status: 502, text: expect.stringContaining('a few minutes ago') }, 1])
+        await cimdClient(junk(0), cimd.deps, now + REFUSED_MS)
+        expect(cimd.calls.get).toHaveLength(2)
+        // A fixed URL is never remembered: stale-if-error and its own budget cover it.
+        cimd = fake(() => ({ status: 404 }))
+        await cimdClient(CLAUDE_ID, cimd.deps, now)
+        await cimdClient(CLAUDE_ID, cimd.deps, now)
+        expect(cimd.calls.get).toHaveLength(2)
+        // The bound: past 1000, the oldest is forgotten.
+        resetCimd()
+        cimd = fake(() => ({ status: 404 }))
+        for (let i = 0; i <= MAX_REFUSED; i++) {
+            if (i % 30 === 0) resetLimits()
+            await cimdClient(junk(i), cimd.deps, now)
+        }
+        resetLimits()
+        await cimdClient(junk(MAX_REFUSED), cimd.deps, now)
+        expect(cimd.calls.get).toHaveLength(MAX_REFUSED + 1)
+        await cimdClient(junk(0), cimd.deps, now)
+        expect(cimd.calls.get).toHaveLength(MAX_REFUSED + 2)
     })
 
     test('fetches are limited: 30 a minute, failed or not; a stored document needs none; one fetch per URL at a time', async () => {
@@ -535,6 +633,17 @@ describe('authorize with a CIMD client', () => {
         expect(reg.status).toBe(201)
         expect((await prisma.oauth_clients.findMany({ where: { registration: 'cimd' }, orderBy: { client_id: 'asc' } })).map((c) => c.client_id))
             .toEqual([CHATGPT_ID, CODE_ID].sort())
+    })
+
+    test('a fetch prunes like a registration: a day-old grantless client goes, and at most 5000 rows stay', async () => {
+        const old = new Date(Date.now() - 2 * 24 * 3600_000).toISOString()
+        const recent = new Date().toISOString()
+        const dcr = (client_id: string, created_at: string) => ({ client_id, registration: 'dcr', client_name: 'x', redirect_uris: JSON.stringify([CLAUDE_CB]), created_at })
+        await prisma.oauth_clients.createMany({ data: [dcr('stale', old), ...Array.from({ length: 5000 }, (_, i) => dcr(`c${i}`, recent))] })
+        expect((await authorize(OWN, CLAUDE_ID)).res.status).toBe(200)
+        expect(await prisma.oauth_clients.count()).toBe(5000)
+        expect(await prisma.oauth_clients.findUnique({ where: { client_id: 'stale' } })).toBeNull()
+        expect(await prisma.oauth_clients.findUnique({ where: { client_id: CLAUDE_ID } })).not.toBeNull()
     })
 
     test('with no public URL, a CIMD client_id is the old 404 and nothing is fetched', async () => {
