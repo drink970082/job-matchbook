@@ -337,10 +337,8 @@ def _requirements_verdict(data: dict, candidate: dict, description: str = "",
          *_check_degree(entry("degree"), candidate.get("highest_degree")))
     authorization = _check_authorization(candidate.get("work_authorization"), description,
                                          entry("authorization"), snippets)
-    # An offer of sponsorship anywhere outranks a citizenship bar, as it does a refusal.
     if (authorization[0] and candidate.get("work_authorization") == NEEDS_SPONSORSHIP
-            and "offers" not in [str(v).strip().lower() for v in _as_str_list(
-                entry("authorization").get("sponsorship_labels"))]
+            and not _may_offer_sponsorship(entry("authorization"), snippets)
             and _limited_to_citizens(description, entry("citizenship"))):
         authorization = False, "open to U.S. citizens or permanent residents only"
     gate("authorization", bool(str(candidate.get("work_authorization") or "").strip()),
@@ -425,18 +423,33 @@ _SPONSORSHIP_LABELS = ("refuses", "offers", "neither")
 # status counts: bare `citizen` retrieves "senior citizens" and "a good citizen in our
 # monorepo" (STAGES 5.2). `U.S. person` is matched by case, or "help us personally" would be one.
 _CITIZENSHIP = re.compile(
-    r"(?i:\b(?:u\.?s\.?a?\.?|united states|american)\s+(?:national\s+or\s+)?citizen(?:s|ship)?\b"
-    r"|\bcitizen(?:s|ship)?\s+of\s+the\s+(?:u\.s\.|us\b|united states)"
-    r"|\bpermanent residen(?:ts?|cy)\b(?!\s+(?:in|of)\s+(?:one|any|the following|a\s+state))|\bgreen[\s-]?card\b)"
+    r"(?i:\b(?:u\.?s\.?a?\.?|united states|american)[\s-]+(?:national\s+or\s+)?citizen(?:s|ship)?\b"
+    r"|\bcitizen(?:s|ship)?\s+of\s+the\s+(?:u\.s\.|usa?\b|united states)"
+    r"|\b(?:u\.?s\.?|united states)\s+nationals\b|\bunited states persons?\b"
+    # "of Canada", "in one of the following states" is residence in another place.
+    r"|\bpermanent residen(?:ts?|cy)\b(?!\s+(?:in|of)\s+(?!(?:the\s+)?(?:u\.?s|united states)))"
+    r"|\bgreen[\s-]?card\b)"
     r"|\bU\.?S\.? [Pp](?:erson|ERSON)s?\b")
+_US = re.compile(r"\bU\.?S\b|\bUSA\b|united states|american|green[\s-]?card", re.IGNORECASE)
+_OTHER_COUNTRY = re.compile(
+    r"\b(?:canad\w+|singapore\w*|australia\w*|new zealand|u\.?k\b|british|irish|ireland|europe\w*|eu\b"
+    r"|hong kong|japan\w*|india\w*|swiss|switzerland|german\w*|malaysia\w*)", re.IGNORECASE)
 _EQUAL_OPPORTUNITY = re.compile(
     r"regard to|regardless of|discriminat|equal[\s-](?:employment\s+)?opportunity|national origin",
     re.IGNORECASE)
-_NOT_A_CITIZENSHIP_BAR = re.compile(
-    r"prefer|\ba plus\b|nice to have|desir(?:ed|able)|\bnot (?:be )?(?:required|necessary|needed)\b"
-    r"|citizen\w*[^;()]{0,60}\bmay\b|\bmay\b[^;()]{0,120}citizen"
-    r"|(?:eligible|able|ability) (?:to (?:obtain|receive|get)|for)[^;]{0,60}(?:authoriz|licen[sc]e)",
+_CITIZENSHIP_ONLY_PREFERRED = re.compile(
+    r"prefer|\ba plus\b|\bbonus\b|nice to have|desir(?:ed|able)|advantage", re.IGNORECASE)
+_CITIZENSHIP_NOT_REQUIRED = re.compile(
+    r"(?:\bnot|n't) (?:be )?(?:an? )?(?:required?|requirement|necessary|needed)\b"
+    r"|(?:\bnot|n't) (?:need|have) to be\b", re.IGNORECASE)
+_CITIZENSHIP_CONDITIONAL = re.compile(
+    r"citizen\w*[^;()]{0,60}\bmay\b|\bmay\b[^;()]{0,120}citizen"
+    r"|(?:eligible|able|ability) (?:to (?:obtain|receive|get|acquire)|for)[^;]{0,60}(?:authoriz|licen[sc]e)",
     re.IGNORECASE)
+# A line that heads a list. Only a colon or these words mark one: a bullet looks the same.
+_LIST_HEADING = re.compile(
+    r".{1,80}:|(?:[\w'&/]+ ){0,5}(?:qualifications?|requirements?|(?:preferred|desired|bonus) \w+"
+    r"|preferred|desired|bonus(?: points)?|nice[ -]to[ -]haves?|must[ -]haves?)", re.IGNORECASE)
 
 def _sentences(text) -> list[str]:
     """Split `text` into sentences without letting a known abbreviation end one."""
@@ -470,16 +483,53 @@ def citizenship_snippets(description) -> list[str]:
     """Every sentence naming U.S. citizenship, permanent residence or a "U.S. person", with
     the +/-1 window of `sponsorship_snippets`; what the model is asked about.
 
-    Left out: equal-opportunity text, and a sentence that is no bar by its own words (it only
-    prefers, says "may be required", or takes a person who can get an export authorization).
-    That test reads the sentence and not the window, or a neighbour's "preferred" would hide a
-    real bar. A line break ends a sentence here: the bar is often a bullet with no full stop,
-    and as one sentence the whole list would share that "preferred"."""
-    sents = [s for line in str(description or "").splitlines() for s in _sentences(line)]
-    return list(dict.fromkeys(
-        " ".join(sents[max(0, i - 1):i + 2]) for i, s in enumerate(sents)
-        if _CITIZENSHIP.search(s) and not _EQUAL_OPPORTUNITY.search(s)
-        and not _NOT_A_CITIZENSHIP_BAR.search(s)))
+    A line break ends a sentence here: the bar is often a bullet with no full stop, and as one
+    sentence the whole list would share one bullet's "preferred". So the snippet also carries
+    the nearest heading above it: "US citizenship" means one thing under "Requirements" and
+    another under "Nice to have"."""
+    sents, headings, heading = [], [], ""
+    for line in str(description or "").splitlines():
+        if _LIST_HEADING.fullmatch(line.strip()):
+            heading = line.strip()
+        for s in _sentences(line):
+            sents.append(s)
+            headings.append(heading)
+    out = []
+    for i, s in enumerate(sents):
+        if not _CITIZENSHIP.search(s) or _no_citizenship_bar(s, "".join(sents[i + 1:i + 2])):
+            continue
+        window = sents[max(0, i - 1):i + 2]
+        if headings[i] and headings[i] not in window:
+            window.insert(0, headings[i])
+        out.append(" ".join(window))
+    return list(dict.fromkeys(out))
+
+def _no_citizenship_bar(sentence: str, following: str) -> bool:
+    """Is this sentence no bar by its own words? Every test here can only keep a posting.
+
+    It reads the sentence and not the window, or a neighbour's "preferred" would hide a real
+    bar. A preference counts only in the clause that names the status."""
+    if _EQUAL_OPPORTUNITY.search(sentence) or _CITIZENSHIP_CONDITIONAL.search(sentence):
+        return True
+    if _OTHER_COUNTRY.search(sentence) and not _US.search(sentence):
+        return True
+    clauses = [c for c in sentence.split(";") if _CITIZENSHIP.search(c)]
+    if any(_CITIZENSHIP_ONLY_PREFERRED.search(c) for c in clauses):
+        return True
+    # A hard-wrapped line goes on in the next one, which then starts in lower case.
+    if following[:1].islower() and sentence[-1:] not in ".!?":
+        clauses.append(f"{sentence} {following}")
+    return any(_CITIZENSHIP_NOT_REQUIRED.search(c) for c in clauses)
+
+def _may_offer_sponsorship(entry: dict, snippets: list[str] | None) -> bool:
+    """Does the posting offer sponsorship, or did the model leave that open?
+
+    An offer anywhere outranks a citizenship bar, as it does a refusal. A label count that does
+    not match means nobody read those sentences, so an offer cannot be ruled out: keep."""
+    snippets = list(snippets or [])
+    labels = [str(v).strip().lower() for v in _as_str_list((entry or {}).get("sponsorship_labels"))]
+    return bool(snippets) and (len(labels) != len(snippets) or "offers" in labels
+                               or any(_offers_sponsorship(s) for s in snippets))
 
 def _limited_to_citizens(description, entry: dict) -> bool:
     """Does the posting take only U.S. citizens, permanent residents or U.S. persons?

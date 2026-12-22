@@ -5,7 +5,7 @@ Return ONLY this JSON object (no markdown, no extra prose), one entry per requir
 {"requirements": {"degree": {"degree_levels": ["phd", "master's"], "degree_required": true}, "authorization": {"sponsorship_labels": ["refuses"]}{citizenship_example}, "clearance": {"requires_clearance": false}{salary_example}}}
 
 @@ citizenship_example
-, "citizenship": {"citizens_only": true}
+, "citizenship": {"citizens_only": false}
 
 @@ salary_example
 , "salary": {"minimum": 120000, "maximum": 150000, "period": "year", "currency": "USD", "pay": "base"}
@@ -20,7 +20,7 @@ Return ONLY this JSON object (no markdown, no extra prose), one entry per requir
 - authorization: report {"sponsorship_labels": [<EXACTLY one label per numbered snippet below, in the same order — 3 snippets means 3 labels, never fewer. Do not merge or skip snippets, even when they overlap or repeat a sentence. Label each snippet by what THIS EMPLOYER says about providing visa sponsorship for this role: "refuses" if it says sponsorship is not offered/available or that applicants must already be authorized without it; "offers" if it says sponsorship is or may be available; "neither" for anything else, including equal-opportunity boilerplate, the word "sponsor" in an unrelated sense (sponsored events, teams, content, an executive sponsor), and a mere preference for candidates who need no sponsorship. Judge only what the snippet says — do not infer from the rest of the posting>]}. The snippets:
 
 @@ c_citizenship
-- citizenship: report {"citizens_only": <true if ANY numbered snippet below says that THIS ROLE is open only to people who are U.S. citizens, U.S. nationals, permanent residents (green card holders) or "U.S. persons", also when that status is a line of its own in a list of requirements. false if none does: a preference, something that may be required later or for some tasks, a definition of the terms, citizens as customers or users, or immigration work as part of the job>}. Judge only what the snippets say. The snippets:
+- citizenship: report {"citizens_only": <true if ANY numbered snippet below says that THIS ROLE is open only to people who are U.S. citizens, U.S. nationals, permanent residents (green card holders) or "U.S. persons", also when that status is a line of its own in a list of requirements. false if none does: a preference or an item under a heading such as "Nice to have" or "Preferred", a list that also takes visa holders, the employer's help with a green card, the status of another country, something that may be required later or for some tasks, a definition of the terms, citizens as customers or users, or immigration work as part of the job>}. Judge only what the snippets say. The snippets:
 
 @@ c_clearance
 - clearance: report {"requires_clearance": <true if the role requires an active government security clearance (e.g. Secret, Top Secret/SCI), else false>}.

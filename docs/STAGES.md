@@ -404,19 +404,22 @@ person who needs sponsorship and often never says `sponsor`:
 
 1. **Code retrieves** (`citizenship_snippets`) each sentence that names a U.S. national status:
    U.S. citizen or citizenship, permanent resident, green card, or a "U.S. person" (by case).
-   Bare `citizen` is not a term (section 5.2). Skipped: equal-opportunity wording, and a sentence
-   that by its own words is no bar (it prefers, says "may be required", or takes a person who can
-   get an export authorization); that test reads the sentence, not the window. A line break ends a
-   sentence here, since the bar is often a bullet with no full stop.
+   Bare `citizen` is not a term (section 5.2). Skipped: equal-opportunity wording, the status of
+   another country, and a sentence that by its own words is no bar (it prefers, says "not required"
+   or "may be required", or takes a person who can get an export authorization); that test reads the
+   sentence, not the window. A line break ends a sentence here, since the bar is often a bullet with
+   no full stop, so the snippet carries the nearest heading above it: "US citizenship" under "Nice
+   to have" is no bar.
 2. **The model answers one question** over all the snippets, `citizens_only`, in a clause and a
-   response key (`citizenship`) that exist only for a posting with such a sentence. Every other
-   posting gets the same prompt and schema as without the question. It is one answer and not a
+   response key (`citizenship`) that exist only for a posting with such a sentence. It is one answer and not a
    label per snippet because one bar is enough and nothing in them outranks it, and the local
    model returned one label for several snippets. The example answer in the header names the key
-   too: without it the local model never returned it.
+   too, since without it the local model never returned it, and shows `false`: a copied example
+   must not cut.
 3. **Code decides** (`_limited_to_citizens`): a real `true` cuts. Anything else keeps, and there is
-   no phrase floor: with the provider `none` the bar is a miss. An `offers` label on sponsorship
-   keeps the posting here too.
+   no phrase floor: with the provider `none` the bar is a miss. A posting
+   that may offer sponsorship is kept (`_may_offer_sponsorship`): an `offers` label, the offer
+   pattern in a `sponsor` snippet, or a label count that does not match, which leaves it open.
 
 The note is "open to U.S. citizens or permanent residents only". "U.S. person" also takes in
 refugees and asylees, who need no sponsorship, so it bars this candidate as well.
@@ -829,17 +832,19 @@ Spend a redesign's budget on unanswered questions, not on re-running these.
   path:** `citizen` (EEO boilerplate, "a good citizen in our monorepo", "senior
   citizens"), `visa` (the payment network), `authoriz` (OAuth, RBAC), `right to work`
   ("...in an environment where"). The cost of the narrowing is stated and pinned: 7 of the
-  13 must-flag sentences in `tests/fixtures/sponsorship_quotes.json` are not retrieved and
-  are misses (`test_the_narrowed_vocabulary_names_exactly_which_bars_it_gives_up` pins the
+  13 must-flag sentences in `tests/fixtures/sponsorship_quotes.json` are not retrieved, and
+  6 of those are misses, since the citizenship question asks about one (`test_the_narrowed_vocabulary_names_exactly_which_bars_it_gives_up` pins the
   count both ways). The 72 of 156 authorization cuts with no `sponsor` token are damage
   from before the 2026-07-25 relevance gate; the genuine ones among them are foreign
   on-site roles the location check cuts independently.
 - **A named national status retrieves cleanly where bare `citizen` does not** (section 3.7.2). On 54
-  public postings not used to write the rules, one draw each, 2026-12-22: `gpt-5.6-luna` cut 37 of 41
-  that take only citizens, permanent residents or U.S. persons, and 0 of 7 that state no such bar;
-  `qwen3.5:4b` cut 23 and 0. Three of the four misses offer sponsorship elsewhere in the text, which
-  keeps by rule. "A permanent resident in one of the following states" was cut in an earlier run on
-  the same postings and is excluded by the pattern since. The labels are one AI reader's.
+  public postings, one draw each, 2026-12-22: `gpt-5.6-luna` cut 37 of the 41 that take only citizens,
+  permanent residents or U.S. persons, and `qwen3.5:4b` cut 23. Neither cut any of the 7 that state
+  no such bar or the 6 that are unclear. For those 7 the retrieval decides: none reaches the model,
+  so how often a model answers `true` on a harmless sentence is not measured. Three of the four
+  `luna` misses offer sponsorship elsewhere in the text, which keeps by rule. "A permanent resident
+  in one of the following states" was cut in an earlier run on the same postings, and the pattern was
+  changed after it. The labels are one AI reader's.
 - **Speculative vocabulary collides.** A round of added terms (`opt `, `cpt `, `e-3`, `us
   person`) each matched common boilerplate and was reverted. Add a term to a retrieval,
   floor or veto list only with a must-flag sentence that needs it and must-keep still
