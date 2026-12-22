@@ -91,10 +91,18 @@ check-traceability: ## Fail if SPEC's invariant -> test table names a test that 
 db-push: ## Sync the Prisma schema into the SQLite db
 	cd $(WEB) && npx prisma db push
 
-up: ## Build + start the compose stack: web + autoheal, plus schema + worker when the root .env sets COMPOSE_PROFILES=worker (docs/SETUP.md)
+up: ## Install and start: a new checkout gets a .env (web + worker); an existing one is rebuilt and started as its .env says
+	@# Only on a new checkout: a database with no .env is a native-worker install, and the
+	@# template's worker profile would start a second worker on it. The uid goes in the file
+	@# so that a plain `docker compose up` later runs as the same user.
+	@if [ ! -e .env ] && [ ! -e db/applications.db ]; then \
+		sed -e "s/^# HOST_UID=.*/HOST_UID=$$(id -u)/" -e "s/^# HOST_GID=.*/HOST_GID=$$(id -g)/" .env.example > .env; \
+		echo "created .env from .env.example"; fi
 	mkdir -p db
 	HOST_UID=$$(id -u) HOST_GID=$$(id -g) docker compose up --build -d
 	$(MAKE) health
+	@port=$$(sed -n 's/^WEB_PUBLISH_PORT=//p' .env 2>/dev/null | tail -1); \
+		echo "open http://127.0.0.1:$${port:-3000} and follow the setup checklist"
 
 health: ## Wait for ats-web + ats-autoheal to report healthy (polls; treats a missing healthcheck as failure)
 	@# Polls, because one `docker inspect` after a fixed sleep reads `starting`. ats-web has

@@ -226,6 +226,10 @@ The probe cannot see a break that happens after connect (reads go through the op
 `seed` (`apps/web/prisma/demo-seed.mjs`, invented data, writes only to an empty database) and
 `web`, on a named volume and loopback ports 3200-3201. It has no worker and reaches no board or model.
 
+**`make up`** is the one-command install: with neither `.env` nor `db/applications.db` it writes
+`.env` from the template (worker profile on, the caller's uid and gid), then creates `db/`, starts
+the stack and runs `make health`. A database without a `.env` is a native-worker install and gets none.
+
 **`make health`** (invoked by `make up`) polls both containers for `healthy`, treats a
 missing healthcheck as failure, and waits out web's 40s `start_period`.
 
@@ -2307,6 +2311,7 @@ changes it.
 | The log of a refused database argument holds none of the call's values | `apps/web/src/__tests__/mcp.int.test.ts::the log of a refused database argument says what is wrong, without the values it was called with (#480)` |
 | MCP lists every cut with its reason in one call | `apps/web/src/__tests__/mcp.int.test.ts::list_jobs(state=cut) is every cut with its reason, in one call` |
 | A second pass on one database is refused, never queued | `apps/worker/tests/test_lock.py::test_a_second_pass_is_refused_while_the_first_holds_the_lock` |
+| `make up` writes `.env` on a new checkout only | `apps/worker/tests/test_make_up.py::test_a_new_checkout_gets_an_env_file_with_the_worker_on` |
 | The demo stack shares no name, volume or port with an install | `apps/worker/tests/test_compose.py::test_the_demo_stack_stays_clear_of_a_real_install` |
 | The demo's verdicts are those the requirements stage gives | `apps/worker/tests/test_demo_data.py::test_the_rules_that_need_no_model_agree` |
 | The demo seed leaves a database that holds data alone | `apps/web/src/__tests__/demo-seed.int.test.ts::a database that holds data is left alone` |

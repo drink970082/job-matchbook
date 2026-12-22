@@ -7,6 +7,8 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **`make up` is the whole Docker install**: on a new checkout it writes `.env` and creates `db/`
+  before it starts the stack. A checkout with a `.env` or a database is started as before.
 - **`make demo` starts the web and MCP over invented data**, in a stack of its own: no key, no job
   board, no model, no worker, beside a real install or without one. `make demo-down` deletes it.
 - **The published ports are settings**: `WEB_PUBLISH_PORT` and `MCP_PUBLISH_PORT` in the root `.env`

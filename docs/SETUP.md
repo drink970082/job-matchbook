@@ -43,9 +43,17 @@ Docker with Compose; no host Node or Python.
 ```bash
 git clone https://github.com/drink970082/job-matchbook.git
 cd job-matchbook
+make up     # the first build takes several minutes
+```
+
+On a new checkout `make up` writes `.env` from `.env.example` (the worker on, your user id) and
+creates `db/`; then it starts the stack and waits until the web is healthy. It never changes an
+existing `.env`, and writes none when `db/applications.db` exists. Without `make`:
+
+```bash
 cp .env.example .env     # sets COMPOSE_PROFILES=worker; set HOST_UID/HOST_GID if `id -u` is not 1000
-mkdir -p db
-docker compose up -d --build     # the first build takes several minutes
+mkdir -p db              # before the first start: Docker would create it owned by root
+docker compose up -d --build
 ```
 
 The `schema` service creates the database in `db/` and exits; the web and the worker
