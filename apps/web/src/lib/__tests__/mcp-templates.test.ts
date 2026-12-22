@@ -5,12 +5,13 @@ import { getMcpTemplates } from '@/lib/mcp/templates'
 const t = Object.fromEntries(Object.entries(getMcpTemplates()).map(([name, text]) => [name, text.replace(/\s+/g, ' ')]))
 
 test('the client templates point at the web MCP endpoint and carry no real key', () => {
-    expect(t['claude-code.txt']).toContain('~/.config/ats-mcp/api-key')
-    expect(JSON.parse(t['claude-desktop.json']).mcpServers.ats.env.ATS_MCP_AUTH).toMatch(/^Bearer <paste/)
+    expect(JSON.parse(t['claude-desktop.json']).mcpServers.ats.env.ATS_MCP_AUTH).toBe('Bearer <key>')
     // Every client reaches the web's HTTP endpoint; the worker serves no MCP.
     for (const name of ['claude-code.txt', 'claude-desktop.json', 'codex.txt', 'gemini-cli.txt', 'chatgpt.txt']) {
         expect(t[name]).toContain('http://127.0.0.1:3001/mcp')
         expect(t[name]).not.toContain('ats_worker')
+        // The one place the key goes: Settings puts a new key there (ConnectionTemplates.tsx).
+        expect(t[name].split('<key>')).toHaveLength(2)
     }
     for (const text of Object.values(t)) expect(text).not.toMatch(/(ATS_API_KEY\w*=|Bearer )[A-Za-z0-9]{16,}/)
 })

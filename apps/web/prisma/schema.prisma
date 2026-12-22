@@ -176,15 +176,15 @@ model watchlist {
 }
 
 // Append-only record of the web's writes (#156, #242): entities watchlist,
-// applications, overrides, candidate_profile, runtime_settings and runtime_secrets (a
-// key's name only, never its value). A removal's payload is the
+// applications, overrides, candidate_profile, runtime_settings, runtime_secrets (a
+// key's name only, never its value) and api_keys (name and scope, never the key or its hash). A removal's payload is the
 // full deleted row (JSON) so the Activity tab can show it. Web writes it; the worker
 // never reads it.
 model audit_log {
   id        Int    @id @default(autoincrement())
   at        String // ISO timestamp
   actor     String // web | mcp (lib/constants.ts ACTORS)
-  action    String // add | update | remove | status | remove_history | link | unlink | confirm
+  action    String // add | update | remove | status | remove_history | link | unlink | confirm | revoke
   entity    String // table name, e.g. watchlist
   entity_id Int
   payload   String // JSON of the row as added / as it was before removal
@@ -193,9 +193,10 @@ model audit_log {
 }
 
 // Key-value store, read by key: a row of any other key (an instance can hold a leftover
-// 'evaluate_once_migrated_at') is ignored. The web writes one key, 'categories', whose `value` is a JSON string
+// 'evaluate_once_migrated_at') is ignored. The web writes 'categories', whose `value` is a JSON string
 // array: the user-chosen application category vocabulary (src/lib/category-actions.ts
-// getCategories/setCategories); MCP returns that value only. The worker keeps one key of its
+// getCategories/setCategories); MCP returns that value only. It also writes 'ai_client_connected_at',
+// the time of the first authorized MCP request (src/lib/client-keys.ts). The worker keeps one key of its
 // own, 'requirements_lead', which group of the requirements queue goes first; it is no setting.
 model app_settings {
   key        String  @id
@@ -289,6 +290,18 @@ model runtime_secrets {
   value      String
   base_url   String
   updated_at String
+}
+
+// Client keys made in Settings (#550), beside the two `.env` lines (src/lib/client-keys.ts): what an
+// AI client sends to connect. Only the hash is stored. A revoked row stays, for the list.
+model api_keys {
+  id           Int     @id @default(autoincrement())
+  name         String
+  scope        String // read | read_write
+  key_hash     String  @unique // sha256 hex of the key
+  created_at   String
+  last_used_at String? // written at most once a minute
+  revoked_at   String?
 }
 
 // "Test connection" requests (#253): the web inserts a row, the worker answers it with

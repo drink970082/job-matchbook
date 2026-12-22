@@ -113,6 +113,9 @@ function describe(r: { entity: string; action: string; entity_id: number; payloa
             const verb = ({ add: 'Set', update: 'Replaced', remove: 'Cleared' } as Record<string, string>)[r.action] ?? 'Changed'
             return line(`${verb} ${text(p.name) ? `the ${p.name}` : 'a provider'} key${p.reason === 'base_url_changed' ? ' (its base URL changed)' : ''}`)
         }
+        // The payload names the client key and its scope, never the key or its hash (#550).
+        case 'api_keys': return line(`${r.action === 'revoke' ? 'Revoked' : 'Created'} the client key ${text(p.name) ?? r.entity_id}${
+            r.action === 'revoke' ? '' : p.scope === 'read_write' ? ' (read and write)' : ' (read only)'}`)
         default: return line(`Other change: ${r.action} ${r.entity}`)
     }
 }
