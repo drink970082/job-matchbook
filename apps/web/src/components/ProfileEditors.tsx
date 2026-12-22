@@ -12,14 +12,34 @@ export function Help({ children }: { children: React.ReactNode }) {
     return <p className="text-xs text-muted-foreground">{children}</p>
 }
 
-export function ListEditor({ id, label, help, placeholder, items, onChange }: {
+// A bullet or a number a list copied from a chat starts its lines with.
+const MARKER = /^(?:[-*\u2022]|\d+\.)\s+/
+
+export function ListEditor({ id, label, help, placeholder, items, onChange, max }: {
     id: string; label: string; help: string; placeholder: string; items: string[]; onChange: (v: string[]) => void
+    max?: number // the most entries a paste fills the list to
 }) {
     const [draft, setDraft] = useState('')
+    const [leftOut, setLeftOut] = useState(0)
     const add = () => {
         const v = draft.trim()
         setDraft('')
         if (v && !items.includes(v)) onChange([...items, v])
+    }
+    // A one-line box joins pasted lines into one entry, so a block of lines is added here: one
+    // entry per line, commas and all, with what the box already held around the cursor.
+    const paste = (e: React.ClipboardEvent<HTMLInputElement>) => {
+        const { value, selectionStart, selectionEnd } = e.currentTarget
+        const text = value.slice(0, selectionStart ?? value.length) + e.clipboardData.getData('text')
+            + value.slice(selectionEnd ?? value.length)
+        const entries = text.split(/\r\n|\r|\n/).map((l) => l.trim().replace(MARKER, '').trim()).filter(Boolean)
+        if (entries.length < 2) return
+        e.preventDefault()
+        setDraft('')
+        const all = Array.from(new Set([...items, ...entries]))
+        const kept = max === undefined ? all : all.slice(0, Math.max(max, items.length))
+        setLeftOut(all.length - kept.length)
+        onChange(kept)
     }
     return (
         <div className="space-y-1">
@@ -34,12 +54,15 @@ export function ListEditor({ id, label, help, placeholder, items, onChange }: {
                 ))}
             </div>
             <div className="flex gap-2">
-                <Input id={id} value={draft} placeholder={placeholder} onChange={(e) => setDraft(e.target.value)}
+                <Input id={id} value={draft} placeholder={placeholder} onChange={(e) => setDraft(e.target.value)} onPaste={paste}
                     onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); add() } }}
                     onBlur={add} /* typed but not added: leaving the box (e.g. for Save) adds it */ />
                 <Button type="button" variant="outline" onClick={add} aria-label={`Add to ${label}`}><Plus className="h-4 w-4" /></Button>
             </div>
             <Help>{help}</Help>
+            {leftOut > 0 && <p role="status" className="text-xs text-red-600">
+                {leftOut} pasted {leftOut === 1 ? 'entry was' : 'entries were'} left out: this list takes at most {max}.
+            </p>}
         </div>
     )
 }

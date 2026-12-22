@@ -16,6 +16,13 @@ export async function latestPass(): Promise<PassRecord | null> {
     } : null
 }
 
+// Whether the worker runs in its container, as the last pass recorded. Before the first pass, or on
+// a record of before that key, `COMPOSE_PROFILES` (passed through by compose) names the `worker`
+// profile when it does.
+export const workerInContainer = (pass: PassRecord | null): boolean =>
+    typeof pass?.config.container === 'boolean' ? pass.config.container
+        : (process.env.COMPOSE_PROFILES ?? '').split(',').includes('worker')
+
 // The newest pass with what decides whether it is a problem (lib/pass-record.ts). After an `ok`
 // pass nothing older counts, so the two reads of the older ones are not made.
 export async function passHealth(): Promise<PassHealth> {

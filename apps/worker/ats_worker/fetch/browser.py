@@ -32,7 +32,7 @@ from requests.structures import CaseInsensitiveDict
 from ats_worker.fetch import _detail, _pacing
 from ats_worker.fetch._capabilities import Capabilities, StubGate
 from ats_worker.fetch._recipe import apply_css_fields
-from ats_worker.stealth import stealth_class
+from ats_worker.stealth import install_hint, stealth_class
 from ats_worker.util import BROWSER_UA, BotWall, is_bot_wall, is_safe_public_url
 
 SOURCE = "browser"
@@ -43,10 +43,6 @@ CAPABILITIES = Capabilities(
     reports_stop=True,       # a bot wall on the first list page or on a detail page
     reports_textless=True)
 
-_INSTALL_HINT = (
-    "source 'browser' needs Playwright: "
-    "pip install -r requirements-browser.txt && playwright install chromium"
-)
 
 # A realistic UA + headed-looking context + the automation-flag off lets Cloudflare's
 # "Just a moment" JS interstitial auto-clear; the default headless-shell fingerprint
@@ -123,7 +119,7 @@ def _stealth_context(sync_playwright):
             _unpatched_said = True
             print("[browser] playwright-stealth is missing or too old: browser-source boards "
                   "are rendered without it, and a site behind a bot wall may not answer "
-                  "(pip install -r requirements-browser.txt)")
+                  f"({install_hint()})")
         return sync_playwright()
     return stealth().use_sync(sync_playwright())
 
@@ -135,7 +131,7 @@ def _chromium_page():
     try:
         from playwright.sync_api import sync_playwright
     except ImportError as exc:  # pragma: no cover - env-dependent
-        raise RuntimeError(_INSTALL_HINT) from exc
+        raise RuntimeError(f"source 'browser' needs Playwright: {install_hint()}") from exc
     with _stealth_context(sync_playwright) as pw:
         browser = pw.chromium.launch(
             headless=True, args=["--disable-blink-features=AutomationControlled"])

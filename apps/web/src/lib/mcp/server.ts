@@ -16,6 +16,7 @@ import { describePass, loginProblem } from '@/lib/pass-record'
 import { loggedOutBackends } from '@/lib/quota'
 import { sanitizeUrl } from '@/lib/sanitize-url'
 import { ToolInputError, data, run } from '@/lib/mcp/result'
+import { sourceSettingsView } from '@/lib/mcp/source-settings-view'
 import { addWriteTools } from '@/lib/mcp/write-tools'
 
 // The MCP server inside the web app (#257, SPEC §7.2): streamable HTTP on its own loopback
@@ -364,6 +365,16 @@ function addReadTools(server: McpServer) {
             'applies to postings that have no verdict yet.',
         annotations: READ_ONLY,
     }, () => run(async () => ({ candidate_profile: (await getCandidateProfile()).profile })))
+
+    server.registerTool('get_source_settings', {
+        description: 'Where a pass collects beyond the watchlist boards, and how often a pass runs: feeds_enabled (the ' +
+            'Simplify feed, a public listing stream), feed_categories (the categories a listing of it is kept in), ' +
+            'browser_sources (whether boards whose source is browser are fetched) and pass_interval_hours. ' +
+            '`operator_steps` is what the operator still has to do on the worker\'s machine for these settings to work: ' +
+            'tell them each one ([] when none). The boards are in list_sources. The AI provider, its keys and its caps ' +
+            'are only in the web, Settings.',
+        annotations: READ_ONLY,
+    }, () => run(sourceSettingsView))
 }
 
 export function createMcpServer(scope: Scope): McpServer {

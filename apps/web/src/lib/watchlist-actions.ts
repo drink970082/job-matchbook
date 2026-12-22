@@ -5,7 +5,7 @@ import { type Actor } from '@/lib/constants'
 import { VALID_SOURCES, RECIPE_SOURCES } from '@/lib/sources'
 import { checkedActor } from '@/lib/action-helpers'
 import { Refusal, refused } from '@/lib/refusal'
-import { NEEDS_RECIPE, readAddress, SLUG_OK } from '@/lib/board-url'
+import { NEEDS_RECIPE, readAddress, RECIPE_SETUP, SLUG_OK } from '@/lib/board-url'
 import { recipeErrors } from '@/lib/recipe-schema'
 import { askBoardCheck, boardCheckAnswer, lastBoardCheck } from '@/lib/board-check'
 import { boardHealth } from '@/lib/board-health'
@@ -143,7 +143,7 @@ function writeAddress<T>(source: string, slug: string, write: Promise<T>): Promi
 async function requirePassed(board: { source: string; slug: string }) {
     if ((await lastBoardCheck(board))?.reason !== null) {
         throw new Refusal(`${board.source}/${board.slug} is a guess from the address, and has not passed a board check in the last hour. ` +
-            'If the site is not on Phenom, it needs a custom recipe: use the onboard-board skill from your AI client')
+            `If the site is not on Phenom, it needs a custom recipe: use ${RECIPE_SETUP}`)
     }
 }
 
@@ -246,7 +246,7 @@ export async function editBoard(id: number, input: { name?: string; address?: { 
             const moved = !!to && (before.source !== to.source || before.slug !== to.slug)
             if (!moved && (name ?? before.name) === before.name) return before
             if (moved && isRecipe(before.source)) {
-                throw new Refusal('the address of a board with a recipe is in the recipe: set it up again with the onboard-board skill')
+                throw new Refusal(`the address of a board with a recipe is in the recipe: set it up again with ${RECIPE_SETUP}`)
             }
             if (moved && await tx.watchlist.findFirst({ where: { source: to.source, slug: to.slug } })) throw duplicate(to.source, to.slug)
             const after = await tx.watchlist.update({ where: { id }, data: { ...(name && { name }),

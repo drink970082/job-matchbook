@@ -44,8 +44,10 @@ export interface ProfileFields {
 }
 export type ProfileField = keyof ProfileFields
 
+// The most entries each preference list takes.
+export const MAX_PREFERENCES = 30
 const LISTS = { title_include: [100, 100], title_exclude: [100, 100], locations: [50, 100],
-    target_roles: [30, 200], open_to: [30, 200], not_interested: [30, 200] } as const
+    target_roles: [MAX_PREFERENCES, 200], open_to: [MAX_PREFERENCES, 200], not_interested: [MAX_PREFERENCES, 200] } as const
 const MAX_ROWS = 30
 const MAX_TEXT = 200
 const MAX_AGE_DAYS = 3650
@@ -56,6 +58,18 @@ export const MAX_SALARY = 10_000_000
 export const PROFILE_FIELDS: readonly ProfileField[] = ['title_include', 'title_exclude', 'max_age_days', 'locations',
     'work_authorization', 'security_clearance', 'exclude_internships', 'exclude_contract', 'min_base_salary',
     'education', 'experience', 'max_required_years', 'target_roles', 'open_to', 'not_interested']
+
+// The name of each field in the form, its messages and the text that asks an AI client to fill
+// the profile in (templates/mcp/prompt-fill-in-profile.txt).
+export const FIELD_LABELS: Record<ProfileField, string> = {
+    title_include: 'Title must contain one of', title_exclude: 'Title must not contain',
+    max_age_days: 'Drop postings older than (days)', locations: 'Locations',
+    work_authorization: 'Work authorization', security_clearance: 'Security clearance',
+    exclude_internships: 'Exclude internships and co-ops', exclude_contract: 'Exclude contract / part-time / temporary',
+    min_base_salary: 'Minimum annual base salary (USD)', education: 'Education', experience: 'Experience',
+    max_required_years: 'Most years of experience a posting may require',
+    target_roles: 'Target roles', open_to: 'Open to', not_interested: 'Not interested',
+}
 
 const text = (v: unknown, what: string, max: number) => {
     if (typeof v !== 'string') throw new Refusal(`${what} must be a string`)

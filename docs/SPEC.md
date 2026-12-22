@@ -269,14 +269,14 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     3. The newest row is `failed` `settings_invalid` or `profile_invalid` and the settings
        and profile would fail the same way (`_no_work_failure_recorded`): no pass. The
        failure stays the newest row, recorded once, until it is fixed.
-    4. No counted pass has started: a pass runs (a new Docker install's launch pass fails
-       `settings_invalid` before a provider is set).
+    4. No counted pass has started: a pass runs (a new Docker install's launch pass, with no
+       board and no provider yet).
     5. The profile was confirmed after the last counted pass started, and not in the
        future: a pass runs (the catch-up), so postings are judged within an hour of
        confirming (the confirmation gate below).
     6. No posting is stored and a watchlist board added since the last counted pass started
-       has no fetch record (`first_fetch_owed`: the setup checklist sets the provider
-       before the board, so the first counted pass can find an empty watchlist): a pass
+       has no fetch record (`first_fetch_owed`: a new install's launch pass finds an
+       empty watchlist): a pass
        runs. A fetch writes the board's `last_fetch_status` whether it succeeds or fails,
        and a pass killed before reaching a board still had it on its watchlist, so each
        board added is owed one pass.
@@ -325,8 +325,13 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     A provider slot (the default provider, which serves both stages, or a stage's own)
     resolves as one unit: a stored backend brings its own stored model, effort and base URL,
     and a NULL one is that backend's default. There is no default provider and no default
-    cap: a NULL cap is no cap (the workers default to 1). When a stage that runs has neither a provider
-    of its own nor a default provider (the web saves no row without a default one), or on an
+    cap: a NULL cap is no cap (the workers default to 1). Until the profile is confirmed a pass
+    calls no model, so a row with no provider fails nothing (#552; `provider_required`), and the
+    config records null for both stages. Every stored value is still checked, and so is what the
+    web refuses to save: a stage's own provider with no default one, and a spend cap with triage
+    not on `openrouter-native`. When, on a confirmed
+    profile, a stage has neither a provider
+    of its own nor a default provider (the web saves no provider row without a default one), or on an
     invalid combination (an `api` provider without a model, a cap
     below 1, a triage spend cap on a provider other than `openrouter-native`, the provider
     `none`, an interval that is not a whole divisor of 24), the pass fails `settings_invalid` naming
@@ -521,7 +526,10 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     (`Stealth().use_sync(sync_playwright())`); the per-page `apply_stealth_sync(page)`
     under-patches and is not used. Without the extra the context is not patched, and the
     executor says so once in a pass that renders a browser board. It and `make doctor` look
-    for the extra the same way (`stealth.py`): one too old to have `Stealth` is missing.
+    for the extra the same way (`stealth.py`): one too old to have `Stealth` is missing. Every message about
+    the missing extra (a pass, a browser board, `make doctor`) names how this worker gets it
+    (`stealth.install_hint`): the `worker-browser` image and the rebuild in its container, else
+    the pip install.
     A browser list page is read once its cards held still for 2s (at most 15 reads), since a
     client can replace the server's cards after they match (Citadel's `?page=N` shows page 1's
     cards first, for up to 1.3s). A page that adds no posting is asked for once more after a 5s pause before the
@@ -824,21 +832,24 @@ through Prisma and writes only through Server Actions.
   publishes it on the host's `127.0.0.1:3001` only, so a tunnel pointed there reaches no
   other web route. Keys are read as `/api/v1/watchlist` reads them (`keyScope`): none set `503`, a
   missing or wrong key `401`. Each request builds a server for its key's scope (§9 "MCP
-  key scope"). Both scopes list twelve read tools: `get_ats_overview`, `list_jobs`, `get_job`,
+  key scope"). Both scopes list thirteen read tools: `get_ats_overview`, `list_jobs`, `get_job`,
   `get_job_description`, `list_applications`, `get_application`,
   `get_application_notes`, `list_application_history`, `suggest_application_links`,
-  `list_sources`, `get_setup_status`, `get_candidate_profile`. A `read_write` key adds
-  nine write tools (`lib/mcp/write-tools.ts`): `record_application`, `mark_job_applied`, `link_application`,
+  `list_sources`, `get_setup_status`, `get_candidate_profile`, `get_source_settings`. A `read_write` key adds
+  ten write tools (`lib/mcp/write-tools.ts`): `record_application`, `mark_job_applied`, `link_application`,
   `update_application_status`, `update_application_notes` (appends after a blank line, reading and
   writing the notes in one transaction, `appendApplicationNotes`), `override_job`,
-  `set_candidate_profile` (refuses an unknown parameter by name; the other tools ignore one),
+  `set_candidate_profile` and `set_source_settings` (both refuse an unknown parameter by name; the other tools ignore one),
   `add_source`, `remove_source`. No prompt is served:
   whether a user sees one depends on the client, so every rule is in the server instructions or
   in the tool it concerns. Each write calls the action the web writes
   with, stamped `actor='mcp'`. `add_source` runs the action's dry run, then waits up to
   40 s for the worker daemon's board check (`lib/board-check.ts`, a `board_checks` row,
   §7.1 `run.py`), and adds the board only if it lists a posting; no answer in time is a
-  refusal too. `add_anyway` adds a board that was refused or got no answer (§9 "Watchlist"). `add_source` and `remove_source` return the row with its recipe only as
+  refusal too. `add_anyway` adds a board that was refused or got no answer (§9 "Watchlist"). `get_source_settings` and `set_source_settings`
+  answer with the four source settings, a default where none is stored, and `operator_steps`: with browser
+  sources on, how to install the browser worker image, until the newest pass that looked for Playwright (one with browser sources on) found it. No tool
+  reads or sets the AI provider, its keys or its caps. `add_source` and `remove_source` return the row with its recipe only as
   `has_recipe`. `get_ats_overview` counts postings per state (`getStateCounts`),
   applications per status and watchlist boards, and returns the Activity page's last pass,
   last failure, 24h/7d counts and intake funnel (`getActivityStatus`); `last_pass` has the
@@ -928,7 +939,7 @@ through Prisma and writes only through Server Actions.
     preferences (target roles / open to / not interested) with the maximum required years
     (blank = no experience cut, told apart from 0); it says that work in neither
     target roles nor open to, or one main duty in not interested, can be cut, and that
-    triage waits for a target role. One Save sends the fields the user edited
+    triage waits for a target role. A block pasted into one of the three lists adds one entry per line, without a leading bullet or number, up to 30 entries; the form says how many it left out. One Save sends the fields the user edited
     through `setCandidateProfile` (actor `web`; §9 "A profile save"); it loads with
     `getCandidateProfile`. The whole form is
     read-only while a load, a save or a confirmation runs. "Discard changes" drops the edits
@@ -957,27 +968,30 @@ through Prisma and writes only through Server Actions.
     worker (§6), and a saved one reads "native deploy only". "Test connection" inserts a
     `connection_tests` row and polls it for two minutes; the worker answers it (§7.1
     `run.py`), so the web never holds a key. A claimed row with no result is still running
-    until that wait ends; only then does the form report the result as lost.
+    until that wait ends; only then does the form report the result as lost. With no
+    answer it gives the `--test-connection` command of the deploy, the container's or the native one.
   - **Sources** (`SourceSettings`, `lib/source-settings-actions.ts`, the rules in
-    `lib/source-settings.ts`): the web is the only writer of `runtime_settings`' source
-    columns: the Simplify feed on or off with its category keep-list (a JSON array; the
-    feed on with none is refused), browser sources on or off (with the Playwright install
-    line), and the pass interval (a divisor of 24). A save writes only these four
+    `lib/source-settings.ts`): the Settings form and MCP `set_source_settings` write `runtime_settings`' source
+    columns, both through `saveSourceSettings`: the Simplify feed on or off with its category keep-list (a JSON array of at most 50 names of 100 characters; the
+    feed on with none is refused), browser sources on or off (with how the worker
+    gets Playwright: the `worker-browser` image for a container worker, §6, else the install line), and the pass interval (a divisor of 24). A save writes only these four
     columns, is audited as `runtime_settings` ("Updated the source settings"), and is
     validated by the `sources_*` cases of `runtime-settings-cases.json`, which the worker
     runs through `settings.resolve`. When the last pass recorded browser sources on and
     `playwright: false`, the form says browser-source boards fail until it is installed.
-    An untouched stored interval of null is saved as null. The watchlist
+    A save sends only what the user changed, and a setting left out keeps its stored value, so
+    neither writer undoes the other's change to another setting. The watchlist
     boards themselves are on the Sources page.
   - **Setup checklist** (`Onboarding`, `lib/setup-actions.ts`, which MCP
     `get_setup_status` returns; pinned by the `setup` cases of `candidate-profile-cases.json`, which the worker's
     `requirements_candidate()` and `triage_texts()` also run):
-    a default provider stored, a requirement set, triage set up (a target role), a board watched, a posting fetched, the profile confirmed. The
+    a requirement set, a board watched, triage set up (a target role), a posting fetched, a default provider stored, the profile confirmed. The
     AI client step is the one optional step. Between the first fetch and the confirmation its last
     step shows the funnel of the latest pass, with the drops by title and age to judge the
     title lists by, and how many postings are in progress (`intake`, with `in_progress`).
     Its "Confirm profile and start evaluating" button (`confirmCandidateProfile`) refuses
-    without a requirement, is refused when a version other than the one it sends is
+    without a requirement or a default provider (the checklist then shows what is missing in place of
+    the button), is refused when a version other than the one it sends is
     stored, and sets `confirmed_at` once. On Settings it sends the version the profile form
     shows (`ShownProfileProvider` in `AppShell` carries it across), and it is disabled while
     the form holds unsaved edits or shows no stored profile; the second case offers "Show
@@ -990,10 +1004,13 @@ through Prisma and writes only through Server Actions.
     `apps/web/templates/mcp/` (`lib/mcp/templates.ts`). The connection templates each point at
     `http://127.0.0.1:3001/mcp` with a bearer key (Claude Desktop through `npx mcp-remote`,
     ChatGPT through the tunnel, Claude Code, the Codex CLI and Gemini CLI by a one-time terminal
-    command) and show no key. The texts to give a client ("Set me up", "Log an application", "Update
+    command) and show no key. The texts to give a client ("Set me up", "Fill in my profile", "Log an application", "Update
     statuses from my email", "Catch up from older email") carry the rules of the server instructions in the user's words, since a
     client may not show those. "Set me up" ends with `get_setup_status` and names the two
-    steps only the user can do, in the web: the AI provider and the confirmation. The catch-up is
+    steps only the user can do, in the web: the AI provider and the confirmation. "Fill in my profile" also
+    works in a client with no connection: the client reads the resumes the user attaches there, asks
+    what a resume cannot say, and saves over MCP after the user agrees or prints each field to paste. No resume reaches
+    the product. Both texts ask for every profile field. The catch-up is
     for a first connection: every application still at Applied, each searched from its date
     applied onwards in the client's own mail (the product reads none), proposed in batches.
 - **The fixed word lists**, each in its owner's module: §8, "Enums".
@@ -1792,7 +1809,8 @@ whose provider backend fails on every call, or whose feed download fails, still 
 by closed category; a pass that raises is marked `failed` at once with its category
 (`profile_invalid`, `settings_invalid`, else `crashed`); a killed
 pass stays `running` and the next pass marks it `failed` / `abandoned`. The recorded config never contains a secret.
-A stored provider key appears in no web or MCP read, pass record or audit row. The Activity strip
+A stored provider key appears in no web or MCP read, pass record or audit row, and no MCP
+tool reads or sets the provider settings. The Activity strip
 reads the pass record, not posting timestamps: a `failed` row newer than the last `ok`
 one (named by its `error_category`, even while a newer pass runs), a `running` row older
 than the pass interval, no pass within the interval (the longer of the one the last pass ran
@@ -1841,7 +1859,7 @@ an old key is left out of the lines, never shown as 0.
 Every page shows one line above its content, with a link to Activity, when the user has to act:
 the pass record's `problem`, and each subscription the worker found logged out (`auth_required`,
 §7.1 `usage.py`). Otherwise there is no line. While setup is incomplete it leaves out what the
-checklist says: no pass yet; `settings_invalid` while no provider is stored; a triage skipped for
+checklist says: no pass yet; `settings_invalid` on a confirmed profile while no provider is stored; a triage skipped for
 want of a target role while that step is open. An answer saved after that pass started also ends
 those two: the profile for the target role, and, during setup, the settings for
 `settings_invalid`. The worker starts no pass while its settings are invalid, so the age of that
@@ -2196,6 +2214,9 @@ changes it.
 | CSV import runs in chunked transactions | `apps/web/src/__tests__/actions.int.test.ts::importApplicationsCSV handles a >100-row import spanning two chunk transactions` |
 | A read key reaches no MCP write path; a `read_write` key lists the write tools | `apps/web/src/__tests__/mcp-write.int.test.ts::a read_write key lists the write tools; a read key lists none and its write call writes nothing` |
 | The texts Settings offers to copy carry the rules of the server instructions | `apps/web/src/lib/__tests__/mcp-templates.test.ts::the texts to copy carry the rules of the server instructions (#477)` |
+| "Set me up" and "Fill in my profile" ask for every profile field | `apps/web/src/lib/__tests__/mcp-templates.test.ts::both profile texts ask for every profile field, the fill-in text by its name in the form (#555)` |
+| The fill-in text guesses nothing and saves only after the user agrees | `apps/web/src/lib/__tests__/mcp-templates.test.ts::the fill-in text guesses nothing, says what a title word drops, and saves only once the user agrees (#555)` |
+| A pasted block adds one entry per line to a preference list | `apps/web/src/components/__tests__/CandidateProfileForm.test.tsx::a pasted block adds one entry per line to each preference list, commas and all (#555)` |
 | MCP serves no prompt, to either key | `apps/web/src/__tests__/mcp.int.test.ts::no prompt is served to either key (#476)` |
 | The write instructions carry the rules on duplicates, guessing, email text and the go-ahead | `apps/web/src/__tests__/mcp-write.int.test.ts::the write instructions carry the rules on duplicates, guessing, email text and the go-ahead (#476)` |
 | `list_jobs` says that a partial or failed read is never "no jobs" | `apps/web/src/__tests__/mcp.int.test.ts::list_jobs says that a partial or failed read is not an empty one (#476)` |
@@ -2283,8 +2304,14 @@ changes it.
 | With no database named, the worker stops before it opens or creates one | `apps/worker/tests/test_run.py::test_without_a_database_the_worker_stops_before_it_opens_or_creates_one` |
 | `make doctor` says when a stored provider has no key | `apps/worker/tests/test_doctor.py::test_the_settings_row_says_when_a_needed_key_is_missing` |
 | `make doctor` names a missing browser extra while browser sources are on | `apps/worker/tests/test_doctor.py::test_the_browser_extra_row_names_what_is_missing` |
+| A container worker is told to use the browser image, not pip | `apps/worker/tests/test_doctor.py::test_a_container_worker_is_told_to_use_the_browser_image` |
 | A metered stage with no cap is warned about and recorded every pass | `apps/worker/tests/test_runtime_settings_pass.py::test_a_metered_stage_without_a_cap_warns_every_pass_and_is_recorded` |
-| No provider, or an invalid setting, fails the pass `settings_invalid` before any fetch | `apps/worker/tests/test_runtime_settings_pass.py::test_no_or_an_invalid_provider_fails_the_pass_before_any_fetch_or_call` |
+| On a confirmed profile, no provider, or an invalid setting, fails the pass `settings_invalid` before any fetch | `apps/worker/tests/test_runtime_settings_pass.py::test_no_or_an_invalid_provider_fails_the_pass_before_any_fetch_or_call` |
+| Before the confirmation a pass fetches without a provider | `apps/worker/tests/test_runtime_settings_pass.py::test_a_pass_before_the_confirmation_fetches_without_a_provider` |
+| Before the confirmation a malformed stored value still fails the pass | `apps/worker/tests/test_runtime_settings_pass.py::test_before_the_confirmation_a_malformed_stored_value_still_fails_the_pass` |
+| A failure recorded for want of a provider holds no pass back before the confirmation | `apps/worker/tests/test_runtime_settings_pass.py::test_a_failure_recorded_for_want_of_a_provider_holds_no_pass_back_before_the_confirmation` |
+| A profile the pass cannot read fails it `profile_invalid`; the daemon logs it and stays up, a hand `--once` exits non-zero | `apps/worker/tests/test_runtime_settings_pass.py::test_a_malformed_profile_fails_the_pass_and_the_daemon_stays_up` |
+| The confirmation is refused without a default provider | `apps/web/src/__tests__/setup.int.test.ts::setup is complete once the default provider, requirements, triage, a board, a posting and the confirmation exist; the AI client is optional` |
 | A stored key reaches only the base URL it was stored for | `apps/worker/tests/test_settings.py::test_a_key_stored_for_another_base_url_is_not_sent` |
 | A stored provider key appears in no pass record or audit row | `apps/worker/tests/test_runtime_settings_pass.py::test_a_stored_key_appears_in_no_pass_or_audit_row` |
 | A stored provider key appears in no web read, MCP read or audit row | `apps/web/src/__tests__/provider-settings.int.test.ts::a stored key appears in no web read, MCP read or audit row` |
@@ -2292,6 +2319,8 @@ changes it.
 | Changing a provider's base URL clears its key in the same write | `apps/web/src/__tests__/provider-settings.int.test.ts::changing a provider base URL clears its key in the same write; keeping the URL keeps it` |
 | The web refuses what a pass would fail on, naming the same setting | `apps/worker/tests/test_settings.py::test_a_row_the_web_refuses_fails_the_pass_naming_the_same_setting` |
 | The source form refuses what a pass would fail on, naming the same setting | `apps/worker/tests/test_settings.py::test_a_source_row_the_web_refuses_fails_the_pass_naming_the_same_setting` |
+| MCP `set_source_settings` changes only the given settings, audited as `mcp` | `apps/web/src/__tests__/mcp-write.int.test.ts::set_source_settings changes the given settings only, and is audited as mcp (#554)` |
+| MCP reads and sets nothing of the AI provider | `apps/web/src/__tests__/mcp-write.int.test.ts::set_source_settings refuses a provider setting by name, a bad value and an empty call, and writes nothing (#554)` |
 | Disabling the Simplify feed stops the next pass from fetching it | `apps/worker/tests/test_run.py::test_run_once_runs_enabled_feed_and_skips_disabled` |
 | The hourly tick re-reads the stored interval: a change needs no restart | `apps/worker/tests/test_run.py::test_the_hourly_tick_reads_the_stored_interval_at_every_firing` |
 | Browser sources on without Playwright are reported in the output and the pass record | `apps/worker/tests/test_run.py::test_browser_sources_on_without_playwright_are_reported` |
