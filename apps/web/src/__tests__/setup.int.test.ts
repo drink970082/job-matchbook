@@ -39,6 +39,14 @@ test('setup is complete once the default provider, requirements, triage, a board
     expect((await getSetupStatus()).wouldCut).toBeNull()
     await prisma.pass_records.delete({ where: { id: old.id } })
 
+    // Without a provider every pass after the confirmation would fail (#552).
+    expect(await confirmCandidateProfile(1)).toEqual({ success: false, error: 'Choose the AI provider in Settings first' })
+    await prisma.runtime_settings.create({ data: { id: 1, feeds_enabled: true } }) // the Sources form alone sets none
+    expect(await confirmCandidateProfile(1)).toEqual({ success: false, error: 'Choose the AI provider in Settings first' })
+    expect((await prisma.candidate_profile.findUnique({ where: { id: 1 } }))!.confirmed_at).toBeNull()
+    expect(await prisma.audit_log.count({ where: { action: 'confirm' } })).toBe(0)
+    expect(await getSetupStatus()).toMatchObject({ complete: false, steps: { provider: false, confirmed: false } })
+    await prisma.runtime_settings.update({ where: { id: 1 }, data: { provider_backend: 'codex' } })
     expect(await confirmCandidateProfile(1)).toEqual({ success: true })
     const confirmedAt = (await prisma.candidate_profile.findUnique({ where: { id: 1 } }))!.confirmed_at
     expect(confirmedAt).toBeTruthy()
@@ -46,9 +54,10 @@ test('setup is complete once the default provider, requirements, triage, a board
     expect((await prisma.candidate_profile.findUnique({ where: { id: 1 } }))!.confirmed_at).toBe(confirmedAt)
     expect(await prisma.audit_log.findMany({ where: { entity: 'candidate_profile', action: 'confirm' },
         select: { actor: true } })).toEqual([{ actor: 'web' }])
-    // Setup is not complete without the default provider (#253).
+    // Setup is not complete without the default provider (#253), which an older install can lack.
+    await prisma.runtime_settings.update({ where: { id: 1 }, data: { provider_backend: null } })
     expect(await getSetupStatus()).toMatchObject({ complete: false, steps: { provider: false, confirmed: true } })
-    await prisma.runtime_settings.create({ data: { id: 1, provider_backend: 'codex' } })
+    await prisma.runtime_settings.update({ where: { id: 1 }, data: { provider_backend: 'codex' } })
     // Nor without triage (#317): a posting it has not judged waits in progress.
     expect(await getSetupStatus()).toMatchObject({ complete: false, steps: { provider: true, triage: false } })
     await prisma.candidate_profile.update({ where: { id: 1 }, data: { target_roles: '["Backend"]' } })
@@ -79,6 +88,7 @@ test('confirming a profile version other than the stored one is refused (#469)',
     await setCandidateProfile({ locations: ['Canada'] })
     const shown = (await getSetupStatus()).profileVersion!
     expect(shown).toBe(1)
+    await prisma.runtime_settings.create({ data: { id: 1, provider_backend: 'codex' } })
     // An AI client edits the profile after the checklist was rendered.
     await setCandidateProfile({ locations: ['USA'] }, 'mcp')
     const refusal = { success: false, error: 'The profile changed since this page loaded. Review it again in Settings, then confirm' }
@@ -94,6 +104,7 @@ test('confirming a profile version other than the stored one is refused (#469)',
 
 test('the confirmation is stamped once its transaction runs, not while it waits to start (#469)', async () => {
     await setCandidateProfile({ locations: ['Canada'] })
+    await prisma.runtime_settings.create({ data: { id: 1, provider_backend: 'codex' } })
     const transaction = prisma.$transaction.bind(prisma)
     let started = ''
     const spy = jest.spyOn(prisma, '$transaction').mockImplementation((async (run: any) => {

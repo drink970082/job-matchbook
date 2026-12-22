@@ -586,7 +586,7 @@ test('get_ats_overview names a logged-out subscription as the line on every page
         await fs.writeFile(process.env.QUOTA_FILE, JSON.stringify({ 'claude-code': { auth_required: true } }))
         const { login_problem } = (await call('get_ats_overview')).data
         expect(login_problem).toBe('Claude Code needs a new login.')
-        expect(await pageProblem({ complete: false, steps: { provider: true, triage: true } })).toBe(login_problem)
+        expect(await pageProblem({ complete: false, steps: { provider: true, triage: true, confirmed: true } })).toBe(login_problem)
     } finally {
         delete process.env.QUOTA_FILE
         await fs.rm(dir, { recursive: true })

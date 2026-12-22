@@ -12,6 +12,21 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
   interval. A setting left out keeps its value, and the answer names what is still yours to do, such as
   installing the browser worker image. The AI provider, its keys and its caps stay in the web. The
   Sources form in Settings now saves only what you changed.
+- **Setup texts send the user to the right place (#553)**: a site that needs a custom recipe names what
+  the onboard-board skill needs (a coding agent, a checkout and Python on that machine) and that a
+  hosted AI client cannot run it, on the Sources page and over MCP. Settings gives a container worker
+  the `worker-browser` image and the rebuild command for browser sources, and the container command
+  when "Test connection" gets no answer; the worker's own messages about the missing browser extra
+  (a pass, a browser board, `make doctor`) say the same in its container. `.env.example` and SETUP document `WEB_BIND`: a private mesh
+  address only, never `0.0.0.0`.
+- **A pass that only fetches needs no AI provider (#552)**: until the profile is confirmed, a
+  missing provider no longer fails the pass `settings_invalid`, so a new install sees postings
+  before it chooses and pays for one. A malformed stored value still fails it, as does what the web
+  refuses to save (a stage's own provider with no default one, a spend cap with triage not on
+  `openrouter-native`). A profile the pass cannot read no longer stops the daemon: it is recorded
+  `profile_invalid` and logged, as `settings_invalid` is. The confirmation now
+  refuses without a default provider, in the server action too, and the setup checklist asks for
+  the provider after the first fetch. On a confirmed profile nothing changes.
 - **Boards can be put back and moved, and are checked before they are added (#558)**: a removed board
   has "Put back" in the removal message and on its Activity line, recipe included. The Sources tab
   edits a board's name and address; on the same platform, a stored posting stays open while the new

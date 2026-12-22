@@ -18,7 +18,7 @@ test('the client templates point at the web MCP endpoint and carry no real key',
 test('the texts to copy carry the rules of the server instructions (#477)', () => {
     for (const rule of ['Do not assume anything about me', 'save it with set_candidate_profile once I agree',
         'add the boards I confirm', 'End by calling get_setup_status again, and tell me in plain words what is left',
-        'choosing the AI provider in Settings (without one, every pass fails', 'confirming the profile in the setup checklist',
+        'choosing the AI provider in Settings (the worker fetches without one, but I cannot confirm', 'confirming the profile in the setup checklist',
     ]) expect(t['prompt-set-me-up.txt']).toContain(rule)
     for (const rule of ['however it is spelled, do not record a second one', 'list the ones it could be and ask me: never guess',
     ]) expect(t['prompt-log-application.txt']).toContain(rule)

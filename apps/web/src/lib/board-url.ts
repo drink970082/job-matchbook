@@ -81,8 +81,12 @@ export function resolveBoardUrl(raw: string | null | undefined): ResolvedBoard |
     return null
 }
 
+// How a recipe is set up, wherever the web or MCP sends the user to it. A hosted AI client has
+// no checkout to run the skill in (#553).
+export const RECIPE_SETUP = 'the onboard-board skill, in a coding agent (such as Claude Code or Codex) on the machine that ' +
+    'runs Job Matchbook, with a checkout of its repository and Python; a hosted AI client cannot do it'
 // What to tell the user of a site that is no board we can name (the web and MCP).
-export const NEEDS_RECIPE = 'This site needs a custom recipe - set it up from your AI client with the onboard-board skill.'
+export const NEEDS_RECIPE = `This site needs a custom recipe - set it up with ${RECIPE_SETUP}.`
 const PHENOM_ADDRESS = 'https://{host}/api/pcsx/search?domain={domain}, the request its job list makes'
 // Why a guessed board was not stored. Only an answer from the site (nothing there, not Phenom's
 // answer, or no posting) says that it was tried; no answer, a bot wall or an error settles nothing.
@@ -92,7 +96,7 @@ export function guessRefused(reason: string): string {
         : /lists no postings/.test(reason) ? 'no postings' : null
     return answered
         ? `the address does not say what the site runs on, so it was tried as a Phenom board, without success (${answered}). ` +
-            `If it is one, give ${PHENOM_ADDRESS}. If not, it needs a custom recipe: use the onboard-board skill from your AI client.`
+            `If it is one, give ${PHENOM_ADDRESS}. If not, it needs a custom recipe: use ${RECIPE_SETUP}.`
         : `${reason}. What the site runs on is still unknown. If you know that it is a Phenom board, give ${PHENOM_ADDRESS}.`
 }
 

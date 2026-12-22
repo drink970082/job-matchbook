@@ -130,7 +130,7 @@ export function ProviderSettings() {
     useEffect(() => { load() }, [])
 
     if (!loaded) return <p className="text-sm text-muted-foreground">Loading...</p>
-    const container = loaded.lastPass?.container ?? !!loaded.composeWorker
+    const { container } = loaded
     const native = (d.triage_backend || d.provider_backend) === 'openrouter-native'
     const input = () => ({ ...d, triage_spend_cap_usd: native ? d.triage_spend_cap_usd : '' })
     const effective = (stage: 'requirements' | 'triage') => {
@@ -248,8 +248,9 @@ export function ProviderSettings() {
                 </ul>}
                 {check?.timedOut && <p className="text-sm text-destructive">
                     No answer from the worker within two minutes: its daemon may not be running, or the check is
-                    still slow. Without a daemon, run <code>python3 -m ats_worker.run --test-connection</code> where
-                    the worker runs.
+                    still slow. Without a daemon, run {container
+                        ? <><code>docker compose run --rm worker --test-connection</code> in the folder of <code>docker-compose.yml</code></>
+                        : <><code>python3 -m ats_worker.run --test-connection</code> in <code>apps/worker</code></>}.
                 </p>}
                 {check?.lost && <p className="text-sm text-destructive">
                     The worker took the request but recorded no result within two minutes; its log names any error.

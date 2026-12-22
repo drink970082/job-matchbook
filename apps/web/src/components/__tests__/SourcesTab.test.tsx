@@ -171,7 +171,7 @@ test('an add the worker would skip shows its warning instead of promising a fetc
 test('an unresolvable URL points at the onboard-board skill and cannot be added', () => {
     render(<SourcesTab sources={[]} />)
     paste('https://www.acme.com/about')
-    expect(screen.getByText(/needs a custom recipe .* onboard-board skill/)).toBeInTheDocument()
+    expect(screen.getByText(/needs a custom recipe .* onboard-board skill, in a coding agent .*a hosted AI client cannot do it/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Add board' })).toBeDisabled()
 })
 

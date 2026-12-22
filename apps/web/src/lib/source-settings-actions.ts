@@ -3,7 +3,7 @@
 import { checkedActor } from '@/lib/action-helpers'
 import type { Actor } from '@/lib/constants'
 import { prisma } from '@/lib/db'
-import { latestPass } from '@/lib/latest-pass'
+import { latestPass, workerInContainer } from '@/lib/latest-pass'
 import { refused } from '@/lib/refusal'
 import { SOURCE_COLUMNS, sourceFields, type SourceRow, validateSourcesRow } from '@/lib/source-settings'
 
@@ -28,6 +28,7 @@ export async function getSourceSettings() {
             // null: the pass did not check (browser sources were off, or a pass from before #254)
             playwright: typeof pass.config.playwright === 'boolean' ? pass.config.playwright : null,
         } : null,
+        container: workerInContainer(pass),
     }
 }
 

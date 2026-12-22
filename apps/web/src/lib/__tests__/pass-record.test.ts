@@ -255,7 +255,7 @@ test('a record of before #449 says nothing of what it has under another name', (
 })
 
 // The line above every page (#448).
-const DONE = { complete: true, steps: { provider: true, triage: true } }
+const DONE = { complete: true, steps: { provider: true, triage: true, confirmed: true } }
 const health = (lastPass: PassRecord | null, over: Partial<PassHealth> = {}): PassHealth => ({ lastPass, lastFailure: null,
     lastOk: null, passIntervalHours: 6, settingsSavedAt: null, profileSavedAt: null, ...over })
 const failed = (errorCategory: string) => health(pass({ status: 'failed', errorCategory, counts: {} }),
@@ -287,7 +287,7 @@ test('a healthy pass with failing boards, a dead feed and stage errors asks noth
 })
 
 test('what the setup checklist already says is not repeated, the rest is', () => {
-    const open = (provider: boolean, triage = true) => ({ complete: false, steps: { provider, triage } })
+    const open = (provider: boolean, triage = true) => ({ complete: false, steps: { provider, triage, confirmed: true } })
     const gated = { requirements: { skipped: 'profile not confirmed' }, triage: { skipped: 'profile not confirmed' } }
     expect(needsAction(health(null), [], open(true), at(0))).toBeNull()
     expect(needsAction(health(null), [], DONE, at(0))).toMatch(/^No pass recorded yet/)
@@ -320,10 +320,12 @@ test('a target role saved after the pass that skipped triage for want of one ans
 // The worker starts no pass while the settings are invalid (schedule.py pass_due), so that record
 // grows old beside a healthy worker.
 test('invalid settings during setup: the checklist says it, and the worker is not called stopped for waiting', () => {
-    const setup = (provider: boolean) => ({ complete: false, steps: { provider, triage: true } })
+    const setup = (provider: boolean, confirmed = true) => ({ complete: false, steps: { provider, triage: true, confirmed } })
     const unset = failed('settings_invalid')
     const line = (over: Partial<PassHealth>, hours: number, provider = true) => needsAction({ ...unset, ...over }, [], setup(provider), at(hours))
     for (const hours of [1, 26, 72]) expect(line({}, hours, false)).toBeNull()
+    // Before the confirmation a missing provider fails no pass (#552): it was another setting.
+    expect(needsAction(unset, [], setup(false, false), at(1))).toMatch(/settings_invalid/)
     // Saved since: the next hourly check runs a pass, so only a longer silence says stopped.
     const settingsSavedAt = saved(72)
     expect(line({ settingsSavedAt }, 72.1)).toBeNull()
