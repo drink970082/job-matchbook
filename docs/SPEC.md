@@ -427,7 +427,8 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     never used as one, nor workable's draft date. smartrecruiters dates the list stub, so its age
     drop costs no detail call, except for a stored posting that is not closed: only a posting that
     came back is seen on its list, so that one is still hydrated, and a detail that says it is
-    closed closes it; oracle's date is in the one detail response the feed asks for. Every other board date, a recipe's included, and the feed's are read by
+    closed closes it. oracle dates the list entry too (`PostedDate`), and its detail
+    (`ExternalPostedStartDate`) the posting the feed asks for. Every other board date, a recipe's included, and the feed's are read by
     `util.to_iso_date`: a real ISO date at the start of the text, "July 17, 2026",
     "Jul 17, 2026", or an epoch number in seconds or milliseconds. Anything else is no
     date, and so is any date before 2000-01-01: a placeholder (`0`, `0001-01-01`) or a
@@ -436,11 +437,11 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     date, and `upsert_postings` stores its `posted_at` as NULL (§9 "The posted date"). A
     workday list stub is dated from its relative prose ("Posted 30+ Days Ago"); a form
     that does not parse leaves it undated.
-  - **Stub gate.** For `fetch.STUB_GATE_SOURCES` (phenom, workday, smartrecruiters, icims,
+  - **Stub gate.** For `fetch.STUB_GATE_SOURCES` (phenom, workday, smartrecruiters, oracle, icims,
     custom, browser) the scope filter and, once the profile is confirmed, the deterministic
-    requirements gate judge the list stub before its per-posting detail call. workday and smartrecruiters honor only a
-    drop: a stored workday stub would key on `jobReqId` rather than the GUID its detail
-    carries, and a stored smartrecruiters stub would have no description. A stub-gated
+    requirements gate judge the list stub before its per-posting detail call. workday, smartrecruiters
+    and oracle honor only a drop: a stored workday stub would key on `jobReqId` rather than the GUID
+    its detail carries, and a stored smartrecruiters or oracle stub would have no description. A stub-gated
     requirements cut on the others is stored with an empty description, and `upsert_postings`
     never replaces a stored posting.
   - **A rescued posting with no description** (#441). Such a cut, once rescued, is a kept
@@ -490,7 +491,7 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     stopped. Spacing and a 429's cooldown are per host, whichever client met them. The
     next pass asks again (`run_fetch` starts that period and `run_expire` ends it, or
     `run_once` when the pass dies first). A phenom,
-    workday or smartrecruiters board that meets the wall past its first list page, a Workday one
+    workday, smartrecruiters or oracle board that meets the wall past its first list page, a Workday one
     with browser sources on only when the browser meets it too, stops there, as the next item says. The detail pages icims, `custom` and `browser` read over
     plain HTTP go through the pacer for this rule alone (neither spaced nor retried). On those
     three the first walled detail ends the board's detail calls, the postings keep what the
@@ -502,7 +503,7 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     board's first list page it is `bot_wall`, since the recipe never saw the list: a failed
     fetch when the later pages list nothing either. When they do, the first page is asked for
     once more; if that lists nothing, what the later ones list is stored and the wall goes through `stopped`. On a later list page it only ends the list.
-  - **A paged board stops whole.** phenom, workday and smartrecruiters make one detail call
+  - **A paged board stops whole.** phenom, workday, smartrecruiters and oracle make one detail call
     per posting (`fetch/_paged.py`). A bot wall ends the board for the pass, with a loud
     line, and so does a detail endpoint that is down. Three failed detail calls in a row (the
     number of the `_detail` breaker) raise the suspicion; the worker then reads up to three
@@ -510,7 +511,7 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     done). One answer, and the walk goes on, with no posting asked twice; three more
     failures, and the board ends. So a dead endpoint costs a board six detail calls, and a
     few bad neighbours cost only themselves. When the failures are a rate limit (429, on
-    phenom a 403 too), phenom and smartrecruiters wait before each of the three:
+    phenom a 403 too), phenom, smartrecruiters and oracle wait before each of the three:
     `Retry-After`, else 4, 8, then 16 seconds, and at most about two minutes a board; a
     `Retry-After` above the pacer's cap ends the board at once. On Workday the pacer has
     already waited. So a short rate limit costs a few descriptions; one that outlasts the three
@@ -598,7 +599,7 @@ modules are pure and dependency-injected; real services are wired only in `run.p
   | Phenom | `{host}` (e.g. `apply.careers.microsoft.com`) | list + per-job detail (also `fetch_one`, for the re-check) | no | yes |
   | Custom (recipe) | any (recipe-driven) | list (`json`/`next-data`) + optional per-job `detail` | no | yes (needs `recipe`) |
   | Browser (recipe) | any (Cloudflare-blocked / JS-only) | list (headless Chromium + CSS) | no | yes (needs `recipe`; opt-in) |
-  | Oracle Cloud HCM | `*.oraclecloud.com` | detail (`fetch_one`) | yes | no (feed-only) |
+  | Oracle Cloud HCM | `{pod}.fa[.{dc}].oraclecloud.com`, slug `{host}/{site}` | list (watchlist) + per-job (feed) | yes (per-job by id) | yes |
   | Jobvite | `jobs.jobvite.com` | detail (JSON-LD) | yes | no (feed-only) |
   | Embedded Greenhouse | custom domains `?gh_jid=` | via greenhouse | yes, enriching (I/O token scrape) | no (feed-only) |
 
@@ -747,10 +748,11 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     pinpoint, workable: one call that returns the whole board or raises) a stored posting
     missing from 3 consecutive successful, non-empty lists becomes `source_state='closed'`.
     The other sources are left out because their list can be short without raising; the
-    reason for each is in its adapter's `CAPABILITIES`. Two of them can know that one list is
+    reason for each is in its adapter's `CAPABILITIES`. Three of them can know that one list is
     whole (`fetch.REPORTS_COMPLETE_SOURCES`): every page stated the same total, and exactly
     that many different ids came back (`_paged.whole_list`). smartrecruiters checks that
-    against `totalFound` on every pass; `custom` only for a recipe that sets `complete_list`,
+    against `totalFound` on every pass, and oracle against `TotalJobsCount`, its list read newest
+    first, so a posting added under the walk repeats one and leaves the list short; `custom` only for a recipe that sets `complete_list`,
     against its `total_path`, and on a paged recipe never when the first page alone reaches that
     total, which can then be the count of the page. Such a list counts absence by the same rule, against every id on
     it; any other list of theirs counts nothing. An id on a list ends that posting's run of
@@ -761,13 +763,13 @@ modules are pure and dependency-injected; real services are wired only in `run.p
   - **A board that moved to a new slug** leaves its stored postings under the old address, whose
     404 or list says nothing about them. What an id proves is the adapter's `id_scope`: on
     greenhouse, lever, ashby, workable and smartrecruiters ids are numbered across the platform;
-    on workday, phenom and pinpoint an id counts only within one company, which is the same
-    company name, or the same tenant (workday) or domain (phenom) in both slugs.
+    on workday, phenom, pinpoint and oracle an id counts only within one company, which is the
+    same company name, or the same tenant (workday), domain (phenom) or host (oracle) in both slugs.
     - Sources closed by absence: when a watchlist board lists a stored posting whose
       `company_slug` is not on the watchlist, the row takes the listing board's slug and its
       absences start again (`pipeline._take_over`). A row whose slug is still watched keeps it,
       and neither an off-watchlist list nor the feed moves one.
-    - Sources closed by re-check (workday, phenom, smartrecruiters): no row moves. `run_expire`
+    - Sources closed by re-check (workday, phenom, smartrecruiters, oracle): no row moves. `run_expire`
       asks nothing about a posting that a watchlist board listed this pass
       (`pipeline.BoardLists`), stubs included; a workday stub is matched by its `/job/...` path.
       A smartrecruiters stub does not prove a posting live, so one of its own board is asked
@@ -1456,7 +1458,7 @@ to other adapters.
   title, location and date its detail would (phenom, icims, a recipe whose
   `detail.fields` sets only `description`) a gated board stores the verdicts an ungated
   one would; a recipe detail field that overwrites `job_title`, `location` or
-  `posted_at` is judged on the list value. workday and smartrecruiters honor only
+  `posted_at` is judged on the list value. workday, smartrecruiters and oracle honor only
   `drop`. Any other verdict hydrates.
 - **A posting with no date passes `max_age_days`** and is stored with no `posted_at`. Text that is not a
   date and a date before 2000-01-01 are no date (§7.1 `fetch/`).
@@ -1482,7 +1484,8 @@ to other adapters.
   its underlying board `(source, slug, external_id)` and ingested under that board's
   source, so dedup on `(source, external_id)` holds across the feed, the watchlist,
   and repeated passes. The resolver's id matches the adapter exactly for
-  `lever`/`ashby` (uuid), `greenhouse` (numeric), and `smartrecruiters` (posting id);
+  `lever`/`ashby` (uuid), `greenhouse` (numeric), `smartrecruiters` (posting id) and `oracle`
+  (requisition id, under the same `{host}/{site}` slug as the career site's board);
   `workday` resolves to the job's `externalPath` and is ingested per-job through the
   CXS detail endpoint (`fetch_one`, like the other detail sources),
   so no board-list keep-filter is involved.
@@ -1534,8 +1537,8 @@ to other adapters.
   below. Which listing it was is stored nowhere, and nothing marks one as failed: every pass
   that lists it tries it again, and stores it once it can be read. One
   bad board never aborts the batch (per-group try/except, mirroring `run_fetch`).
-- **Detail-fetch sources fetch one job per surfaced id.** A source with no public
-  board-list endpoint (`fetch.DETAIL_SOURCES`, e.g. `oracle`, `jobvite`) is ingested by
+- **Detail-fetch sources fetch one job per surfaced id.** A source with a per-listing
+  `fetch_one` (`fetch.DETAIL_SOURCES`: workday, smartrecruiters, phenom, oracle, jobvite) is ingested by
   fetching each surfaced id directly via `fetch_one` (per-id try/except → one bad
   listing skipped), not by listing-then-filtering; its `external_id` is exactly the
   resolved id, so no keep-filter is needed.
@@ -1578,14 +1581,14 @@ to other adapters.
   `last_*` columns per board per pass (`db.record_board_health`): `ok` with the figures
   the `[fetch] ... fetched= stored= new= bodyless= detail_failed= desc_median=` line
   prints, or a failed fetch's closed error category with NULL counts, and the pass goes on
-  to the next board (PRINCIPLES 6). A board stopped early (phenom, workday or smartrecruiters, once its first list page was read)
+  to the next board (PRINCIPLES 6). A board stopped early (phenom, workday, smartrecruiters or oracle, once its first list page was read)
   stores what it walked and records the stopping error's category with the figures; the
   web Sources tab shows it as `fetch_failed` (any status but `ok`), though its postings
   were stored. `fetched` is what the board listed (a stub-gate board: the stubs the gate
   judged); `stored` is postings stored with a description — a gate cut is stored as a
   requirements miss and is not counted here, nor is a bodyless posting; `new` is how many
   of the stored ones were inserted; `detail_failed` is stubs the gate passed that came
-  back as nothing (workday and smartrecruiters return nothing for a failed or throttled
+  back as nothing (workday, smartrecruiters and oracle return nothing for a failed or throttled
   detail GET; a smartrecruiters detail reporting `active: false` is not counted; phenom
   and the `_detail` adapters return the posting without a description, which counts as
   bodyless); `desc_median` is the stored postings' median, NULL when `stored` is 0. The rest is in
@@ -1618,7 +1621,9 @@ to other adapters.
   `resolve_board` and the onboard-board probe run the same cases
   (`board-url-cases.json`). A first path segment that is a route on the source's hosts (`embed`,
   `j`, `oneclick-ui`) names no board on any of them, and the two Workday host labels are plain
-  host labels as written. The rule reads pasted URLs only: a stored row is fetched by its
+  host labels as written. An Oracle career site is
+  `{host}/hcmUI/CandidateExperience/{lang}/sites/{site}[/...]` on a host of four or more labels
+  ending `.oraclecloud.com`; the slug keeps the host whole. The rule reads pasted URLs only: a stored row is fetched by its
   source and slug, listed and removable whatever today's rule says of its URL.
 - **A Phenom board is mostly a guess, and a guess needs a passing check (#558).** Phenom runs on the
   company's own host, so the rule above names none. `maybePhenom` (`lib/board-url.ts`) reads the slug
@@ -2188,6 +2193,8 @@ changes it.
 | A smartrecruiters posting past the maximum age is dropped from the list, with no detail call | `apps/worker/tests/test_smartrecruiters.py::test_the_list_dates_a_posting_so_an_old_one_costs_no_detail_get` |
 | A stored smartrecruiters posting past the maximum age stays seen and still closes; a closed one is not asked for | `apps/worker/tests/test_smartrecruiters.py::test_a_stored_posting_the_age_limit_drops_stays_seen_and_still_closes` |
 | Oracle's posted date is the start of the posting, never its end | `apps/worker/tests/test_oracle.py::test_the_posted_date_is_the_start_never_the_end` |
+| An Oracle list is whole only when its ids add up to the total every page stated; only a whole one counts absence | `apps/worker/tests/test_oracle.py::test_a_posting_gone_from_whole_lists_closes_and_a_short_list_closes_nothing` |
+| An Oracle posting from the feed and from the board is one row | `apps/worker/tests/test_oracle.py::test_a_posting_the_feed_stored_is_the_same_row_from_the_board` |
 | Workable's posted date is the publication, not the draft | `apps/worker/tests/test_workable.py::test_the_posted_date_is_the_publication_not_the_draft` |
 | A board whose postings carry no posted date says so, a recipe board by its recipe | `apps/web/src/__tests__/watchlist.int.test.ts::a board says whether its postings can carry a posted date, a recipe board by its recipe (#557)` |
 | A posting with no date is stored with `posted_at` NULL | `apps/worker/tests/test_db.py::test_upsert_stores_no_posted_at_when_the_source_gives_none` |

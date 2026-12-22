@@ -120,7 +120,7 @@ _BOARD_ONLY_HOSTS = {"careers.smartrecruiters.com": "smartrecruiters"}
 _SUBDOMAIN_HOSTS = {"pinpointhq.com": "pinpoint", "icims.com": "icims"}
 # Every host `resolve_board` reads, for a scan of page text.
 FIXED_HOSTS = [*_FIXED_SHAPE_HOSTS, *_BOARD_ONLY_HOSTS]
-SUBDOMAIN_HOSTS = [*_SUBDOMAIN_HOSTS, "myworkdayjobs.com"]
+SUBDOMAIN_HOSTS = [*_SUBDOMAIN_HOSTS, "myworkdayjobs.com", "oraclecloud.com"]
 # A first path segment that is a route on that source's hosts, not a company slug.
 _ROUTE_SEGMENT = {"greenhouse": "embed", "workable": "j", "smartrecruiters": "oneclick-ui"}
 _LOCALE = re.compile(r"[a-z]{2}(-[A-Za-z]{2})?")
@@ -174,6 +174,19 @@ def resolve_board(url: str | None) -> tuple[str, str] | None:
         if _LOCALE.fullmatch(site) or site.lower() == "wday" or board("workday", site) is None:
             return None
         return ("workday", f"{labels[0]}/{labels[1]}/{site}")
+
+    # {pod}.fa[.{dc}].oraclecloud.com/hcmUI/CandidateExperience/{lang}/sites/{site}[/...]: the
+    # career site is the segment after `sites` (as _resolve_oracle), and the slug keeps the
+    # host whole, as the feed's does.
+    if host.endswith(".oraclecloud.com"):
+        labels = host.split(".")
+        low = [s.lower() for s in parts]
+        if (len(labels) < 4 or not all(_HOST_LABEL.fullmatch(x) for x in labels)
+                or low[:2] != ["hcmui", "candidateexperience"] or "sites" not in low[2:]):
+            return None
+        at = low.index("sites") + 1
+        site = parts[at] if at < len(parts) else ""
+        return ("oracle", f"{host}/{site}") if board("oracle", site) else None
     return None
 
 

@@ -7,6 +7,12 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **Follow a company on Oracle Recruiting Cloud (#581)**: `oracle` is a watchlist source. Paste a
+  career site's address (`{host}/hcmUI/CandidateExperience/{lang}/sites/{site}`, any page of it) in
+  the web or give it to MCP `add_source`; the board check reads one entry of its list. Each pass
+  reads the public list 100 at a time, newest first, judges the list's title, location and posted
+  date before the one detail call a posting costs, and counts a posting absent only from a list
+  whose ids add up to the total every page stated. A posting the feed found is the same row.
 - **A Workday board walled past its first page is read on in the browser (#580)**: with browser
   sources on, a bot wall on a later list page or on a detail call no longer ends the board after
   the postings plain HTTP read. The rest is read through the career page from that request on.

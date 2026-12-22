@@ -5,7 +5,7 @@ This is a *scout*, not a decision. It narrows the search — the agent/human con
 the real endpoint and writes the recipe. It reports which cascade rung fits:
 
   platform    -> a known ATS adapter (greenhouse, lever, ashby, workday, pinpoint,
-                 smartrecruiters, workable, icims, phenom) — onboarding = a data row, no recipe
+                 smartrecruiters, workable, icims, phenom, oracle) — onboarding = a data row, no recipe
   platform?   -> the URL is a known ATS board whose list is empty or unreadable, or (with no
                  plain-HTTP signal) the page embeds one that could not be read
   plain-http  -> a `custom` recipe: a JSON/XHR endpoint, __NEXT_DATA__, or json-ld on the page
@@ -60,7 +60,7 @@ MAX_EMBEDS = 5
 _BOARD_HOST = re.compile(
     r"(?:(" + "|".join(map(re.escape, FIXED_HOSTS)) + r")"
     r"|(?:%(?:25){0,3}[0-9a-f]{2}|(?<![a-z0-9_-]))"
-    r"((?:[a-z0-9_-]{1,63}\.){1,2}(?:" + "|".join(map(re.escape, SUBDOMAIN_HOSTS)) + r")))"
+    r"((?:[a-z0-9_-]{1,63}\.){1,3}(?:" + "|".join(map(re.escape, SUBDOMAIN_HOSTS)) + r")))"
     r"(?![a-z0-9_-]|\.[a-z0-9])"
     r"(?=((?:(?:/|%(?:25){0,3}2f)[a-z0-9._~%+/-]{0,300})?(?:\?[a-z0-9._~%+/=&\[\]-]{0,300})?))", re.I)
 # /, \x2f or \/ in a script.
