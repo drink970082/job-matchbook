@@ -103,6 +103,14 @@ it('JEV typed under api at the OpenRouter URL is saved as JEV, with its spend ca
         provider_backend: 'openrouter-native', provider_model: '' })))
 })
 
+it('a stored api row that names JEV at the OpenRouter URL loads as JEV with the initial spend cap', async () => {
+    jest.mocked(getProviderSettings).mockResolvedValue(loaded({ settings: { ...STORED, provider_backend: 'api',
+        provider_model: 'typesafe/jev-1.13', provider_base_url: 'https://openrouter.ai/api/v1', triage_spend_cap_usd: null } }) as any)
+    render(<ProviderSettings />)
+    expect(await screen.findByLabelText('Model')).toHaveValue('typesafe/jev-1.13')
+    expect(screen.getByLabelText('Spend cap (USD per pass)')).toHaveValue(0.1)
+})
+
 it('a typed model name can be cleared and pass through a listed one while it is edited', async () => {
     jest.mocked(getProviderSettings).mockResolvedValue(loaded({ settings: { ...STORED, provider_backend: 'codex',
         provider_model: 'gpt-7', provider_base_url: null, triage_spend_cap_usd: null } }) as any)

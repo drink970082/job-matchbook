@@ -34,7 +34,7 @@ const POLL_TRIES = 60
 
 // JEV typed under `api` at OpenRouter's URL is the JEV choice: its own backend, which has the spend cap.
 const nativeJev = (d: Draft): Draft => (choiceOf(d) === 'openrouter' && d.provider_model.trim() === JEV_MODEL
-    ? { ...d, ...openRouterRow(JEV_MODEL) } : d)
+    ? { ...d, ...openRouterRow(JEV_MODEL), triage_spend_cap_usd: d.triage_spend_cap_usd || String(INITIAL_CAPS.triage_spend_cap_usd) } : d)
 
 // The stored row as form text. A new install (no provider saved yet) starts from
 // the initial caps; a stored NULL cap stays empty, which is no cap.
