@@ -1,44 +1,39 @@
 // The provider half of the runtime settings (#253): the rules the web, as the writer,
 // shares with the worker's settings.py (the reader). One stored row (`runtime_settings`):
-// a default provider that serves both stages, an optional provider per stage, and the
-// caps. The shared cases are apps/worker/tests/fixtures/runtime-settings-cases.json.
+// the one provider triage asks, and the caps. The shared cases are
+// apps/worker/tests/fixtures/runtime-settings-cases.json.
 
 export const OPENROUTER_BASE_URL = 'https://openrouter.ai/api/v1'
 export const DEFAULT_BASE_URL: Record<string, string> = { api: 'https://api.openai.com/v1', ollama: 'http://localhost:11434' }
 export const DEFAULT_MODEL: Record<string, string> = { ollama: 'qwen3.5:4b', codex: 'gpt-5.6-luna' }
-export const EFFORTS = ['none', 'low', 'medium', 'high', 'xhigh', 'max'] as const
+// The efforts each CLI takes (providers.py), and what an empty one means.
+export const EFFORTS: Record<string, readonly string[]> = {
+    codex: ['none', 'low', 'medium', 'high', 'xhigh', 'max'], 'claude-code': ['low', 'medium', 'high', 'xhigh', 'max'],
+}
+export const DEFAULT_EFFORT: Record<string, string> = { codex: 'medium' }
+// JEV's name on OpenRouter: that model runs on `openrouter-native`, any other on `api`.
+export const JEV_MODEL = 'typesafe/jev-1.13'
+// The models the form suggests; any other name can be typed. '' is the provider's default.
+export const MODELS: Record<string, readonly string[]> = {
+    openrouter: [JEV_MODEL, 'openai/gpt-5.6-luna', 'openai/gpt-6-luna', 'anthropic/claude-haiku-5.5'],
+    codex: ['', 'gpt-6-luna', 'gpt-6.1-terra', 'gpt-6.2-sol'], 'claude-code': ['', 'haiku', 'sonnet', 'opus'], ollama: [''],
+}
 
-// What the form offers: the default provider and the requirements stage's take
-// PROVIDER_BACKENDS. `none` (no model call) is for the worker's tests: never offered, and
-// refused in a stored row by both sides; triage has no `off`; `openrouter-native` is the
-// triage stage's own provider only (the worker refuses it in any other slot).
-export const PROVIDER_BACKENDS = ['ollama', 'codex', 'claude-code', 'api'] as const
-export const TRIAGE_BACKENDS = [...PROVIDER_BACKENDS, 'openrouter-native'] as const
+// What the form offers. `openrouter-native` is JEV, a decision model that only picks answers; the
+// others are language models. All answer the same questions.
+export const PROVIDER_BACKENDS = ['openrouter-native', 'api', 'codex', 'claude-code', 'ollama'] as const
 // The subscription CLIs: they need the CLI and its login on the worker's host.
 export const SUBSCRIPTION_BACKENDS = ['codex', 'claude-code']
 const BACKEND_LABELS: Record<string, string> = { codex: 'Codex', 'claude-code': 'Claude Code' }
 export const backendLabel = (backend: string) => BACKEND_LABELS[backend] ?? 'Subscription'
 const URL_BACKENDS = ['api', 'ollama']
 
-// The subscriptions the stored row runs the stages on: a stage without its own provider uses
-// the default one.
-type StageBackends = { provider_backend: string | null; requirements_backend: string | null; triage_backend: string | null }
-export function subscriptionBackends(row: StageBackends | null): string[] {
-    const used = [row?.requirements_backend ?? row?.provider_backend, row?.triage_backend ?? row?.provider_backend]
-    return SUBSCRIPTION_BACKENDS.filter((b) => used.includes(b))
-}
-const KNOWN = new Set<string>([...TRIAGE_BACKENDS, 'none'])
-
 // The form's initial caps for a new install, not worker defaults: a cleared field stores
 // NULL, which is no cap (design note, Decided 12).
-export const INITIAL_CAPS = { requirements_call_cap: 40, triage_limit: 300, triage_spend_cap_usd: 0.1 }
+export const INITIAL_CAPS = { triage_limit: 300, triage_spend_cap_usd: 0.1 }
 
-export const SLOTS = [['provider', 'provider'], ['requirements_provider', 'requirements'], ['triage_provider', 'triage']] as const
-const SLOT_FIELDS = ['backend', 'base_url', 'model', 'effort'] as const
-const CAPS = ['requirements_call_cap', 'requirements_workers', 'triage_limit'] as const
-export const PROVIDER_COLUMNS = [
-    ...SLOTS.flatMap(([, prefix]) => SLOT_FIELDS.map((f) => `${prefix}_${f}`)), ...CAPS, 'triage_spend_cap_usd',
-] as const
+const CAPS = ['triage_limit', 'triage_spend_cap_usd'] as const
+export const PROVIDER_COLUMNS = ['provider_backend', 'provider_base_url', 'provider_model', 'provider_effort', ...CAPS] as const
 export type ProviderRow = Record<(typeof PROVIDER_COLUMNS)[number], string | number | null>
 
 const norm = (url: string) => url.replace(/\/+$/, '')
@@ -67,81 +62,64 @@ function baseUrl(setting: string, value: unknown): string | null {
 
 // The row a save stores, or an Error whose message starts with the setting it names (the
 // worker's SettingsInvalid.setting). It refuses everything the worker would fail a pass
-// on, plus what only a writer can refuse: a URL that could carry a secret, two
-// `api` providers at two base URLs (they share one key, bound to one URL), a fractional cap.
+// on, plus what only a writer can refuse: a URL that could carry a secret, a fractional cap.
 export function validateProviderRow(input: Record<string, unknown>): ProviderRow {
-    const row = Object.fromEntries(PROVIDER_COLUMNS.map((c) => [c, null])) as ProviderRow
-    let apiUrl: string | null = null
-    for (const [slot, prefix] of SLOTS) {
-        const backend = text(input[`${prefix}_backend`])
-        if (backend === null) {
-            if (slot === 'provider') throw new Error('provider: no default provider is set')
-            continue
-        }
-        if (!KNOWN.has(backend) || (backend === 'openrouter-native' && slot !== 'triage_provider')) {
-            throw new Error(`${slot}.backend: unknown backend ${JSON.stringify(backend)}`)
-        }
-        if (backend === 'none') {
-            if (slot === 'triage_provider') throw new Error('triage_provider: the triage stage needs a provider other than none')
-            throw new Error(`${slot}.backend: none is not offered (it runs the deterministic gates only)`)
-        }
-        const native = backend === 'openrouter-native'
-        const model = native ? null : text(input[`${prefix}_model`])
-        if (backend === 'api' && !model) throw new Error(`${slot}.model: backend api needs a model`)
-        const effort = text(input[`${prefix}_effort`])
-        if (effort !== null && !(EFFORTS as readonly string[]).includes(effort)) {
-            throw new Error(`${slot}.effort: must be one of ${EFFORTS.join(', ')}`)
-        }
-        const url = URL_BACKENDS.includes(backend) ? baseUrl(`${slot}.base_url`, input[`${prefix}_base_url`]) : null
-        if (backend === 'api') {
-            const effective = url ?? DEFAULT_BASE_URL.api
-            if (secretName('api', effective) === 'api') {
-                if (apiUrl !== null && apiUrl !== effective) {
-                    throw new Error(`${slot}.base_url: every api provider not at OpenRouter shares the api key, so it needs one base URL`)
-                }
-                apiUrl = effective
-            }
-        }
-        Object.assign(row, { [`${prefix}_backend`]: backend, [`${prefix}_model`]: model,
-            [`${prefix}_effort`]: backend === 'codex' ? effort : null, [`${prefix}_base_url`]: url })
+    const backend = text(input.provider_backend)
+    if (backend === null) throw new Error('provider: no AI provider is set')
+    if (!(PROVIDER_BACKENDS as readonly string[]).includes(backend)) {
+        throw new Error(`provider.backend: unknown backend ${JSON.stringify(backend)}`)
     }
-    for (const cap of CAPS) {
-        const v = input[cap]
-        if (blank(v)) continue
-        const n = Number(v)
-        if (!Number.isInteger(n) || n < 1) throw new Error(`${cap}: must be a whole number of at least 1; leave it empty for no cap`)
-        row[cap] = n
+    const model = backend === 'openrouter-native' ? null : text(input.provider_model)
+    if (backend === 'api' && !model) throw new Error('provider.model: backend api needs a model')
+    const effort = backend in EFFORTS ? text(input.provider_effort) : null
+    if (effort !== null && !EFFORTS[backend].includes(effort)) {
+        throw new Error(`provider.effort: must be one of ${EFFORTS[backend].join(', ')}`)
     }
-    const spend = input.triage_spend_cap_usd
-    if (!blank(spend)) {
-        if ((row.triage_backend ?? row.provider_backend) !== 'openrouter-native') {
-            throw new Error('triage_spend_cap_usd: applies only to openrouter-native (extract reports no cost); cap it with the triage limit')
+    const row: ProviderRow = {
+        provider_backend: backend, provider_model: model, provider_effort: effort,
+        provider_base_url: URL_BACKENDS.includes(backend) ? baseUrl('provider.base_url', input.provider_base_url) : null,
+        triage_limit: null, triage_spend_cap_usd: null,
+    }
+    if (!blank(input.triage_limit)) {
+        const n = Number(input.triage_limit)
+        if (!Number.isInteger(n) || n < 1) throw new Error('triage_limit: must be a whole number of at least 1; leave it empty for no cap')
+        row.triage_limit = n
+    }
+    if (!blank(input.triage_spend_cap_usd)) {
+        if (backend !== 'openrouter-native') {
+            throw new Error('triage_spend_cap_usd: applies only to openrouter-native (no other provider reports its cost); cap it with the triage limit')
         }
-        const n = Number(spend)
+        const n = Number(input.triage_spend_cap_usd)
         if (!Number.isFinite(n) || n <= 0) throw new Error('triage_spend_cap_usd: must be a positive number; leave it empty for no cap')
         row.triage_spend_cap_usd = n
     }
     return row
 }
 
-// The base URL each stored key is bound to under `row`: the worker sends a key only to
-// the URL it was stored with, so a save deletes a key whose URL no longer matches.
-export function keyBaseUrls(row: ProviderRow): Partial<Record<'api' | 'openrouter', string>> {
-    const out: Partial<Record<'api' | 'openrouter', string>> = {}
-    for (const [, prefix] of SLOTS) {
-        const backend = row[`${prefix}_backend` as keyof ProviderRow] as string | null
-        if (!backend) continue
-        const url = backend === 'openrouter-native' ? OPENROUTER_BASE_URL
-            : ((row[`${prefix}_base_url` as keyof ProviderRow] as string | null) ?? DEFAULT_BASE_URL[backend] ?? null)
-        const name = secretName(backend, url)
-        if (name && url) out[name] = norm(url)
-    }
-    return out
+// The form's choice for a row: OpenRouter is one choice, and its model says which of the two
+// backends asks it.
+export const choiceOf = (row: { provider_backend: unknown; provider_base_url: unknown }) =>
+    providerKey(row)?.name === 'openrouter' ? 'openrouter' : text(row.provider_backend) ?? ''
+export const openRouterRow = (model: string) => (model === JEV_MODEL
+    ? { provider_backend: 'openrouter-native', provider_model: '', provider_base_url: '' }
+    : { provider_backend: 'api', provider_model: model, provider_base_url: OPENROUTER_BASE_URL })
+
+// The key a row's provider sends and the base URL it is bound to: the worker sends a key only to
+// the URL it was stored with, so a save deletes a key whose URL no longer matches. Null: no key.
+export function providerKey(row: { provider_backend: unknown; provider_base_url: unknown }): { name: 'api' | 'openrouter'; url: string } | null {
+    const backend = text(row.provider_backend) ?? ''
+    const url = norm(backend === 'openrouter-native' ? OPENROUTER_BASE_URL : text(row.provider_base_url) ?? DEFAULT_BASE_URL[backend] ?? '')
+    const name = secretName(backend, url)
+    return name && { name, url }
 }
 
-// The measured combinations (EVALUATION): the requirements stage on codex gpt-5.6-luna,
-// the triage stage on openrouter-native. Any other is the user's choice, labelled.
-export function unvalidated(stage: 'requirements' | 'triage', p: { backend: string; model: string | null }): boolean {
-    if (stage === 'triage') return p.backend !== 'openrouter-native'
-    return !(p.backend === 'codex' && (p.model ?? DEFAULT_MODEL.codex) === DEFAULT_MODEL.codex)
+const MEASURED_MODELS = ['gpt-5.6-luna', 'gpt-6-luna']
+
+// What the evaluation says of a provider (docs/EVALUATION.md): measured, measured and cutting
+// postings it should keep, or not measured.
+export function standing(backend: string, model: string | null): 'measured' | 'not recommended' | 'unvalidated' {
+    const m = model || DEFAULT_MODEL[backend]
+    if (backend === 'openrouter-native') return 'measured'
+    if (backend === 'ollama' && m === DEFAULT_MODEL.ollama) return 'not recommended'
+    return MEASURED_MODELS.includes(m?.split('/').pop() ?? '') ? 'measured' : 'unvalidated'
 }

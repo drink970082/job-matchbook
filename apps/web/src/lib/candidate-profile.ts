@@ -5,6 +5,7 @@
 // worker/tests/fixtures/candidate-profile-cases.json.
 
 import { Refusal } from '@/lib/refusal'
+import LOCATION_ENTRIES from './location-entries.json'
 
 // candidate.work_authorization's closed vocabulary; must match the worker's
 // profile_vocabulary.VALID_WORK_AUTHORIZATION (the requirements stage compares the exact value).
@@ -71,6 +72,20 @@ export const FIELD_LABELS: Record<ProfileField, string> = {
     target_roles: 'Target roles', open_to: 'Open to', not_interested: 'Not interested',
 }
 
+// A location entry is a country (name, ISO code or alias), a region of countries, a US state
+// (name or two-letter code) or remote (#569). location-entries.json holds them folded as the
+// worker's location._fold folds; the worker generates it from location.location_entries().
+const PLACES = new Set(LOCATION_ENTRIES.entries)
+export const foldPlace = (s: string) => s.normalize('NFKD').replace(/\p{Mn}/gu, '').replace(/\./g, '')
+    .toLowerCase().split(/\s+/).filter(Boolean).join(' ')
+// The entries that are none of those (a city, an area). A new one is refused on save; one
+// stored before #569 is read by the worker as before, may stay while other fields are saved,
+// and Settings and MCP name it until it is replaced.
+export const locationsToReplace = (locations: readonly string[]) =>
+    locations.filter((l) => l.trim() && foldPlace(l) !== 'remote' && !PLACES.has(foldPlace(l)))
+export const refusedLocations = (places: readonly string[]) =>
+    `${places.map((l) => `"${l}"`).join(', ')} ${places.length > 1 ? 'are neither countries nor US states' : 'is neither a country nor a US state'}`
+
 const text = (v: unknown, what: string, max: number) => {
     if (typeof v !== 'string') throw new Refusal(`${what} must be a string`)
     const t = v.trim()
@@ -123,8 +138,9 @@ function experience(v: unknown): Experience[] {
 }
 
 // Throws on a malformed patch; returns only the given fields, normalized (trimmed,
-// blank entries dropped). The same rules the worker applies to the stored row.
-export function validateProfilePatch(input: unknown): Partial<ProfileFields> {
+// blank entries dropped). The same rules the worker applies to the stored row. A location in
+// `storedLocations` passes as it is: only a new one must be a country or a US state.
+export function validateProfilePatch(input: unknown, storedLocations: readonly string[] = []): Partial<ProfileFields> {
     const o = obj(input, 'profile')
     const unknown = Object.keys(o).filter((k) => !(PROFILE_FIELDS as readonly string[]).includes(k))
     if (unknown.length) throw new Refusal(`Unknown profile field(s): ${unknown.join(', ')}`)
@@ -134,6 +150,12 @@ export function validateProfilePatch(input: unknown): Partial<ProfileFields> {
         if (o[key] === undefined) continue
         const clean = list(o[key], key, maxItems).map((x) => text(x, `an entry of ${key}`, maxText)).filter(Boolean)
         out[key] = clean
+    }
+    const kept = new Set(storedLocations.map((l) => l.trim()))
+    const places = locationsToReplace(out.locations ?? []).filter((l) => !kept.has(l))
+    if (places.length) {
+        throw new Refusal(`locations: ${refusedLocations(places)}. Enter each place as a country (for example ` +
+            '"United States") or a US state (for example "Massachusetts" or "MA"); a city or an area is not matched.')
     }
     if (o.max_age_days !== undefined) {
         const n = o.max_age_days

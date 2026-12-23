@@ -1,8 +1,8 @@
-"""Test connection (#253): one minimal call per stage, through the adapter a pass uses,
-under the settings a pass would resolve. Pure: `call(stage, provider)` is injected (run.py
+"""Test connection (#253): one minimal call, through the adapter a pass uses, under the
+settings a pass would resolve. Pure: `call(provider)` is injected (run.py
 wires the real adapters and the stored keys) and raises on failure.
 
-A result row is the stage, its backend and model, ok, and one closed category: never a
+The result is the backend and model, ok, and one closed category: never a
 key, a base URL or provider text (an error message can echo the request).
 """
 from __future__ import annotations
@@ -24,7 +24,7 @@ _FOLD = {"timeout": "provider_unreachable", "executable_missing": "provider_unre
 def classify(exc: BaseException) -> str:
     """The closed category for a failed check. A 404 anywhere in the cause chain is an
     unknown model (OpenAI-compatible endpoints and Ollama answer one); otherwise the
-    requirements stage's own classification (types and status codes only), folded into CATEGORIES."""
+    worker's own classification (types and status codes only), folded into CATEGORIES."""
     seen, cur = 0, exc
     while cur is not None and seen < 10:
         if getattr(getattr(cur, "response", None), "status_code", None) == 404:
@@ -36,24 +36,16 @@ def classify(exc: BaseException) -> str:
     return category if category in CATEGORIES else "provider_error"
 
 
-def check(row: dict | None, *, call) -> list[dict]:
-    """One row per stage. A stage sharing another's provider reuses its result, so two
-    stages on one provider make one call."""
+def check(row: dict | None, *, call) -> dict:
     try:
-        st = settings.resolve(row, requirements=True, triage=True)
+        provider = settings.resolve(row).provider
     except settings.SettingsInvalid as exc:
-        return [{"stage": "settings", "backend": None, "model": None, "ok": False,
-                 "category": "settings_invalid", "setting": exc.setting}]
-    done: dict = {}
-    rows = []
-    for stage, provider in (("requirements", st.requirements), ("triage", st.triage)):
-        if provider not in done:
-            try:
-                call(stage, provider)
-                done[provider] = None
-            except Exception as exc:  # noqa: BLE001 - every failure is a category
-                done[provider] = classify(exc)
-        category = done[provider]
-        rows.append({"stage": stage, "backend": provider.backend, "model": provider.model,
-                     "ok": category is None, "category": category})
-    return rows
+        return {"backend": None, "model": None, "ok": False, "category": "settings_invalid",
+                "setting": exc.setting}
+    category = None
+    try:
+        call(provider)
+    except Exception as exc:  # noqa: BLE001 - every failure is a category
+        category = classify(exc)
+    return {"backend": provider.backend, "model": provider.model, "ok": category is None,
+            "category": category}

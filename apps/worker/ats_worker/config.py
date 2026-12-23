@@ -10,10 +10,10 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 # The watchlist-capable sources (boards we can enumerate): fetch.ADAPTERS without the
-# feed-only per-listing ones (oracle, jobvite). An explicit list, because importing fetch
+# feed-only per-listing one (jobvite). An explicit list, because importing fetch
 # here would pull in `requests`.
 VALID_SOURCES = ("greenhouse", "lever", "ashby", "workday", "pinpoint",
-                 "smartrecruiters", "workable", "icims", "phenom", "custom", "browser")
+                 "smartrecruiters", "workable", "icims", "phenom", "oracle", "custom", "browser")
 
 # Sources whose fetch is driven by a declarative `recipe` (not a slug alone). A
 # watchlist row for one of these MUST carry a recipe mapping, and `fetch` passes the

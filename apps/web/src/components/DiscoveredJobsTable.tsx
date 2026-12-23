@@ -35,7 +35,7 @@ export const STATE_OPTIONS: { value: PostingState; label: string }[] = [
     { value: 'cut', label: 'Cut' }, { value: 'closed', label: 'Closed' },
 ]
 
-const BY: Record<PostingReason['by'], string> = { requirements: 'the requirements stage', triage: 'triage', human: 'you' }
+const BY: Record<PostingReason['by'], string> = { requirements: 'your requirements', triage: 'triage', human: 'you' }
 
 // A kept or cut posting's stored reason in one line: who decided, and on what. A kept
 // posting nothing cut has none to show.
@@ -177,6 +177,9 @@ export function DiscoveredJobsTable({
                                             title="Neither seen at its source nor confirmed by a check in the last 7 days. It may be closed: open the posting to find out.">
                                             Last seen {unseenDays(job, now)}d ago
                                         </div>
+                                    )}
+                                    {job.source_lifecycle.added_by_client_at && (
+                                        <div className="text-xs text-muted-foreground">Added by an AI client</div>
                                     )}
                                     {job.profile_version != null && (
                                         <div className="text-xs text-muted-foreground">Judged under profile v{job.profile_version}</div>

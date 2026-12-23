@@ -22,27 +22,39 @@ def _check(posting):
 def test_the_rules_that_need_no_model_agree(posting):
     result = engine.evaluate_requirements(
         {"job_title": posting["title"], "location": posting["location"], "description": posting["need"]},
-        extract=None, candidate=CANDIDATE)
+        candidate=CANDIDATE)
     failed = {k: v["note"] for k, v in result["requirements"].items() if not v["pass"]}
     if _check(posting) == "location":
         assert failed["location"] == posting["cut"]["note"]
-    elif _check(posting) == "authorization":
+    elif _check(posting) == "authorization" and failed:
         assert set(failed) == {"authorization"}
         assert failed["authorization"].startswith(posting["cut"]["note"])
+    elif _check(posting) == "authorization":
+        # The wording is the model's to read: labelled a refusal, code gives the stored note.
+        evidence = engine.split_evidence(posting["need"])
+        assert evidence["asked"]
+        verdict = engine.check_answers(
+            {"sponsorship": ["refuses"] * len(evidence["asked"])},
+            posting={"job_title": posting["title"], "description": posting["need"]},
+            candidate=CANDIDATE, evidence=evidence, salary_range=None)
+        assert verdict["requirements"]["authorization"] == {"pass": False, "note": posting["cut"]["note"]}
     else:
         assert failed == {}
 
 
-def test_the_facts_a_model_extracts_give_the_stored_notes():
-    """Clearance, degree and salary need a model to extract the fact; code decides and words the note."""
+def test_the_facts_a_model_answers_give_the_stored_notes():
+    """Clearance, degree and salary need the triage call to read the fact; code decides and words the note."""
     by_check = {_check(p): p for p in DEMO["postings"] if _check(p)}
-    entry = {
-        "clearance": {"requires_clearance": True},
-        "degree": {"degree_required": True, "degree_levels": ["phd"]},
-        "salary": {"period": "year", "currency": "usd", "pay": "base", "minimum": 68000, "maximum": 82000},
+    asked = {
+        "clearance": ({"clearance": "required"}, None),
+        "degree": ({"degree": "phd"}, None),
+        "salary": ({}, (68000, 82000)),
     }
-    for check, facts in entry.items():
+    for check, (answers, salary_range) in asked.items():
         posting = by_check[check]
-        verdict = engine._requirements_verdict({"requirements": {check: facts}}, CANDIDATE,
-                                               posting["need"], posting["title"], location=posting["location"])
+        verdict = engine.check_answers(
+            answers, posting={"job_title": posting["title"], "location": posting["location"],
+                              "description": posting["need"]},
+            candidate=CANDIDATE, evidence={"asked": [], "refused": False, "citizens_only": False},
+            salary_range=salary_range)
         assert verdict["requirements"][check] == {"pass": False, "note": posting["cut"]["note"]}, check

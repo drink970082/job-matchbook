@@ -14,9 +14,10 @@ describes the deployment topology.
 | Node 24+ | Web development/tests or running web without Docker |
 | Python 3.11+ | Native worker (advanced) |
 | Configured public job sources/network access | Discovery |
-| A default provider (Settings, AI provider) | Confirming the profile, and both stages, which run on every pass after it. Fetching needs none |
-| Target roles in the candidate profile + OpenRouter key or a provider backend | Triage (keep or cut); without it, postings that passed the requirements stage wait in progress |
-| An MCP client that speaks streamable HTTP (Claude Code, Codex, claude.ai through your own HTTPS address, or ChatGPT via a tunnel; Claude Desktop through `npx mcp-remote`, which needs Node) | An AI assistant reading local ATS data |
+| One AI provider (Settings, AI provider): an OpenRouter key, a subscription CLI, an API key or Ollama | Confirming the profile, and every pass after it. Fetching needs none |
+| Target roles in the candidate profile | Triage (keep or cut); without it, postings that passed the requirements stage wait in progress |
+| An MCP client that speaks streamable HTTP (Claude Code, Codex, or ChatGPT via a tunnel; Claude Desktop through `npx mcp-remote`, which needs Node; claude.ai through a public URL) | An AI assistant reading local ATS data |
+| A tunnel with a stable hostname on port 443 (Tailscale Funnel, for example) | claude.ai and other clients that call from their vendor's cloud |
 | A client key, made in Settings, "Connect an AI client" | MCP, and the loopback `POST /api/v1/watchlist` for the onboard-board script, which needs a read-and-write key (both off without a key) |
 
 A local GPU/Ollama and a résumé are not prerequisites. Subscription inference consumes allowance; metered APIs can incur separate
@@ -37,8 +38,8 @@ Without `make`: `docker compose -f docker-compose.demo.yml up --build -d --wait 
 
 ## Docker install (default)
 
-There is no published image: compose builds the images from a checkout. You need git and
-Docker with Compose; no host Node or Python.
+From a clone, compose builds the images. You need git and Docker with Compose; no host
+Node or Python.
 
 ```bash
 git clone https://github.com/drink970082/job-matchbook.git
@@ -56,10 +57,34 @@ mkdir -p db              # before the first start: Docker would create it owned 
 docker compose up -d --build
 ```
 
+**From a release** (no checkout, no build): this applies from the first release that publishes
+images on GHCR, whose assets list `docker-compose.yml` and `env.example`; until one exists,
+install from a clone as above. You need Docker with Compose only.
+
+```bash
+mkdir job-matchbook && cd job-matchbook
+curl -fsSLO https://github.com/drink970082/job-matchbook/releases/latest/download/docker-compose.yml
+curl -fsSL -o .env https://github.com/drink970082/job-matchbook/releases/latest/download/env.example
+mkdir -p db              # set HOST_UID/HOST_GID in .env if `id -u` is not 1000
+docker compose up -d     # pulls the images of that release
+```
+
+That `docker-compose.yml` is generated from the repository's: it pulls
+`ghcr.io/drink970082/job-matchbook-web`, `-worker` and `-worker-browser` at the release's
+version (`ATS_VERSION` in `.env` picks another) and builds nothing. The images are built for
+linux/amd64 and linux/arm64 (Apple silicon, Raspberry Pi); only amd64 is tested.
+
+Either way the containers run as `HOST_UID`/`HOST_GID` (1000 when unset), which must own
+`db/`. If not, the `schema` service fails and its log (`docker compose logs schema`) says
+why. `./db is owned by root`: Docker created it because it was missing at the first `up`;
+run `sudo chown -R "$(id -u):$(id -g)" db` (never set `HOST_UID=0`). `./db is not writable
+by UID ...`: set the two in `.env` to the owner that `ls -ln db` shows. Then `docker compose
+up -d` again.
+
 The `schema` service creates the database in `db/` and exits; the web and the worker
-start after it. The containers are named `ats-web`, `ats-worker` and `ats-autoheal`, and
-the web publishes `127.0.0.1:3000` and `127.0.0.1:3001`. When a port is taken, set
-`WEB_PUBLISH_PORT` or `MCP_PUBLISH_PORT` in `.env`; Settings then shows the MCP address with that
+start after it, and only if it succeeded. The containers are named `ats-web`, `ats-worker` and
+`ats-autoheal`, and the web publishes `127.0.0.1:3000` and `127.0.0.1:3001`. When a port is taken,
+set `WEB_PUBLISH_PORT` or `MCP_PUBLISH_PORT` in `.env`; Settings then shows the MCP address with that
 port. The container names are fixed, so one host runs one install.
 The worker runs a pass at launch; on a new install it has no board to fetch yet
 (`docker compose logs worker`).
@@ -88,8 +113,8 @@ the last pass started in, on the provider set under Settings, AI provider.
 expected, in `TZ` from `.env` (UTC when unset). Set your zone: a daily pass then keeps its
 hour when the clocks change.
 
-- **Providers**: `api` (any OpenAI-compatible endpoint, including OpenRouter),
-  `openrouter-native` for the triage stage, and `ollama` on the host (the GPU stays
+- **Providers**: `openrouter-native` (JEV through OpenRouter), `api` (any OpenAI-compatible
+  endpoint, including OpenRouter), and `ollama` on the host (the GPU stays
   there). For Ollama, set the base URL to `http://host.docker.internal:11434`. Docker
   Desktop forwards that to the host's loopback; under Docker Engine on Linux it is the
   bridge gateway (`docker0`, usually `172.17.0.1`), so the host's Ollama must listen
@@ -98,12 +123,9 @@ hour when the clocks change.
   behind a firewall that blocks port 11434 from outside the host. `codex` and
   `claude-code` need a CLI login on the host: native deploy only, so Settings does not
   offer them while the worker runs in its container.
-- **Triage provider**: set the triage stage to `openrouter-native` (the measured
-  provider, with a spend cap). Left on the default provider, triage runs `extract`:
-  unvalidated, no spend cap (only the triage limit), and its keep or cut verdicts are final
-  (nothing re-evaluates them).
 - **Browser sources** need the Playwright image: set `WORKER_TARGET=worker-browser` in
-  `.env`, then `docker compose up -d --build worker`. It includes `playwright-stealth`.
+  `.env`, then `docker compose up -d --build worker` (from a release, this pulls
+  `job-matchbook-worker-browser`, a much larger image). It includes `playwright-stealth`.
 - **Other machines**: the web has no login, so it listens on `127.0.0.1` only. To open it from
   your own other machines, set `WEB_BIND` in `.env` to this host's address on a private mesh
   (Tailscale, WireGuard) whose machines are all yours, then `docker compose up -d`. **Never
@@ -119,10 +141,15 @@ hour when the clocks change.
 - **Test connection** is answered by the worker container.
 - **Upgrading**: before anything else, read the upgrade notes of the new version in the
   [CHANGELOG](../CHANGELOG.md); a list of steps there replaces the two commands that
-  follow. Without one, `git pull`, then `docker compose up -d --build`. The `schema`
-  service brings the schema up to date, and refuses a change that would lose data: then
-  the worker does not start, the web runs on the old schema, and `docker compose logs
-  schema` names the change. **A refusal almost always means that a step of the upgrade
+  follow. Without one: from a clone, `git pull`, then `docker compose up -d --build`; from a
+  release, download the new release's `docker-compose.yml` over the old one (the first `curl`
+  above; it pins the new version), then `docker compose up -d`, which pulls its images. The
+  `schema` service brings the schema up to date before web and the worker are recreated, and
+  refuses a change that would lose data: then `docker compose up` stops with an error naming
+  `schema`, and `docker compose logs schema` names the change. Containers started before the
+  upgrade are not replaced: the web and the worker go on running the old version on the old
+  schema, and come back after a restart of Docker or the host (`restart: unless-stopped`).
+  To keep them down until the upgrade is done, `docker compose stop web worker`. **A refusal almost always means that a step of the upgrade
   notes is not done**: to the push, a renamed table or column is one to drop, with
   everything in it, and an empty new one.
   - **A database from before v2.0.0** (it still has the tables `job_screenings`,
@@ -157,8 +184,9 @@ with a test fixture. Docker users can run web with `make up` after configuration
 
 ## Path B — native worker (advanced)
 
-Without `COMPOSE_PROFILES=worker` in the root `.env`, `docker compose up` starts the web
-and autoheal only; run the worker on the host:
+Without `COMPOSE_PROFILES=worker` in the root `.env`, `docker compose up` starts the schema
+push, the web and autoheal only; run the worker on the host. `make up` builds the web from
+the checkout, so it matches the worker you run from it:
 
 ```bash
 python3 -m venv .venv && . .venv/bin/activate   # a distribution's python3 refuses a system-wide pip install (PEP 668)
@@ -211,46 +239,45 @@ the environment overrides it.
 ## The AI provider
 
 Until you confirm the profile a pass only fetches and needs no provider. The confirmation
-needs the default one, and every pass after it needs one for both stages, else it fails
-`settings_invalid`. Set the default one in the web under Settings, AI provider: the default provider
-serves both stages, either stage may use its own, and the caps live there too (empty is
-no cap). The worker reads them from the database only: no flag and no `.env` value sets one,
-and it refuses to start on a flag it does not know. Keys are entered there too, one per
-provider, and never shown again; changing a provider's base URL clears its key.
+needs one, and so does every pass after it, else the pass fails `settings_invalid`. You set one
+provider, once, in the web under Settings, AI provider; its caps are there too, under "Advanced"
+(empty is no cap). The worker reads them from the database only: no flag and no `.env` value sets
+one, and it refuses to start on a flag it does not know. Keys are entered there too, and never
+shown again; changing the provider's base URL clears its key.
 **Keys are stored in plain text in the SQLite file**: anyone who can read `db/`, and any
 copy or backup of it, can read them. "Test connection" asks the running worker daemon to
-make one minimal call per stage (a metered provider charges for it); without a daemon,
+make one minimal call (a metered provider charges for it); without a daemon,
 run `docker compose run --rm worker --test-connection`, or on a native install
 `python3 -m ats_worker.run --test-connection` in `apps/worker`.
 
-Triage reads the candidate profile (education, experience, at least one target role)
-and asks the committed questions (`apps/worker/ats_worker/triage_packs/`), the same for every
-install. One main duty in "Not interested" can be enough for a cut, even if the rest of the
+The requirements stage is rules alone and costs nothing: location, titles, and the sentences code
+can read for sure. Every posting it leaves gets one call to your provider, which reads the rest:
+degree and years, and sponsorship, citizenship, clearance and salary where the posting names them,
+each only when you set it, and how the work fits your preferences. The provider receives the posting, your
+preferences, education and experience. Which requirements you set shows in which questions are asked;
+their values are compared on your machine and not sent, except your highest degree.
+One main duty in "Not interested" can be enough for a cut, even if the rest of the
 posting matches. Work in neither "Target roles" nor "Open to" can be cut too, so list every kind
 of work you would accept. Without a target role triage does not run, and the postings wait in
-progress.
-`openrouter-native` needs an OpenRouter key and is capped by the triage spend cap; any other
-provider (`extract`) answers the same packs (it receives your profile), unvalidated, with the
-triage limit as its only cap: on a metered `api` provider that is up to two uncapped calls per
-posting per pass unless you set it. The figures in [STAGES](STAGES.md) section 5.6 are for an
-earlier text, another context and other questions asked beside it; both questions as they are asked
-now were checked on a private sample before release, on `openrouter-native`.
+progress. A verdict is final: a later change of provider re-evaluates nothing.
 
 Triage cuts on required years only when you set "Most years of experience a posting may
-require" in the profile. Blank means no experience cut (and one call per posting instead of
-two); 0 cuts every posting that requires any years. The years in your experience entries are
+require" in the profile. Blank means no experience cut; 0 cuts every posting that requires any years. The years in your experience entries are
 background and set nothing.
 
 **What works with what you have** (keys go under Settings, AI provider, Keys):
 
-| You have | Default provider | Triage stage provider |
+| You have | Provider | Measured |
 |---|---|---|
-| a GPU, or any Ollama host | `ollama` (free) | the default provider |
-| ChatGPT subscription | `codex` (`codex login`; native worker only) | the default provider |
-| Claude subscription | `claude-code` (`claude` logged in; native worker only) | the default provider |
-| an API key (OpenAI, Gemini, ...) | `api` with a model, the base URL when it is not OpenAI, and the `api` key; metered | the default provider |
-| a local OpenAI-compatible server (LM Studio, vLLM) | `api` with a model and its base URL, no key | the default provider |
-| an OpenRouter key | `api` with a model, base URL `https://openrouter.ai/api/v1` and the `openrouter` key; metered | `openrouter-native` (the same key) or the default provider |
+| an OpenRouter key | OpenRouter with JEV; metered, capped by the spend cap; about USD 0.12 per 1000 postings | yes, the recommended one |
+| an OpenRouter key, and another model in mind | OpenRouter with any model; metered, capped only by the triage limit | `gpt-5.6-luna` and `gpt-6-luna` only |
+| ChatGPT subscription | `codex`, any model and effort of the plan (`codex login`; native worker only) | `gpt-5.6-luna` (the default) and `gpt-6-luna` |
+| Claude subscription | `claude-code`, any model and effort of the plan (`claude` logged in; native worker only) | no |
+| an API key (OpenAI, Gemini, ...) | `api` with a model, the base URL when it is not OpenAI, and the `api` key; metered, capped only by the triage limit | `gpt-5.6-luna` and `gpt-6-luna` only |
+| a local OpenAI-compatible server (LM Studio, vLLM) | `api` with a model and its base URL, no key | no |
+| a GPU, or any Ollama host | `ollama` (free) | its default model cuts postings it should keep: not recommended |
+
+The figures are in [STAGES](STAGES.md) section 5.9.
 
 ## Path D — AI-assistant access (MCP)
 
@@ -353,6 +380,100 @@ the plugin. If your tunnel client release differs, start from its `help quicksta
 the runtime key out of logs and the repo; for unattended use, run the tunnel client
 under a service manager.
 
+**Hosted clients: a public URL.** claude.ai (web, Desktop and mobile) calls from its
+vendor's cloud, not from your machine, so it needs the MCP port on a public https URL. A
+tunnel you run provides one. It must keep its hostname (a client stores the URL) and use
+port 443: claude.ai does not reach another port. The examples use Tailscale Funnel (free,
+a stable `<device>.<tailnet>.ts.net` name, TLS ends on your machine); a Cloudflare named
+tunnel on your own domain, ngrok's free static domain or your own reverse proxy work the
+same way, and a tunnel whose hostname changes on each run (a Cloudflare quick tunnel) does
+not. **Who sees the traffic:** the AI vendor sees what its client reads, and a tunnel vendor
+that ends TLS on its own servers (Cloudflare, ngrok) sees every request, key included;
+Funnel relays the encrypted connection.
+
+1. **A hostname of its own (the normal case).** Send the whole origin to the MCP port:
+
+   ```bash
+   tailscale funnel --bg http://127.0.0.1:3001
+   ```
+
+   The public URL is then `https://box.example.ts.net` (yours is in `tailscale funnel
+   status`), and the server URL to give a client is `https://box.example.ts.net/mcp`. Only
+   the MCP port is exposed: every other path answers `404`, and the web stays on loopback.
+2. **A path on a hostname another app owns.** If the root of the hostname already serves
+   another app on 443, give Job Matchbook a path, such as `/ats`, and route three prefixes
+   to the MCP port, each with the prefix kept:
+
+   ```bash
+   tailscale funnel --bg --set-path /ats http://127.0.0.1:3001/ats
+   tailscale funnel --bg --set-path /.well-known/oauth-protected-resource/ats \
+     http://127.0.0.1:3001/.well-known/oauth-protected-resource/ats
+   tailscale funnel --bg --set-path /.well-known/oauth-authorization-server/ats \
+     http://127.0.0.1:3001/.well-known/oauth-authorization-server/ats
+   ```
+
+   The public URL is then `https://box.example.ts.net/ats`, and the server URL
+   `https://box.example.ts.net/ats/mcp`. The two `.well-known` routes are where a client
+   that signs in looks for this server's sign-in documents; the root ones stay the other
+   app's. The MCP port answers the prefix only while Settings names the public URL
+   (below).
+
+3. **Save the public URL** in Settings, "Connect an AI client", "Public URL, for hosted
+   clients": `https://box.example.ts.net`, or `https://box.example.ts.net/ats` in the second
+   form. Saving checks it at once, route by route, and says what answered: a route that
+   another app answers, or that answers nothing, is named. The check runs from this machine,
+   where a `ts.net` name can resolve inside your tailnet, so "ok" proves that the routes
+   answer, not that the internet reaches them: to be sure, open
+   `<public URL>/.well-known/oauth-protected-resource<prefix>/mcp` from a device off the
+   tailnet, such as a phone on mobile data. While it is set the MCP port also answers the
+   sign-in documents and the sign-in itself (OAuth, below). Clear it and the port answers
+   `/mcp` alone again.
+   Changing it later breaks every connector made with the old one. Clearing or changing it
+   revokes nothing: a grant is only inactive while the public URL differs from the one it was
+   approved for, and works again if that URL comes back. To cut a client off, revoke it under
+   "Connected clients".
+
+**claude.ai, ChatGPT and the Gemini app with a connect code.** These sign in with OAuth: no
+key leaves your machine, and each connection is a grant you can revoke on its own. With the
+public URL saved:
+
+1. In the AI client, add a custom connector (claude.ai: Customize, Connectors, Add, "Add
+   custom connector"; ChatGPT: a custom app or connector; the Gemini app: a custom app) with
+   the server URL, the public URL followed by `/mcp`, and no client ID or secret. It opens a
+   Job Matchbook sign-in page, on any device.
+2. On your computer, in Settings, "Connect a hosted AI client", click **Make a connect
+   code**. The code works once, for 10 minutes; making another replaces it.
+3. On the sign-in page, check the address it names ("Sign-in goes back to: claude.ai", or
+   `chatgpt.com`, or a `googleusercontent.com` host), choose read only or read and write,
+   enter the code and approve. Enter a code only for a connection you started yourself a
+   minute ago: someone who sends you a sign-in page started it from their account, and
+   approving it connects them.
+
+The client then appears under "Connected clients" with the host its sign-in returned to;
+revoke it there. It signs in again on its own every hour, without the code; a grant unused for
+90 days stops working. claude.ai, Claude Code, ChatGPT, Codex and Antigravity (App, CLI and IDE)
+name themselves by a client metadata document their vendor publishes, which Job Matchbook reads
+from the vendor at sign-in and keeps for a day; the Gemini app, Gemini CLI and Antigravity's
+Remote Agents register instead. Sign-in accepts only these vendors' addresses and documents and
+clients on your own computer (`localhost`); another client cannot register. Signed in and
+refreshed (2026-12-22): claude.ai and ChatGPT by their vendor's document, on a path-prefix and on
+an own-hostname public URL; the Gemini app by registration, on an own hostname. The Gemini app
+keeps one custom app per hostname: while a connector to another app on the same hostname exists,
+it reports the server as already connected and never calls Job Matchbook, so an own hostname is
+what lets it reach Job Matchbook beside another app. The vendor sees what its client reads, as with
+a key.
+
+**claude.ai with a key.** In claude.ai, Customize, Connectors, Add, "Add custom connector":
+the server URL is the public URL followed by `/mcp`, the sign-in "No sign-in", and a request
+header `authorization` whose value is `Bearer ` and the key, as
+[`claude-ai.txt`](../apps/web/templates/mcp/claude-ai.txt) shows. Make a key for this
+connector alone, and read-only if it needs no writes: Anthropic stores it, and anyone who
+has it reaches MCP from anywhere until you revoke it in Settings. Prefer the connect code
+above: a grant is limited to one client, refreshed hourly, and revoked alone. Once the port is public,
+every key is accepted from the internet, the two `ATS_API_KEY_` lines of `.env` included:
+make those long random values (`openssl rand -base64 32`), or remove them. A key made in
+Settings comes with this text filled in, the public URL included once it is saved.
+
 **3. Verify.** Ask the assistant to call `get_ats_overview`, then `get_job` on a posting
 and read its description to the last chunk with `get_job_description`. A connection
 counts as working only after you see a completed tool call. Set `TZ` in `.env` to your zone:
@@ -372,7 +493,8 @@ but not the AI provider, its keys or its caps, and it cannot confirm the profile
 | Watchlist | DB | The web Sources page (paste a careers URL, edit, remove, put back), MCP (`add_source`/`remove_source`), or the onboard-board skill for custom/browser recipes: in a coding agent (such as Claude Code or Codex) on this machine, with the checkout and Python; a hosted AI client cannot run it |
 | AI provider, models, caps and provider keys | DB | Settings, AI provider; applies from the next pass, no restart |
 | Client keys (MCP, `/api/v1/watchlist`) | DB (hashes only) | Settings, "Connect an AI client"; a revocation holds from the next request. The two `ATS_API_KEY_` lines of the root `.env`, if set, apply after a restart of the web |
-| `WEB_HOSTS`, the addresses besides localhost at which a client key can be created | root `.env` | `docker compose up -d` |
+| Public URL (hosted clients through a tunnel) | DB (`app_settings`) | Settings, "Connect an AI client"; applies from the next request. Unset, MCP answers `/mcp` alone |
+| `WEB_HOSTS`, the addresses besides localhost at which a client key can be created or the public URL set | root `.env` | `docker compose up -d` |
 | Database path (`DB_PATH`) | `apps/worker/.env`, native worker; compose sets it in the container | Required. Restart the worker; `--db` beats `DB_PATH` |
 | Downstream analysis rubric (optional) | ChatGPT/Claude task, project or accessible user-controlled document | Keep current and available to each run; memory is not a versioned config |
 | Application history and job evidence | Shared SQLite directory | Back up with SQLite-aware tools; preserve WAL sidecars |

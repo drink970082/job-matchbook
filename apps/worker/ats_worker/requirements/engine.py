@@ -5,20 +5,9 @@ import hashlib
 import json
 import re
 
-from ..profile_vocabulary import DEGREE_RANK, NEEDS_SPONSORSHIP, NO_CLEARANCE
-from .errors import ModelResponseError
-from .errors import provider_failure_category
-
+from ..profile_vocabulary import DEGREE_RANK, NEEDS_SPONSORSHIP
 from .location import location_verdict
-from .prompts import candidate_block, header_and_schema, job_block
 from .salary import check_salary
-
-NO_SPONSOR_PHRASES = (
-    "will not sponsor", "does not sponsor", "do not sponsor", "cannot sponsor",
-    "unable to sponsor", "not able to sponsor", "no visa sponsorship", "no sponsorship",
-    "without sponsorship", "not provide sponsorship", "no immigration sponsorship",
-    "must be authorized to work without sponsorship",
-)
 
 CLEARANCE_TOKENS = re.compile(
     r"clearance|top secret|\bsecret\b|\bts[.\s/-]?sci|polygraph", re.IGNORECASE)
@@ -105,294 +94,107 @@ def deterministic_gate(posting: dict, candidate: dict | None) -> dict:
         posting, candidate)
 
 
-def requirements_need_provider(posting: dict, *, extract, candidate: dict | None) -> bool:
-    """Return whether ``evaluate_requirements`` will invoke its extraction provider.
+def _needs_sponsorship(candidate: dict | None) -> bool:
+    return bool(candidate) and candidate.get("work_authorization") == NEEDS_SPONSORSHIP
 
-    The requirements queue uses this pure preflight to reserve its per-pass provider-call
-    budget. Keep it aligned with the deterministic short-circuit and checklist gate in
-    ``evaluate_requirements``; rows that need only code checks remain eligible after the hosted
-    call cap is reached.
-    """
-    if extract is None:
-        return False
-    gated = deterministic_gate(posting, candidate)
-    if gated["disqualified"]:
-        return False
-    description = str(posting.get("description") or "")
-    snippets = sponsorship_snippets(description)
-    return bool(candidate_block(candidate, snippets))
 
-def evaluate_requirements(posting: dict, *, extract=None, candidate: dict | None = None) -> dict:
-    """Check `posting` against the candidate's requirements — a cheap pass
-    (no résumé, no profile). Combines three signals into one verdict:
+def evaluate_requirements(posting: dict, *, candidate: dict | None = None) -> dict:
+    """The requirements stage: what CODE alone can decide about `posting`, with no model.
 
-      1. The LLM extraction call (`extract`) reports structured JOB facts (required
-         degree, sponsorship, clearance, pay) for whatever the candidate configured; CODE
-         (`_requirements_verdict`) applies the candidate's constraint. Skipped entirely when
-         no candidate constraints are configured OR when `extract` is None
-         (the provider `none`). A failure errs toward KEEP, never toward discard.
-      2. A deterministic intern/co-op title check, gated by `exclude_internships`.
-      3. A deterministic pycountry LOCATION gate (`location_verdict`), gated by
-         `candidate["locations"]`, matched against the board's location string.
-
-    2 and 3 run BEFORE 1 and short-circuit it: they are free and their verdict is
-    terminal, so a row they disqualify never reaches the model.
-
-    `extract(prompt, schema) -> dict` is the ENTIRE backend contract — the one step
-    that differs between the providers (registry: `ats_worker.providers`). The adapters are
-    in `requirements.backends`; run.py wires one. The provider `none` has no `extract`.
+    The title gates and the location gate, then sponsorship and citizenship where the
+    posting's wording is plain and no other sentence is left to read (`split_evidence`). What
+    needs reading (degree, clearance, pay, any other sentence about sponsorship) is asked in the
+    triage call, and `check_answers` decides it there.
 
     Returns `{"requirements": {...}, "disqualified": bool, "disqualification_reason": str}`.
     """
-    # The two CODE-only gates run FIRST, and a disqualification here returns before the
-    # model call. They cost 0.26 ms, need no provider, and their verdict already stands
-    # whatever the model says (see below), so calling the model first only bought a
-    # ~1.5s GPU round trip for a row that was already dead — 37% of the requirements queue on
-    # 2026-07-31. What is given up is the model's degree/authorization/clearance detail
-    # on a row nobody will look at, which is the same trade `run_fetch`'s pre-filter
-    # already makes by dropping bodyless rows before any call.
-    gated = deterministic_gate(posting, candidate)
-    if gated["disqualified"]:
-        return gated
+    result = deterministic_gate(posting, candidate)
+    if result["disqualified"] or not _needs_sponsorship(candidate):
+        return result
+    evidence = split_evidence(str(posting.get("description") or ""))
+    if not evidence["asked"] and not evidence["citizenship"]:
+        _record(result, "authorization", *_authorization({}, evidence))
+    return result
 
-    job = job_block(posting)
-    description = str(posting.get("description") or "")
-    # CODE retrieves the sponsorship evidence before the call and hands it to the model
-    # to LABEL. The model is never asked to find it — see `_check_authorization`.
-    snippets = sponsorship_snippets(description)
-    checklist = candidate_block(candidate, snippets)
+
+def _record(result: dict, key: str, passed: bool, note: str) -> None:
+    result["requirements"][key] = {"pass": passed, "note": note}
+    if not passed:
+        prior = result["disqualification_reason"]
+        reason = f"{key}: {note}" if note else key
+        result["disqualified"] = True
+        result["disqualification_reason"] = f"{prior}; {reason}" if prior else reason
+
+
+def check_answers(answers: dict, *, posting: dict, candidate: dict, evidence: dict,
+                  salary_range: tuple[int, int] | None) -> dict:
+    """The requirements the triage call answered facts for, in the shape of
+    `evaluate_requirements`. The model says what the posting states; CODE compares it with the
+    candidate, and every doubt the text itself raises turns a cut into a keep.
+
+    `answers` holds only what was asked: `degree` (a rank word), `clearance`,
+    `sponsorship` (one label per `evidence["asked"]`), `citizenship`, and `salary_range`, the
+    stated range the model picked (None: no range is the pay)."""
     result = {"requirements": {}, "disqualified": False, "disqualification_reason": ""}
-    provider_error = False
-    provider_error_category = None
-    if checklist and extract is not None:
-        try:
-            header, schema = header_and_schema(candidate)
-            data = extract(header + checklist + "\n" + job, schema)
-            # A BLIND response is a provider failure, not a verdict. The adapters only check
-            # that a dict came back, so a wrong model tag or a non-instruct model returns
-            # valid JSON carrying nothing. Degree and clearance then self-suppress on absent data and the
-            # sponsorship phrase floor becomes the ONLY live check — a blunt substring
-            # scan discarding JDs the model never condemned, while the breaker records a
-            # success and the degraded backend walks the whole backlog. Raising routes it
-            # through the one path that already handles a dead provider correctly.
-            # `verdict_block` decides what counts as an answer, and the SAME function
-            # supplies `_requirements_verdict`'s reader — they cannot drift apart. It accepts the
-            # flat shape the 4B emits about 1 call in 100, which is a real verdict and must
-            # not be discarded as silence. An empty `requirements` dict, `sponsorship_labels:
-            # null` and `[]` are answers too and stay on the floor, so a JD that literally
-            # says "we do not sponsor work visas" is still caught with no model data (the
-            # four tests pinning the floor hand back a well-formed `requirements` dict, and a
-            # broader check would contradict them).
-            if verdict_block(data) is None:
-                raise ModelResponseError(f"blind response, no usable verdict: {data!r:.200}")
-        except Exception as exc:  # noqa: BLE001 — exception may contain JD text
-            print("[requirements] provider error, keeping posting unchecked")
-            provider_error = True
-            provider_error_category = provider_failure_category(exc)
-        else:
-            # Outside the `try`: what our own checks raise is not the provider's failure.
-            result = _requirements_verdict(data, candidate or {}, description,
-                                     str(posting.get("job_title") or ""), snippets,
-                                     posting.get("location"))
+    text = f"{posting.get('description') or ''}\n{posting.get('job_title') or ''}"
+    if "degree" in answers:
+        _record(result, "degree", *_check_degree(answers["degree"], candidate["highest_degree"], text))
+    if _needs_sponsorship(candidate):
+        _record(result, "authorization", *_authorization(answers, evidence))
+    if "clearance" in answers:
+        needed = answers["clearance"] == "required"
+        _record(result, "clearance", not needed, "requires security clearance" if needed else "")
+    if salary_range is not None:
+        pay = check_salary(*salary_range, candidate["min_base_salary"], text, posting.get("location"))
+        if pay is not None:     # else the text leaves a doubt: no verdict on salary
+            _record(result, "salary", *pay)
+    return result
 
-    # Deterministic CODE gates (intern title + location string), hoisted into a
-    # shared helper so the fetch-time pre-filter applies the SAME verdict. No LLM.
-    # This second call can no longer CHANGE `disqualified`: anything these gates kill
-    # returned at the top. It runs to record the PASSING `location`/`internships`
-    # entries into the result's `requirements` dict, which the UI and the fallback merge read.
-    out = deterministic_requirements(result, posting, candidate)
-    # `authorization` must ALWAYS record a verdict when the candidate configured it —
-    # even when nothing was retrieved, so no clause was asked and no LLM call was made
-    # at all. An absent key reads as "not checked", and a second model vote on a
-    # disqualification would double the false-positive surface on the one check where
-    # a false positive silently deletes a real job. With no labels this is the closed-list floor, which is deterministic and cannot
-    # invent evidence — the same reason the location gate's verdict stands here too.
-    #
-    # NOT on a provider error, though. The floor is deterministic in the sense that the
-    # same JD gives the same answer, but it is BLUNT: a substring scan of the whole
-    # description that matches `without sponsorship` inside *"or are eligible to work
-    # without sponsorship, we encourage you to apply"* — an invitation. On a working
-    # backend the model's labels overrule it; on a dead one nothing does, so an Ollama
-    # outage would terminally discard exactly the postings this check was rebuilt to
-    # stop discarding. Keeping the key ABSENT here costs nothing: a provider_error row
-    # stays in progress, and the next pass checks it properly. The docstring's "a failure errs toward KEEP, never toward discard" and
-    # docs/STAGES.md section 3.8 both say this out loud.
-    if candidate and str(candidate.get("work_authorization") or "").strip() \
-            and not provider_error \
-            and "authorization" not in out.get("requirements", {}):
-        passed, note = _check_authorization(candidate.get("work_authorization"),
-                                            description, None, snippets)
-        out.setdefault("requirements", {})["authorization"] = {"pass": passed, "note": note}
-        if not passed:
-            prior = out.get("disqualification_reason") or ""
-            reason = f"authorization: {note}"
-            out["disqualified"] = True
-            out["disqualification_reason"] = f"{prior}; {reason}" if prior else reason
-    # Record that this posting was never actually checked. Keeping it is still the
-    # right per-item call (one flaky provider must not discard the queue), but the
-    # CALLER needs to tell "checked and clean" from "never checked": run_requirements reads
-    # this to store the provider error for a later retry and to detect a dead provider.
-    if provider_error:
-        out["provider_error"] = True
-        # Closed categories only; never expose provider exception text, which can echo
-        # the untrusted posting or request context.
-        out["provider_error_category"] = provider_error_category
-    return out
 
-def _degree_stated(value) -> bool:
-    """Did the model actually name a degree? Enumerates the DATA values, not the
-    no-data ones.
-
-    The "I don't know" spellings ("unknown", "n/a", "not stated", "TBD", ...) are no
-    closed set, and `_degree_rank` returns 0 for ANY unrecognized string, so treating
-    everything outside such a list as data would record a degree check from an extraction
-    that said nothing. The recognized-degree set IS closed (it is the enum
-    `requirements_stage.txt` gives the model), so testing membership in that is the only form of
-    this check that cannot rot.
-
-    Note `none` counts as DATA: `requirements_stage.txt`'s degree clause says "Use 'none' if no
-    specific degree is required", so it is a real answer, not a shrug.
-    """
-    if value is None:
-        return False  # `_norm_simple(None)` is the STRING "none" — a real answer here
-    t = _norm_simple(value)
-    if not t:
-        return False
-    return (t == "none" or "no degree" in t
-            or any(k in t for k in ("phd", "ph d", "doctora", "master", "bachelor",
-                                    "associate", "high school", "diploma", "ged")))
-
-_REQUIREMENT_KEYS = ("degree", "authorization", "clearance", "salary")
-
-def verdict_block(data) -> dict | None:
-    """The requirement dict inside a requirements response, or None if there isn't one.
-
-    Accepts BOTH shapes, and the second one is not hypothetical: the local 4B drops the
-    `requirements` wrapper on roughly 1 call in 100 and returns the requirement keys at the top
-    level, carrying a complete and correct verdict. Treating that as no-answer threw a good
-    verdict away and — once a blind response became a `provider_error` — aborted
-    `make eval-requirements` outright on the first occurrence.
-
-      {"requirements": {"degree": {...}, ...}}   the schema shape
-      {"degree": {...}, "clearance": {...}}  the flat shape, same content
-
-    None means genuinely nothing usable came back: not a dict, or a dict carrying neither a
-    `requirements` object nor any requirement key. An EMPTY `requirements` dict is an answer (the model
-    said nothing about anything), so it returns `{}` — falsy, but not None. Callers that
-    care about the difference must test `is None`.
-    """
-    if not isinstance(data, dict):
-        return None
-    if isinstance(data.get("requirements"), dict):
-        return data["requirements"]
-    if any(isinstance(data.get(k), dict) for k in _REQUIREMENT_KEYS):
-        return data
-    return None
-
-def _requirements_verdict(data: dict, candidate: dict, description: str = "",
-                    title: str = "", snippets: list[str] | None = None, location=None) -> dict:
-    """Decide disqualification from the requirements call's extracted JOB facts.
-
-    For each configured structured requirement the LLM only EXTRACTED a fact about
-    the job; here CODE applies the candidate's constraint (degree rank, sponsorship,
-    clearance). This takes the unreliable pass/fail judgment off a 4B model entirely.
-    (Location is NOT gated here — it is a deterministic pycountry gate applied
-    in `evaluate_requirements`; see `location_verdict`.) A requirement the candidate didn't
-    configure is skipped, and a key the model invents (e.g. "skills") is ignored, so a
-    skill gap can never disqualify. On missing/garbled extraction each checker errs
-    toward PASS (don't discard on absent data).
-
-    `title` joins `description` as the clearance check's EVIDENCE. Both are needed:
-    the 2026-07-27 repro matched over both, and the two grounded `degree` discards
-    the same query found (Jump Trading, "Campus AI Researcher, PhD/Postdoc") state
-    their bar in the TITLE and nowhere else.
-    """
-    result = verdict_block(data) or {}
-    clean: dict = {}
-    failures: list[str] = []
-
-    def gate(key, configured, passed, note):
-        if not configured:
-            return
-        clean[key] = {"pass": passed, "note": note}
-        if not passed:
-            failures.append(f"{key}: {note}" if note else key)
-
-    entry = lambda k: result.get(k) if isinstance(result.get(k), dict) else {}
-
-    # degree/clearance are gated on the model ACTUALLY returning a VALUE, not just on
-    # the candidate configuring the check. Both err toward pass on absent data, so
-    # materializing the key anyway makes a ran-but-blind check byte-identical to a
-    # genuinely-passed one, and the gap becomes invisible downstream.
-    # The test is the value, not the entry dict: under a strict schema the model must
-    # emit every key, so `{"degree_required": null}` is a non-empty dict that says
-    # NOTHING. Reading the dict's truthiness here would hide every blind extraction
-    # the moment the schema became strict.
-    # `authorization` deliberately still writes its key on an empty entry: it has an
-    # independent signal (NO_SPONSOR_PHRASES over the JD) and produces a real verdict
-    # with no model data at all.
-    gate("degree", bool(str(candidate.get("highest_degree") or "").strip())
-         and _degree_extracted(entry("degree")),
-         *_check_degree(entry("degree"), candidate.get("highest_degree")))
-    gate("authorization", bool(str(candidate.get("work_authorization") or "").strip()),
-         *_check_authorization(candidate.get("work_authorization"), description,
-                               entry("authorization"), snippets))
-    gate("clearance", bool(str(candidate.get("security_clearance") or "").strip())
-         and isinstance(entry("clearance").get("requires_clearance"), bool),
-         *_check_clearance(entry("clearance"), candidate.get("security_clearance"),
-                           f"{description}\n{title}"))
-
-    minimum = candidate.get("min_base_salary")
-    salary = (None if minimum is None else
-              check_salary(entry("salary"), minimum, f"{description}\n{title}", location))
-    if salary is not None:   # else the posting keeps, with no entry
-        gate("salary", True, *salary)
-
-    return {
-        "requirements": clean,
-        "disqualified": bool(failures),
-        "disqualification_reason": "; ".join(failures),
-    }
-
-def _check_degree(entry: dict, cand_degree) -> tuple[bool, str]:
-    """Fail only when the role requires a higher degree than the candidate holds.
-
-    The model EXTRACTS which levels the posting names and whether any of them is
-    actually required; CODE takes the LOWEST and compares. It used to be handed one
-    "minimum" the model had chosen — a judgment, and `make eval-requirements` measured the 4B
-    getting it wrong on 9 of 38 live discards ("PhD, or Master's degree" and "PhD
-    strongly preferred" both read as a hard PhD bar). Picking the smallest number out of
-    a list is arithmetic; asking a 4B for it was the mistake.
-    """
-    if not _flag(entry.get("degree_required")):
-        return True, ""      # preferred / desirable / equivalence accepted -> no bar
-    ranks = [_degree_rank(v) for v in _as_str_list(entry.get("degree_levels"))
-             if _degree_stated(v)]
-    if not ranks:
+def _authorization(answers: dict, evidence: dict) -> tuple[bool, str]:
+    """A refusal of sponsorship, else a bar on citizenship. An offer anywhere outranks both: the
+    two only co-occur when the posting says whom it can sponsor."""
+    asked = evidence["asked"]
+    labels = answers.get("sponsorship", [])
+    if ("offers" in labels or len(labels) != len(asked)
+            or any(_offers_sponsorship(s.lower()) for s in asked)):
         return True, ""
-    req_rank = min(ranks)
-    if req_rank > _degree_rank(cand_degree):
-        return False, f"requires {DEGREE_RANK.get(req_rank, 'a higher degree')}"
+    if evidence["refused"]:
+        return False, _NO_SPONSORSHIP_NOTE + _BY_PHRASE
+    if any(label == "refuses" and not _not_really_a_refusal(s.lower())
+           for label, s in zip(labels, asked)):
+        return False, _NO_SPONSORSHIP_NOTE
+    if evidence["citizens_only"]:
+        return False, _CITIZENS_ONLY_NOTE + _BY_PHRASE
+    if answers.get("citizenship") == "yes":
+        return False, _CITIZENS_ONLY_NOTE
     return True, ""
 
-def _degree_extracted(entry: dict) -> bool:
-    """Did the model actually ANSWER the degree question?
 
-    A blind extraction must record no verdict at all, so the gap stays visible —
-    materializing a pass badge from an extraction that said nothing
-    is the original 2026-07-23 defect. `degree_required` must be a real bool (the same
-    closed test `clearance` uses); when it says a degree IS required, at least one
-    RECOGNIZED level has to come with it, or there is nothing to compare against.
-    `degree_required: false` needs no levels — "no degree required" is a real answer.
-    """
-    required = entry.get("degree_required")
-    if not isinstance(required, bool):
-        return False
-    return (not required
-            or any(_degree_stated(v) for v in _as_str_list(entry.get("degree_levels"))))
+# "or equivalent (experience)", "in lieu of a degree": the posting takes a person without it.
+_DEGREE_OR_EXPERIENCE = re.compile(
+    r"(?:ph\.?\s?d|doctora|master|bachelor|\bB\.?[AS]\b|\bM\.?S\b|degree|diploma)[^;\n]{0,80}?"
+    r"(?:\bor\s+(?:an?\s+)?(?:\w+\s+){0,2}equivalent\b(?!\s+(?:degree|ph|doctor))"
+    r"|\bin\s+lieu\s+of"
+    r"|\bor\s+(?:\w+\s+){0,2}(?:industry|practical|work|professional|relevant)\s+experience)",
+    re.IGNORECASE)
 
-# Rules used to retrieve and classify sponsorship evidence.
-_ABBREVS = ("U.S.A.", "U.S.", "U.K.", "Inc.", "Ltd.", "Corp.", "Co.", "Ph.D.", "e.g.",
+
+# The degree question's answers, by rank (profile_vocabulary.DEGREE_RANK).
+DEGREE_ANSWERS = ("none", "high_school", "associate", "bachelor", "master", "phd")
+_RANK_OF = {degree: rank for rank, degree in DEGREE_RANK.items()}
+
+
+def _check_degree(required: str, held: str, text: str) -> tuple[bool, str]:
+    """Fail only when the lowest degree the posting accepts is above the one held, and no
+    sentence takes experience in its place."""
+    rank = DEGREE_ANSWERS.index(required)
+    if rank <= _RANK_OF[held] or any(_DEGREE_OR_EXPERIENCE.search(s) for s in _line_sentences(text)):
+        return True, ""
+    return False, f"requires {DEGREE_RANK[rank]}"
+
+
+_ABBREVS = ("U.S.C.", "C.F.R.", "U.S.A.", "U.S.", "U.K.", "Inc.", "Ltd.", "Corp.", "Co.", "Ph.D.", "e.g.",
             "i.e.", "etc.", "Mr.", "Mrs.", "Ms.", "Dr.", "Jr.", "Sr.", "vs.", "No.",
             "St.", "approx.")
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
@@ -404,21 +206,188 @@ _OFFERS_SPONSORSHIP = re.compile(
     r"are pleased to)\s+sponsor"
     r"|\b(?:offers?|offering|provides?|providing)\s+(?:full\s+|uk\s+|us\s+)?"
     r"(?:visa\s+|immigration\s+)?sponsorship"
-    r"|open to sponsor|eligible for sponsorship|will consider sponsor|\bwe sponsor\b",
+    r"|open to sponsor|eligible for sponsorship|will consider sponsor|\bwe sponsor\b"
+    # "may but is not obligated to sponsor" leaves it open (#576); "may not sponsor" does not.
+    r"|\bmay(?:,?\s+but\s+(?:is|are)\s+not\s+obligated\s+to,?"
+    r"|\s+(?!not\b|need|requir)\w+)?\s+sponsor",
     re.IGNORECASE)
 _NEGATION = re.compile(r"\b(?:not|never|cannot|can't|won't|unable|no)\b|n't", re.IGNORECASE)
 _PREFERENCE_ONLY = re.compile(
     r"(?:prioritiz\w*|prefer\w*|ideally)[^.]{0,80}"
     r"(?:sponsor|visa|right to work|work authoriz|work authoris)",
     re.IGNORECASE)
-_SPONSORSHIP_LABELS = ("refuses", "offers", "neither")
+# "may not be able to support H-1B sponsorship", "applicants may inquire about sponsorship": not a no.
+_LEFT_OPEN = re.compile(r"\bmay\s+not\s+be\s+able\s+to\b|\binquire\s+about\s+(?:visa\s+)?sponsorship",
+                        re.IGNORECASE)
+_NO_SPONSORSHIP_NOTE = "no visa sponsorship offered"
+_CITIZENS_ONLY_NOTE = "open to U.S. citizens or permanent residents only"
+# Every cut code makes by a plain wording says so: counting them is the watch on the wordings.
+_BY_PHRASE = " (matched by phrase)"
+# A `sponsor` sentence is about a visa only with such wording within one sentence of it (#576).
+# Without it the word is an executive sponsor, a sponsored event or a plan sponsor, and the
+# local model labelled some of those `refuses`. "V isa" is a broken word seen on live boards.
+_VISA_CONTEXT = re.compile(
+    r"(?i:\bv\s?isas?\b|immigra|\bh-?1-?b\b|work(?:ing)?\s+(?:authori[sz]|permit|eligib|rights?\b)"
+    r"|employment\s+(?:authori[sz]|eligib|based)"
+    r"|authori[sz](?:ed|ation)\s+to\s+(?:work|be employed)"
+    r"|(?:eligib\w*|able|right|permitted|legally|lawfully)\s+to\s+work|green[\s-]?card|citizen"
+    r"|permanent\s+residen|work\s+in\s+the\s+(?:u\.?s|united states))"
+    r"|\b(?:OPT|CPT)\b")
+# Code decides a sentence only when the WHOLE sentence, normalised by `_whole`, is one of
+# these templates (#576), each a shape the refusals and bars of the 26,853-posting pool take.
+# Every slot is a closed word list; there is no free gap. Anything else, however plain it looks,
+# is the model's: a search anywhere in the sentence cut hedges, offers and refusals scoped to a
+# group, and every exclusion added to it left another hole. Recall is the price.
+_USA = r"(?:u\.?s\.?a?|united\s+states)"
+_ROLE = r"(?:this|the)\s+(?:role|position|posting|job|opening)"
+_FOR_ROLE = r"(?:\s+for\s+" + _ROLE + r")?"
+_AT_THIS_TIME = r"(?:\s+at\s+this\s+time)?"
+_NOW_OR_LATER = (r"(?:,?\s+(?:now\s+or\s+in\s+the\s+future|(?:now|current(?:ly)?)\s+or\s+"
+                 r"(?:in\s+the\s+)?future))?")
+_KIND = r"(?:(?:visa|immigration|work\s+visa|employment\s+visa)\s+)?"
+_SPONSOR_IT = (r"(?:(?:offer|provide)\s+" + _KIND + r"sponsorship|sponsor(?:\s+(?:work\s+)?visas)?)"
+               + _FOR_ROLE + _AT_THIS_TIME + _NOW_OR_LATER)
+_REFUSAL_TEMPLATES = re.compile(
+    r"(?:please\s+note(?:\s+that)?,?\s+)?(?:unfortunately,?\s+)?(?:"
+    r"(?:visa|immigration)\s+sponsorship\s+is\s+(?:currently\s+)?not\s+"
+    r"(?:available|offered|provided)"
+    + _FOR_ROLE + _AT_THIS_TIME
+    + r"|no\s+(?:visa|immigration)\s+sponsorship\s+is\s+(?:available|offered|provided)" + _FOR_ROLE
+    + r"|" + _ROLE + r"\s+(?:is\s+not\s+eligible\s+for|does\s+not\s+(?:offer|provide))\s+" + _KIND
+    + r"sponsorship"
+    + r"|(?:we\s+are|we're)\s+(?:currently\s+)?(?:unable|not\s+(?:currently\s+)?able)\s+to\s+"
+    + _SPONSOR_IT
+    + r"|(?:we|the\s+company|this\s+employer)\s+(?:(?:do|does|will|can)\s+not"
+    r"|don't|doesn't|won't|can't|cannot)\s+(?:currently\s+)?" + _SPONSOR_IT
+    + r"|(?:(?:applicants|candidates)\s+)?(?:must\s+be\s+)?(?:legally\s+)?"
+    r"authori[sz]ed\s+to\s+work\s+in\s+"
+    r"(?:the\s+" + _USA + r"|job\s+location)(?:\s+on\s+a\s+continuing\s+and\s+permanent\s+basis)?"
+    r"\s+without\s+(?:the\s+need\s+for\s+)?"
+    r"(?:(?:visa|employer|company|immigration)\s+)?"
+    r"sponsorship" + _NOW_OR_LATER
+    + r")",
+    re.IGNORECASE)
 
+# Rules used to retrieve and classify a bar on citizenship (#572). Only a named national
+# status counts: bare `citizen` retrieves "senior citizens" and "a good citizen in our
+# monorepo" (STAGES 5.2). `U.S. person` is matched by case, or "help us personally" would be one.
+_CITIZENSHIP = re.compile(
+    r"(?i:\b(?:u\.?s\.?a?\.?|united states|american)[\s-]+(?:national\s+or\s+)?citizen(?:s|ship)?\b"
+    r"|\bcitizen(?:s|ship)?\s+of\s+the\s+(?:u\.s\.|usa?\b|united states)"
+    r"|\b(?:u\.?s\.?|united states)\s+nationals\b|\bunited states persons?\b"
+    # "of Canada", "in one of the following states" is residence in another place.
+    r"|\bpermanent residen(?:ts?|cy)\b(?!\s+(?:in|of)\s+(?!(?:the\s+)?(?:u\.?s|united states)))"
+    r"|\bgreen[\s-]?card\b)"
+    r"|\bU\.?S\.? [Pp](?:erson|ERSON)s?\b")
+# By case: "work with us" is not the country.
+_US = re.compile(r"\bU\.?S\b|\bUSA\b|(?i:united states|american|green[\s-]?card)")
+_OTHER_COUNTRY = re.compile(
+    r"\b(?:(?i:Canad\w+|Singapore\w*|Australia\w*|New Zealand|U\.?K\b|Ireland|Europe\w*|EU\b|Hong Kong"
+    r"|Japan|India|Germany|Malaysia|Switzerland|Swiss|German|Thai|Dutch|French|Greek|Filipino|Israeli)"
+    r"|[A-Z][a-z]+(?:ese|ish|ian|ean|ani|shi))\b")
+_EQUAL_OPPORTUNITY = re.compile(
+    r"regard to|regardless of|discriminat|equal[\s-](?:employment\s+)?opportunity|national origin",
+    re.IGNORECASE)
+_CITIZENSHIP_ONLY_PREFERRED = re.compile(
+    r"prefer|\ba plus\b|\bbonus\b|nice to have|desir(?:ed|able)|advantage", re.IGNORECASE)
+_CITIZENSHIP_NOT_REQUIRED = re.compile(
+    r"(?:\bnot|n't) (?:be )?(?:an? )?(?:required?|requirement|necessary|needed)\b"
+    r"|(?:\bnot|n't) (?:need|have) to be\b"
+    r"|\bno\b[^;]{0,30}citizenship require", re.IGNORECASE)
+_CITIZENSHIP_CONDITIONAL = re.compile(
+    r"citizen\w*[^;()]{0,60}\bmay\b|\bmay\b[^;()]{0,120}citizen"
+    r"|(?:eligible|able|ability|qualif(?:y|ies)) (?:to (?:obtain|receive|get|acquire)|for)[^;]{0,60}(?:authoriz|licen[sc]e)",
+    re.IGNORECASE)
+# A line that starts a list of optional items, and one that ends it. Anything else leaves the
+# list open: headings are free text, and an open list can only keep a posting.
+_OPTIONAL_HEADING = re.compile(
+    r"prefer|(?:nice|good|great)[ -]to[ -]have|\bbonus|\bplus(?:es)?\b|desir(?:ed|able)|optional"
+    r"|sets? you apart|stand out|advantage|great if|extra credit|\bideal", re.IGNORECASE)
+# "Python preferred" is an item of the list it stands in, not a heading.
+_OPTIONAL_ITEM = re.compile(
+    r"(?!.*(?:qualif|skill|experience|requirement)).+ (?:preferred|desired|(?:a|is a) plus)", re.IGNORECASE)
+_REQUIRED_HEADING = re.compile(
+    r"(?:(?:basic|minimum|required|key|job|additional|other|general|position|security|citizenship|"
+    r"clearance|eligibility|legal|export|control|itar|work|authorization|and|&) )*"
+    r"(?:requirements?|qualifications?|required|must[ -]haves?)", re.IGNORECASE)
+_STATED_AS_REQUIRED = re.compile(r"\bmust\b|\brequir|\bonly\b|restricted|limited to", re.IGNORECASE)
+_CLEARANCE_TOO = (r"(?:,?\s+and\s+(?:be\s+)?(?:eligible|able)\s+to\s+(?:apply\s+for|obtain)"
+                  r"(?:\s+and\s+(?:maintain|hold))?\s+an?\s+(?:active\s+)?(?:u\.?s\.?\s+)?"
+                  r"(?:government\s+)?"
+                  r"(?:(?:top\s+)?secret\s+|ts/sci\s+)?(?:security\s+)?clearance)?")
+_BECAUSE = (r"(?:,?\s+(?:due\s+to|pursuant\s+to)\s+"
+            r"(?:program\s+requirements?|contractual\s+obligations"
+            r"|federal\s+compliance\s+obligations))?")
+_CITIZENSHIP_TEMPLATES = re.compile(
+    r"(?:due\s+to\s+(?:the\s+nature\s+of\s+the\s+work|program\s+requirements),?\s+)?" + _USA
+    + r"\s+citizen(?:ship)?\s+(?:is\s+)?(?:required|mandatory)" + _FOR_ROLE + _BECAUSE
+    + r"|(?:(?:applicants|candidates?)\s+)?must\s+be\s+(?:an?\s+)?" + _USA
+    + r"\s+(?:citizens?|persons?)"
+    r"(?:\s+or\s+(?:an?\s+)?(?:(?:lawful\s+)?permanent\s+residents?|green\s+card\s+holders?))?"
+    r"(?:\s+as\s+defined\s+by\s+itar)?" + _CLEARANCE_TOO
+    + r"|(?:this\s+(?:role|position)\s+)?requires\s+" + _USA + r"\s+citizenship"
+    + r"|" + _USA + r"\s+citizens\s+only",
+    re.IGNORECASE)
+_CITIZENSHIP_LEFT_OPEN = re.compile(
+    r"\bif\b|\bunless\b|\bmay\b|\bmight\b|\bcertain\b|\bsome\b|\bprefer|\bplus\b|\bideal|\bdepend"
+    r"|\bnot\b|n't|\bno\b|\b(?:positions?|roles?)\s+(?:that|which|requiring)|\bencourag|\bwelcome"
+    r"|\bconsider|\bsponsor|\bvisa|\bauthori[sz]|\bpermit\b",
+    re.IGNORECASE)
 def _sentences(text) -> list[str]:
     """Split `text` into sentences without letting a known abbreviation end one."""
     t = " ".join(str(text or "").split())
     for a in _ABBREVS:                    # mask the dots so they can't end a sentence
         t = t.replace(a, a.replace(".", "\0"))
     return [s.replace("\0", ".") for s in _SENTENCE_END.split(t) if s.strip()]
+
+# What in the sentence before or after may narrow, undo or add to it, so that code leaves it to
+# the model: an exception ("That said, exceptional candidates can be considered"), any wording
+# about authorization ("H-1B transfers are welcome", "Green card holders also qualify"), an
+# opening ("also", "accept", "apply", "this applies"), a scope ("Cleared roles have these extra
+# requirements", "For PhD candidates, we can"). A heading of requirements alone is no neighbour.
+_NARROWING = re.compile(
+    r"\bexcept|\bconsider|that\s+said|\bhowever\b|\bunless\b|\bonly\b|\bsome\b|\bcertain\b"
+    r"|following|\balso\b|\baccept|\bqualif|\beligib|\bwelcome|\bappl(?:y|ies)\b"
+    r"|\b(?:requirements?|extra|additional)\b|^\W*for\b[^,]*,"
+    r"|sponsor|h-?1-?b|\b(?:TN|OPT|CPT|EAD)\b|transfer|green[\s-]?card|permanent\s+residen"
+    r"|foreign\s+nationals?|\bholders?\b|export\s+licen|u\.?s\.?\s+persons?",
+    re.IGNORECASE)
+
+def _narrows(neighbour: str) -> bool:
+    """May this neighbouring sentence or line narrow, undo or add to a template sentence?"""
+    if _REQUIRED_HEADING.fullmatch(neighbour.strip(_BULLET).rstrip(": ")):
+        return False
+    return bool(_NARROWING.search(neighbour) or _VISA_CONTEXT.search(neighbour)
+                or _CITIZENSHIP.search(neighbour))
+
+_BULLET = " \t*#-\u2022\u00b7>"
+
+def _narrowed(text) -> list[bool]:
+    """For each sentence of `_line_sentences(text)`: may something around it narrow it to some
+    roles, so that code must leave it to the model? True when the sentence before or after it
+    may narrow, undo or add to it (`_narrows`), or the line above it is a label ("Interns", "Visa
+    sponsorship:", a line of six words or fewer with no full stop) and not a heading of
+    requirements, or the line above or the last colon heading names a scope."""
+    marks, prev, heading = [], "", ""
+    for line in str(text or "").splitlines():
+        if not line.strip():
+            continue
+        head = prev.strip(_BULLET).rstrip()
+        label = (bool(head) and not _REQUIRED_HEADING.fullmatch(head.rstrip(": "))
+                 and (head.endswith(":") or (len(head.split()) <= 6 and head[-1] not in ".!?")))
+        scoped = label or _narrows(prev) or _narrows(heading)
+        marks += [scoped] * len(_sentences(line))
+        prev = line
+        if line.rstrip(" \t*").endswith(":"):
+            heading = line
+    sents = _line_sentences(text)
+    return [m or any(_narrows(n) for n in sents[max(0, i - 1):i] + sents[i + 1:i + 2])
+            for i, m in enumerate(marks)]
+
+def _line_sentences(text) -> list[str]:
+    """`_sentences` per line: a line break ends a sentence too, since a list item often has no
+    full stop, and as one sentence a whole list would share one item's "may" or "but"."""
+    return [s for line in str(text or "").splitlines() for s in _sentences(line)]
 
 def sponsorship_snippets(description) -> list[str]:
     """Every sentence naming `sponsor`, plus one neighbour each side.
@@ -437,9 +406,105 @@ def sponsorship_snippets(description) -> list[str]:
     deleting a posting the candidate can apply to. Per-sentence labels let "any `offers`
     keeps" see the offer. Repeating a neighbour costs a few hundred prompt chars.
     """
-    sents = _sentences(description)
-    return [" ".join(sents[max(0, i - 1):i + 2])
-            for i, s in enumerate(sents) if _SPONSOR.search(s)]
+    return [window for _, window, _ in _sponsorship_hits(description)]
+
+def _sponsorship_hits(description) -> list[tuple[str, str, bool]]:
+    """(centre sentence, window, narrowed by `_narrowed`) per retrieved `sponsor` sentence.
+    Retrieved only with visa, immigration or work-authorization wording in the window (#576),
+    or a plain offer, so an unrelated sense never reaches the model, and
+    no offer is lost."""
+    sents, scopes = _line_sentences(description), _narrowed(description)
+    hits = []
+    for i, s in enumerate(sents):
+        if not _SPONSOR.search(s):
+            continue
+        window = " ".join(sents[max(0, i - 1):i + 2])
+        if _VISA_CONTEXT.search(window) or _offers_sponsorship(s.lower()):
+            hits.append((s, window, scopes[i]))
+    return hits
+
+def _whole(sentence: str) -> str:
+    """The sentence a template must match whole: no bullet, no full stop, one space."""
+    return " ".join(sentence.replace("\u2019", "'").strip(_BULLET).rstrip(" .;!").split())
+
+def _refused_by_code(sentence: str, window: str, narrowed: bool = False) -> bool:
+    """Is this sentence, whole, a plain refusal with nothing around it that may narrow it? The
+    two keep-direction vetoes read the window, as they do over a `refuses` label."""
+    return (not narrowed and bool(_REFUSAL_TEMPLATES.fullmatch(_whole(sentence)))
+            and not _not_really_a_refusal(window.lower().replace("\u2019", "'")))
+
+def _citizens_only_by_code(sentence: str, following: str = "", narrowed: bool = False) -> bool:
+    """Is this sentence, whole, a U.S. status stated as a hard condition, with nothing around
+    it that may narrow it? The sentence after it may also undo it ("This is not required")."""
+    return (not narrowed and bool(_CITIZENSHIP_TEMPLATES.fullmatch(_whole(sentence)))
+            and not _CITIZENSHIP_LEFT_OPEN.search(following.replace("\u2019", "'")))
+
+def split_evidence(description) -> dict:
+    """What code retrieved from `description`, and what of it code decides (#576).
+
+    `refused`: the sponsorship windows whose sentence refuses in a plain wording; `asked`: the
+    other sponsorship windows, which the model labels. `citizens_only`: a sentence states a U.S.
+    status as a hard condition; then the model is asked nothing about citizenship
+    (`citizenship` empty), since one bar is enough. Else `citizenship` holds the windows the
+    model is asked about."""
+    refused, asked = [], []
+    for sentence, window, scoped in _sponsorship_hits(description):
+        (refused if _refused_by_code(sentence, window, scoped) else asked).append(window)
+    hits = _citizenship_hits(description)
+    citizens_only = any(_citizens_only_by_code(sentence, window.partition(sentence)[2], scoped)
+                        for sentence, window, scoped in hits)
+    return {"refused": refused, "asked": asked, "citizens_only": citizens_only,
+            "citizenship": [] if citizens_only else list(dict.fromkeys(w for _, w, _ in hits))}
+
+def citizenship_snippets(description) -> list[str]:
+    """Every sentence naming U.S. citizenship, permanent residence or a "U.S. person", with
+    the +/-1 window of `sponsorship_snippets`.
+
+    A line break ends a sentence here: the bar is often a bullet with no full stop, and as one
+    sentence the whole list would share one bullet's "preferred". A bare "US citizenship" in a
+    list of optional items is left out by code: the window may not reach the list's heading."""
+    return list(dict.fromkeys(window for _, window, _ in _citizenship_hits(description)))
+
+def _citizenship_hits(description) -> list[tuple[str, str, bool]]:
+    """(centre sentence, window, narrowed by `_narrowed`) per retrieved citizenship sentence; see
+    `citizenship_snippets`."""
+    sents, optional, in_optional = [], [], False
+    for line in str(description or "").splitlines():
+        head = line.strip(" \t*#-\u2022\u00b7:")
+        # A line with a colon at its end is a heading at any length; another must look like one.
+        colon = line.rstrip(" \t*").endswith(":")
+        if ((colon or (len(head.split()) <= 6 and not re.search("[,;]", head)))
+                and not _CITIZENSHIP.search(head)):
+            if _OPTIONAL_HEADING.search(head) and (colon or not _OPTIONAL_ITEM.fullmatch(head)):
+                in_optional = True
+            elif (_REQUIRED_HEADING.fullmatch(head)
+                  or colon and re.search(r"(?:requirement|qualification)s?$", head, re.IGNORECASE)):
+                in_optional = False
+        for s in _sentences(line):
+            sents.append(s)
+            optional.append(in_optional)
+    scopes = _narrowed(description)
+    return [(s, " ".join(sents[max(0, i - 1):i + 2]), scopes[i]) for i, s in enumerate(sents)
+            if _CITIZENSHIP.search(s) and not _no_citizenship_bar(s, "".join(sents[i + 1:i + 2]))
+            and not (optional[i] and not _STATED_AS_REQUIRED.search(s))]
+
+def _no_citizenship_bar(sentence: str, following: str) -> bool:
+    """Is this sentence no bar by its own words? Every test here can only keep a posting.
+
+    It reads the sentence and not the window, or a neighbour's "preferred" would hide a real
+    bar. A preference counts only in the clause that names the status, or before a colon."""
+    if re.search(r"(?:\b(?:is|are|be|not|or|and)|,)$", sentence):     # a hard-wrapped line
+        sentence = f"{sentence} {following}"
+    sentence = sentence.replace("\u2019", "'")
+    if _EQUAL_OPPORTUNITY.search(sentence) or _CITIZENSHIP_CONDITIONAL.search(sentence):
+        return True
+    if _OTHER_COUNTRY.search(sentence) and not _US.search(sentence):
+        return True
+    clauses = [c for c in sentence.split(";") if _CITIZENSHIP.search(c)]
+    clauses.append(sentence.partition(":")[0] if ":" in sentence else "")
+    wrapped = f"{sentence} {following}" if following[:1].islower() and sentence[-1:] not in ".!?" else ""
+    return any(_CITIZENSHIP_ONLY_PREFERRED.search(c) or _CITIZENSHIP_NOT_REQUIRED.search(c)
+               for c in clauses) or bool(_CITIZENSHIP_NOT_REQUIRED.search(wrapped))
 
 def _not_really_a_refusal(text: str) -> bool:
     """Keep-direction vetoes over a snippet the model labelled `refuses`.
@@ -447,7 +512,7 @@ def _not_really_a_refusal(text: str) -> bool:
     Both can only overturn a refusal, never create one, so a wrong veto sends a posting on
     to triage while the error it prevents silently deletes a job.
     """
-    return _offers_sponsorship(text) or bool(_PREFERENCE_ONLY.search(text))
+    return bool(_offers_sponsorship(text) or _PREFERENCE_ONLY.search(text) or _LEFT_OPEN.search(text))
 
 def _offers_sponsorship(text: str) -> bool:
     """Does this snippet affirmatively OFFER sponsorship?
@@ -463,103 +528,6 @@ def _offers_sponsorship(text: str) -> bool:
         return False
     return not _NEGATION.search(text[max(0, offer.start() - 14):offer.start()])
 
-def _check_authorization(cand_auth, description: str = "",
-                         entry: dict | None = None,
-                         snippets: list[str] | None = None) -> tuple[bool, str]:
-    """Fail only when the candidate needs sponsorship AND the JD refuses it.
-
-    RETRIEVE-THEN-CLASSIFY (2026-07-28). CODE retrieved the `sponsor` sentences
-    (`sponsorship_snippets`) and put them in the prompt; the model returned one label per
-    snippet; CODE decides here. Any `offers` KEEPS — an offer anywhere outranks a refusal,
-    because the two only co-occur when the posting is describing who it can sponsor.
-    Otherwise any `refuses` discards. Silence keeps.
-
-    **Hallucination is structurally impossible, not verified against.** The model labels
-    text the code handed it; it never supplies text. That retires `_quote_in` rather than
-    strengthening it, and `_OFF_TOPIC_QUOTE` with it — an EEO line is simply `neither` to
-    a classifier, so no pattern has to anticipate every innocent sentence in English.
-
-    Two regex vetoes survive, both DEMOTED to keep-direction only (`_not_really_a_refusal`):
-    a `refuses` label on a snippet that plainly OFFERS, or that is only a PREFERENCE, is
-    overruled. Neither can create a disqualification. The design note expected all three
-    old vetoes to become unnecessary once a classifier read the sentence; `_OFF_TOPIC_QUOTE`
-    did, and these two did not — measured, not assumed.
-
-    Every uncertainty resolves toward KEEP, because a discarded row is reviewed by nobody
-    while a miss reaches the human: a label count that does
-    not match the snippet count means the model answered a different question, so the
-    check is dropped.
-
-    Floor: `NO_SPONSOR_PHRASES` runs only when there is no answer to read — the provider
-    `none`, `sponsorship_labels` null or missing, or no snippet retrieved. A provider error
-    skips it: `evaluate_requirements` then never calls this function (STAGES 3.8). Silence
-    and a miscounted answer are deliberately NOT the same thing: a model that returned
-    labels answered the question, and letting a bad *count* fall through to a blunt
-    substring scan of the whole description is where BOTH long-standing IMC false
-    positives came from (`without sponsorship` matching inside *"or are eligible to work
-    without sponsorship, we encourage you to apply"* — an invitation). The floor can only
-    ever ADD a disqualification, never veto a model pass.
-    """
-    if cand_auth != NEEDS_SPONSORSHIP:
-        return True, ""
-    snippets = list(snippets or [])
-    raw = (entry or {}).get("sponsorship_labels")
-    labels = [str(v).strip().lower() for v in _as_str_list(raw)]
-    # "The model answered" is NOT the same as "labels is non-empty". `sponsorship_labels`
-    # is `["array", "null"]` in REQUIREMENTS_SCHEMA, so `[]` is a legal answer and a very
-    # plausible 4B one ("none of these are about sponsorship") — and it is a COUNT
-    # MISMATCH whenever a snippet was retrieved, not silence. Reading it as silence sent
-    # it to the floor, which is the one path the whole retrieve-then-classify design
-    # exists to close.
-    answered = bool(labels) or isinstance(raw, list)
-    if labels and len(labels) == len(snippets) and all(
-            v in _SPONSORSHIP_LABELS for v in labels):
-        pairs = list(zip(labels, snippets))
-        if any(v == "offers" for v, _ in pairs):
-            return True, ""
-        refusals = [s for v, s in pairs if v == "refuses"]
-        if refusals and not all(_not_really_a_refusal(s.lower()) for s in refusals):
-            return False, "no visa sponsorship offered"
-        return True, ""
-    if answered and snippets:
-        # The model DID answer, just not in a usable shape (wrong count, off-vocabulary,
-        # or an empty array against a non-empty snippet list). That is not the same as
-        # silence, and it must not fall through to the floor: both long-standing IMC
-        # false positives came from exactly this path, where a miscounted answer let the
-        # closed list scan the whole description and match "without sponsorship" inside
-        # an invitation to apply.
-        # `and snippets` is load-bearing: with NOTHING retrieved there is no question to
-        # have answered, so `[]` is the correct empty answer and the floor is the whole
-        # verdict — that is the documented silence path, not a bad count.
-        return True, ""
-    # The floor (STAGES 3.9): a live reply with no labels (`sponsorship_labels` null or
-    # missing) reaches it and can cut, and is not a `provider_error`. It is an independent
-    # deterministic signal, like the location gate; four tests pin it. Every phrase contains
-    # "sponsor" and a snippet is retrieved around every sentence that does, so it can match
-    # only when a snippet was retrieved and no label came back, or with the provider `none`.
-    text = " ".join((description or "").lower().split())
-    if any(phrase in text for phrase in NO_SPONSOR_PHRASES):
-        # Its own note: the count of these cuts is the only watch on the phrase list.
-        return False, "no visa sponsorship offered (matched by phrase)"
-    return True, ""
-
-def _check_clearance(entry: dict, cand_clearance, evidence: str = "") -> tuple[bool, str]:
-    """Fail only when the candidate has no clearance, the role requires one, AND the
-    JD text actually says so.
-
-    `evidence` is the JD description plus the job title, and the `CLEARANCE_TOKENS`
-    check over it is the EVIDENCE FLOOR: a bare `requires_clearance: true` with no
-    clearance word anywhere in the posting is the model conflating the engineering
-    domain ("security") with the government credential, measured at 20 of 24 live
-    discards. Defaults to `""` so an un-threaded caller KEEPS rather than discards --
-    this guard can only turn a discard into a keep, never the reverse.
-    """
-    if cand_clearance != NO_CLEARANCE:
-        return True, ""  # candidate holds a clearance -> assume sufficient
-    if _flag(entry.get("requires_clearance")) and CLEARANCE_TOKENS.search(evidence or ""):
-        return False, "requires security clearance"
-    return True, ""
-
 def _is_non_fulltime(title: str) -> bool:
     """Contract/part-time/temporary named as the title's employment type (see above)."""
     t = str(title or "").strip()
@@ -571,58 +539,3 @@ def _is_non_fulltime(title: str) -> bool:
 def _is_internship(title: str) -> bool:
     """Whole-word intern/internship/co-op match on the job title."""
     return bool(_INTERN_TITLE.search(title or ""))
-
-def _norm_simple(value) -> str:
-    """Lowercase, drop punctuation, collapse spaces — for loose token matching."""
-    return " ".join(str(value).strip().lower().replace("-", " ").replace(".", " ").split())
-
-def _degree_rank(value) -> int:
-    """Rank a degree name (substring match, so 'Bachelor's or higher' -> 3)."""
-    t = _norm_simple(value)
-    if not t or "none" in t or "no degree" in t:
-        return 0
-    if "phd" in t or "ph d" in t or "doctora" in t:
-        return 5
-    if "master" in t:
-        return 4
-    if "bachelor" in t:
-        return 3
-    if "associate" in t:
-        return 2
-    if "high school" in t or "diploma" in t or "ged" in t:
-        return 1
-    return 0
-
-# Shared shape coercion for the model's list fields (degree levels, sponsorship labels).
-def _as_str_list(value) -> list[str]:
-    """Coerce the model's keyword field to a flat list of strings.
-
-    Tolerates a bare string (wrapped) and one level of nesting (flattened) so a
-    slightly-off shape doesn't silently drop keywords that the UI
-    relies on.
-    """
-    if value is None:
-        return []
-    if isinstance(value, str):
-        return [value] if value.strip() else []
-    if not isinstance(value, list):
-        return []
-    out: list[str] = []
-    for v in value:
-        if isinstance(v, list):
-            out += [str(x) for x in v]
-        else:
-            out.append(str(v))
-    return out
-
-def _flag(value) -> bool:
-    """Truthy for real bools, 1/0, and the strings true/yes/1/required."""
-    if value is None:
-        return False
-    if isinstance(value, bool):
-        return value
-    if isinstance(value, (int, float)):
-        return value != 0
-    if isinstance(value, str):
-        return value.strip().lower() in {"true", "yes", "1", "required"}
-    return False

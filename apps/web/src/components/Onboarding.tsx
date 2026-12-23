@@ -39,24 +39,25 @@ export function Onboarding({ steps, intake, wouldCut = null, profileVersion }:
                             give it. Everything below also works here without one.
                         </p>
                     </Step>
-                    <Step done={steps.requirements} title={<>Fill in your candidate profile in <Link className="underline" href="/settings">Settings</Link></>}>
-                        The requirements stage cuts a posting that fails one of your requirements, before triage reads it.
+                    <Step done={steps.requirements && steps.triage} title={<>Say what you need and what you want in <Link className="underline" href="/settings">Settings</Link></>}>
+                        <p>
+                            What you need: at least one requirement, such as your places, work authorization or
+                            highest degree. A posting that states it fails one is cut.
+                        </p>
+                        <p>
+                            What you want: at least one target role, and in Open to all other work you would accept. A
+                            posting whose main work is in neither list can be cut. If you want an experience cut, set
+                            the most years of experience a posting may require.
+                        </p>
                     </Step>
                     <Step done={steps.sources} title={<>Add at least one company board in <Link className="underline" href="/sources">Sources</Link></>} />
-                    <Step done={steps.triage} title={<>Set up triage in <Link className="underline" href="/settings">Settings</Link></>}>
-                        Add target roles to your profile, and to Open to all other work you would accept: a posting
-                        whose main work is in neither list can be cut. If you want an experience cut, set the most years
-                        of experience a posting may require. Triage then reads each posting that passed your
-                        requirements against them and keeps or cuts it. Without a target role, those postings wait,
-                        in progress.
+                    <Step done={steps.provider} title={<>Choose one AI provider in <Link className="underline" href="/settings">Settings</Link></>}>
+                        One provider and, if it needs one, its key: it reads each new posting against your profile.
+                        The worker fetches without one, but you need it before you can confirm your profile.
                     </Step>
                     <Step done={steps.first_fetch} title="Wait for the first fetch">
                         <p>The worker fetches your boards on its next pass; postings then show under Jobs.</p>
                         <div className="mt-2"><RunPassButton /></div>
-                    </Step>
-                    <Step done={steps.provider} title={<>Choose the AI provider in <Link className="underline" href="/settings">Settings</Link></>}>
-                        The default provider serves both the requirements stage and triage. The worker fetches
-                        without one, but you need it before you can confirm your profile.
                     </Step>
                     <Step done={steps.confirmed} title="Review what your profile lets through, then confirm it">
                         <p>

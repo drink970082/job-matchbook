@@ -1,8 +1,8 @@
 # Evaluation policy
 
 Evaluation protects the capability being changed; it is not a requirement to assess the
-whole database. The model-backed stages are the requirements stage and the
-triage stage. [STAGES](STAGES.md) holds their contracts and the measured constraints
+whole database. The one model call a posting gets is the
+triage stage's. [STAGES](STAGES.md) holds their contracts and the measured constraints
 on LLM judges. [DEVELOPMENT](DEVELOPMENT.md#5-verify-gate--evidence-not-assertion) owns
 verification for code changes.
 
@@ -12,8 +12,8 @@ verification for code changes.
 |---|---|
 | Documentation only | Relative links, accurate current/target distinctions and privacy/diff checks; no model run |
 | Fetch/MCP/UI/write API with unchanged judgment | Applicable hermetic worker/web/integration tests and runtime behavior; no model run |
-| Requirements stage: model, effort, prompt or verdict policy | Representative requirements facts, repeated draws, false-disqualification and recall report, explicit backend/model/effort/version |
-| Triage stage: question packs, the triage context rendering, model or verdict rule | Hermetic `tests/test_triage.py` plus a fresh proxy measurement on real candidates: cut rate, real applications cut (must stay 0), required-experience agreement against a blind review, observed cost. Nothing re-queues: the change applies only to postings evaluated afterwards, and stored verdicts stay under the old rule |
+| A requirement question or check: its text, the model, or how code reads the answer | `make eval-requirements` on that provider: repeated draws, zero false disqualification in any draw, recall reported |
+| The preference or years question, the profile rendering, the model or the verdict rule | Hermetic `tests/test_triage.py` plus a fresh measurement on real postings: wrong cuts on preference, cuts found, real applications cut (must stay 0), flips between draws, observed cost. Nothing re-queues: the change applies only to postings evaluated afterwards, and stored verdicts stay under the old rule |
 
 Unit/integration tests, parser/identity checks, isolation, privacy, circuit breaking and
 schema checks remain required where applicable. A model evaluation is not a substitute.
@@ -22,12 +22,12 @@ before spending subscription allowance or money. Hermetic checks need no provide
 
 ## The triage stage's evidence
 
-The native triage backend rests on a model-proxy measurement, not human truth. The figures in
-[STAGES](STAGES.md) section 5.6 are for an earlier text, another context and other questions
-asked beside it; both questions as they are asked now were checked on a private sample before
-release, on the native backend. There is no committed corpus and no `make` target for either.
-The `extract` backend is unmeasured. A change to a question's text, to the rendered fields or to
-the number of questions owes the measurement in the table above. A re-measurement includes
+[STAGES](STAGES.md) section 5.9 has the figures: JEV, `gpt-5.6-luna` and `gpt-6-luna` cut nothing wrongly on a
+requirement, and `qwen3.5:4b` did. They rest on the agreement of two strong models, not on human
+truth, and postings where those two disagree are left out. The profiles were invented, over several
+fields, degrees and work authorizations; the postings are real and private, and no `make` target
+reruns that part. Any other model is unvalidated. A change to a question's text or to the rendered fields
+owes the measurement in the table above. A re-measurement includes
 postings with a floor per degree ("BS + 5 years or MS + 3 years"), read for a bachelor's and for a master's: hermetic tests check only
 that the request carries the degree and the rule, not which route the model picks.
 Ordering the kept postings is not a product goal.
@@ -41,21 +41,21 @@ Ordering the kept postings is not a product goal.
 
 Tool paths are relative to `apps/worker/tools`. The eval corpora are gitignored, so a
 fresh clone can run neither `eval-requirements` nor `--selftest`, and CI runs neither. The tool
-builds the requirements stage with the production `make_extractor` and `evaluate_requirements`, and
-on `codex` with the worker's default effort (`medium`), or `REQUIREMENTS_EVAL_EFFORT`, never the CLI's own. It takes its
+asks through the production `triage.judge` and `triage.judge_extract`, every question a pass would
+ask, and on `codex` with the worker's default effort (`medium`), or `REQUIREMENTS_EVAL_EFFORT`, never the CLI's own. It takes its
 provider from its own environment, never from the stored settings:
 `REQUIREMENTS_EVAL_OLLAMA_MODEL` / `REQUIREMENTS_EVAL_MODEL` (unset is the backend's default, as
-in a pass), `PROVIDER_API_BASE_URL` / `PROVIDER_API_KEY` for `api`, and `OLLAMA_HOST`. The report header
+in a pass), `PROVIDER_API_BASE_URL` / `PROVIDER_API_KEY` for `api`, `OPENROUTER_API_KEY` for `openrouter-native`, and `OLLAMA_HOST`. The report header
 names the model and effort actually used.
 
 `REQUIREMENTS_EVAL_MIN_SALARY` sets the candidate's minimum salary. A change of the salary
 clause or check owes a run without it and one with it, K=3 calls per row: 309 calls over the 103
 corpus rows, and 426 with a minimum, which adds the 39 synthetic postings of
-`tests/fixtures/salary_cases.jsonl`. Without it the prompt is the one a profile with no minimum gets,
-and corpus rows drawn for `salary` are skipped. With it every row is asked about pay.
+`tests/fixtures/salary_cases.jsonl`. Without it corpus rows drawn for `salary` are skipped. With it every row that writes a range below the
+minimum is asked about pay, whatever it was drawn for.
 
 - **Use 160000.** The synthetic cases are made for it, and corpus ranges lie on both sides of it.
-  The number is not in the prompt, so another one measures the same extraction.
+  The number is not in the question, but it decides which rows are asked: only a range below it.
 - **A run with a minimum is `NOT MEASURED` (exit 2), never a pass**, when no row could be cut on salary
   or none of those was, and while a corpus row names pay, or was cut on salary, with no `salary_top`
   label. The report gives the reason and lists those rows for a person to read and label. A false cut is still `FAIL` (exit 1).
@@ -68,10 +68,9 @@ Private corpora are gitignored and host-local. Counts describe the recorded arti
 not a freshly audited copy on every host; read and validate the actual file before
 proposing or spending on a run. Never repair ID-only labels by fuzzy title remapping.
 
-- **Requirements facts:** 103 real-JD excerpts with fixed candidate facts. A K=3 comparison
-  has local qwen3.5:4b at 7 false disqualifications (recall 31/37) and Codex
-  gpt-5.6-luna, at effort `medium` with no minimum salary, at 0 (recall 29/37, flip 2; [STAGES](STAGES.md)
-  section 5). The candidate holds a master's, so what a degree clause costs a user with a
+- **Requirements facts:** 103 real-JD excerpts with fixed candidate facts. In three draws JEV has 0
+  false disqualifications and no flip (recall 32/37; 10 of 11 salary cuts). `qwen3.5:4b` answered
+  only part of the corpus and cut 3 rows wrongly, all on degree. The candidate holds a master's, so what a degree clause costs a user with a
   bachelor's is not measured. One passing run is insufficient; use repeated draws.
   Its conventions are load-bearing for every row added:
   - The clearance half can fail only because 14 golden-`false` rows carry a clearance

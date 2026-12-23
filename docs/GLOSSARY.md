@@ -6,7 +6,11 @@ it, or list it under "Not yet renamed" with the issue that will.
 
 ## Collection
 
-- **source**: where postings come from. A watchlist board or a feed.
+- **source**: where postings come from. A watchlist board or a feed. A posting an AI client
+  added (`add_posting`) from a URL on no board we read has the source `client`: no source lists
+  it, so nothing closes it. One whose URL names its board has that board's source.
+- **repeat**: another kept posting of the same title at the same company. Often another place or team, so it is
+  shown beside the newest one, never dropped.
 - **watchlist**: the boards the user chose. One board per row.
 - **board**: one company's job listing on one platform.
 - **adapter**: the code that reads one platform.
@@ -35,24 +39,22 @@ it, or list it under "Not yet renamed" with the issue that will.
   both kinds of row as context.
 - **requirement**: a fact the candidate cannot change: location, work authorization and
   sponsorship, degree, clearance, years of experience; or a limit the user sets: the minimum
-  salary. The requirements stage checks all but the years: the triage stage cuts on those.
+  salary. Code compares each with what the posting states; what needs reading is read in triage's call.
 - **preference**: what the candidate wants: target roles, what they are open to, what they
   are not interested in.
-- **requirements stage**: cuts a stored posting that fails a requirement. Facts are
-  extracted from the posting text; code decides.
-- **triage stage**: a keep or cut judgment against the preferences and the maximum required
-  years.
+- **requirements stage**: cuts a stored posting that code alone can see fails a requirement. It
+  calls no model.
+- **triage stage**: the one model call a posting gets, and the keep or cut that follows: the
+  requirements that need reading, the maximum required years and the preferences.
 - **maximum required years**: the most years of experience a posting may require, as the user
   states it (`max_required_years`). Unset is no experience cut; 0 cuts every posting that
   requires any.
 - **minimum salary**: the lowest annual base salary in USD the user accepts (`min_base_salary`).
   Unset is no salary check. It cuts only a posting that states an annual base pay range in USD
   whose top is below it.
-- **provider**: the model service a stage calls. JEV is a triage provider.
-- **default provider**: the provider both stages use unless a stage has its own.
-- **call cap**: the most provider calls the requirements stage makes in one pass. Unset is
-  no cap.
-- **spend cap**: the most a pass spends on the triage provider, in dollars. Unset is no cap.
+- **provider**: the one model service the user sets, which triage calls: JEV, a model that only
+  picks among given answers, or a language model.
+- **spend cap**: the most a pass spends on the provider, in dollars. Unset is no cap.
 - **verdict**: what a stage stores for one posting: its decision and its reasons. Never a
   score and never an order.
 - **cut**: a stored posting eliminated by the requirements stage, the triage stage or the
@@ -62,8 +64,8 @@ it, or list it under "Not yet renamed" with the issue that will.
   own cut held it there, it returns to the product's verdict.
 - **override**: the human's stored decision over the product's verdict: `kept` or `cut`. A cut
   the human makes stores one; a rescue stores one, or removes the human's own cut.
-- **confirmation**: the user accepting the candidate profile. It needs a default provider. Before
-  it nothing is cut and no model stage runs.
+- **confirmation**: the user accepting the candidate profile. It needs a provider. Before
+  it nothing is cut and no model is called.
 
 ## State
 
@@ -80,8 +82,8 @@ application is in no state.
   product learns of it. A posting triage gave up on is kept with the reason `triage_given_up`.
   - **given up**: a stage's outcome on a posting it failed on for good. Triage: the request
     is too large, or three counted attempts failed; the posting is kept. The requirements
-    stage: three counted attempts failed; only the deterministic checks decide, the reason
-    `requirements_given_up` says no model checked the requirements, and triage judges it.
+    stage: its checks failed on the posting; triage still judges it, and the reason
+    `requirements_given_up` says that not every requirement was checked.
     Never a provider outage.
 - **cut**: see above.
 - **closed**: the source no longer lists it.
@@ -119,7 +121,21 @@ application is in no state.
 - **client key**: the secret an AI client sends to connect, with the scope `read` or
   `read_write`. Made and revoked in Settings, or a line of `.env`. The key of a provider is a
   **provider key**.
-- **connected client**: one row of the list in Settings of what can connect: a client key.
+- **grant**: one approval of an AI client that signs in with OAuth instead of sending a client key,
+  with the scope `read` or `read_write`, for one public URL. Listed and revoked in Settings. While
+  the public URL differs from that one, or is not set, the grant is inactive: not revoked, and it
+  works again if that URL comes back.
+- **public URL**: the https address at which a tunnel the user runs exposes MCP to clients that call
+  from their vendor's cloud: an origin of its own, or a path prefix on a hostname another app owns.
+  Unset, OAuth is off.
+- **connect code**: the one-time code Settings makes for approving a grant: the sign-in page of a
+  hosted AI client asks for it in place of a login. One is live at a time, for 10 minutes, and works
+  once.
+- **connected client**: one row of the list in Settings of what can connect: a client key or a
+  grant.
+- **client metadata document**: the JSON an AI vendor publishes to describe its OAuth client; the
+  client signs in with the document's URL as its client id (CIMD) instead of registering. Read only
+  from the vendors' own URLs, and kept a day.
 - **AI client**: the user's assistant (Claude, ChatGPT). It reads the remaining set over
   MCP and analyzes it. It does not own elimination.
 

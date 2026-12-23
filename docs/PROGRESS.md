@@ -14,8 +14,8 @@ These references reserve unfinished work; they do not claim the branches are cur
 executing or establish merge readiness. Inspect actual refs/worktrees and coordinate
 before changing them. No older research authorization schedules new provider calls.
 
-None.
-
+- [#595](https://github.com/drink970082/job-matchbook/issues/595), `feat/mcp-list-guidance`: how to
+  show postings, sent with the list. Left after it: ask the same question in the ChatGPT and Gemini apps once deployed.
 
 ## Do next — the pick order
 
@@ -23,9 +23,6 @@ None.
    [the closure note](specs/2026-12-05-closure-coverage-research.md): iCIMS by its 410, once its
    hosts answer and it is measured again (F); Workday by absence on browser-read lists (I) and
    its S22 403 (J), after a week of passes.
-2. [#421](https://github.com/drink970082/job-matchbook/issues/421): OAuth sign-in for hosted
-   AI clients, [approved design](specs/2026-12-18-mcp-oauth.md), after #329. First step: check
-   that the hosted clients accept a port other than 443.
 
 Still owed from finished epics: #273's week of passes after a deploy (#229).
 
@@ -40,10 +37,10 @@ None.
 
 ## Extension candidates
 
-The direction's X1-X7: employer-level sponsorship data, the application form's
-authorization questions, separate OPT and H-1B verdicts, LinkedIn exploration,
-single-posting import by URL, more community list feeds, a remaining-set export for
-non-MCP consumers. None is selected.
+The direction's X1-X4, X6 and X7: employer-level sponsorship data, the application form's
+authorization questions, separate OPT and H-1B verdicts, LinkedIn exploration, more community
+list feeds, a remaining-set export for non-MCP consumers. None is selected; X5 (single-posting
+import) is.
 
 ## Current implementation limitations
 
@@ -54,15 +51,18 @@ non-MCP consumers. None is selected.
   MCP does not add custom boards.
 - Fetch applies candidate/title gates before the agent sees the data. Existing dedup
   ignores repeated source/external IDs rather than generally refreshing their JDs.
+- A posting an AI client added (`add_posting`) from a Workday, iCIMS, Pinpoint, Phenom, Jobvite
+  or recipe URL is a `client` posting: nothing closes it, and a later collection of its
+  board stores it a second time.
 - Closure (SPEC §7.1) never closes browser or icims boards, a custom board whose recipe does not
   set `complete_list`, a Workday posting behind the bot wall, or a legacy row with no
   `company_slug` that no watched board has listed since (#329).
 - Imported/manual applications may have no posting link. Deduplicate against the
   applications table, not only `application_id`.
-- Triage on any provider but `openrouter-native` (`extract`) is unmeasured and has no shadow mode: every posting triaged
-  while it runs keeps that verdict for good (nothing re-evaluates). Do not switch
-  production to it before a measurement path exists.
-- Model-stage quality remains bounded by corpus provenance.
+- A provider and model outside STAGES section 5.9 is unmeasured, and there is no shadow mode: every posting triaged
+  while it runs keeps that verdict for good (nothing re-evaluates). Through its CLI, `claude-code`
+  was tried on 8 postings only.
+- Model quality remains bounded by corpus provenance.
   These limitations matter for judgment changes, not as blockers for unrelated work.
 
 ## Evaluation and cost

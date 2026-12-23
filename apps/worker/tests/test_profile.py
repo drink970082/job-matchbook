@@ -5,9 +5,9 @@ import json
 
 import pytest
 
-from ats_worker import profile, requirements
-from ats_worker.requirements.engine import _degree_rank
-from tests._helpers import FIXTURES, bootstrap_db, write_profile
+from ats_worker import profile, requirements, triage
+from ats_worker.requirements.engine import DEGREE_ANSWERS, _RANK_OF
+from tests._helpers import FIXTURES, bootstrap_db, make_posting, write_profile
 from ats_worker import db
 
 CASES = json.loads((FIXTURES / "candidate-profile-cases.json").read_text())
@@ -25,10 +25,19 @@ def test_from_row_refuses_what_the_web_refuses(case):
         profile.from_row({case["field"]: value})
 
 
+@pytest.mark.parametrize("case", CASES["locations"], ids=lambda c: repr(c["given"]))
+def test_a_location_entry_is_a_country_or_a_us_state(case):
+    """The entries the web and MCP accept (#569). One they refuse, stored before, still loads:
+    the worker reads it as before and Settings flags it."""
+    assert (requirements.location.location_entry(case["given"]) is not None) is case["accepted"]
+    stored = profile.from_row({"locations": json.dumps([case["given"]])})
+    assert stored.locations == (case["given"].strip(),)
+
+
 def test_degree_vocabulary_is_the_requirements_ranking():
-    # The derived degree is compared by the requirements stage's own matcher, so every DEGREES value
+    # The derived degree is compared by rank with the triage answer, so every DEGREES value
     # must rank at its position; the web offers the same list (candidate-profile.ts DEGREES).
-    assert [_degree_rank(d) for d in profile.DEGREES] == list(range(len(profile.DEGREES)))
+    assert [_RANK_OF[d] for d in profile.DEGREES] == list(range(len(DEGREE_ANSWERS)))
     assert list(profile.DEGREES) == CASES["degrees"]
 
 
@@ -59,16 +68,10 @@ def test_a_stored_clearance_reads_and_cuts_as_it_did_when_it_was_free_text(tmp_p
     write_profile(conn, security_clearance=case["given"])
     loaded = profile.load(conn)
     assert loaded.security_clearance == case["read"]
-    calls = []
-
-    def extract(prompt, _schema):
-        calls.append(prompt)
-        return {"requirements": {"clearance": {"requires_clearance": True}}}
-    out = requirements.evaluate_requirements(
-        {"job_title": "Engineer", "description": "An active TS/SCI clearance is required."},
-        extract=extract, candidate=loaded.requirements_candidate())
-    assert out["disqualified"] is case["cuts"]
-    assert ("clearance" in out["requirements"]) is bool(calls) is bool(case["read"])
+    posting = make_posting(job_title="Engineer", description="An active TS/SCI clearance is required.")
+    inputs = triage.TriageInputs("", loaded.requirements_candidate(), None)
+    # A clearance the candidate holds, or none stated: not asked, so never a cut.
+    assert ("clearance" in triage.ask(posting, inputs).questions) is case["cuts"]
 
 
 def test_a_null_clearance_is_unset():
@@ -106,7 +109,7 @@ def test_the_setup_steps_requirements_and_triage_are_the_worker_rule(case):
     """The web's setupSteps decides these two steps; the worker's halves agree on every case."""
     p = profile.from_row(case["row"])
     assert (p.requirements_candidate() is not None) == case["steps"]["requirements"]
-    assert (p.triage_texts() is not None) == case["steps"]["triage"]
+    assert (p.triage_inputs() is not None) == case["steps"]["triage"]
 
 
 def test_spaces_only_is_no_requirement():
@@ -117,15 +120,15 @@ def test_triage_needs_a_target_role():
     everything_else = profile.CandidateProfile(
         locations=("USA",), open_to=("x",), not_interested=("y",), max_required_years=2,
         education=({"degree": "phd", "field": ""},))
-    assert everything_else.triage_texts() is None
+    assert everything_else.triage_inputs() is None
 
 
 def test_the_preference_question_reads_the_three_preference_lists_by_name_empty_or_not():
     """The question's text names these fields, so each is sent, an empty one too."""
     for open_to, not_interested in (((), ()), (("Data",), ("Sales",))):
-        texts = profile.CandidateProfile(target_roles=("Backend",), open_to=open_to,
-                                         not_interested=not_interested).triage_texts()
-        sent = json.loads(texts["profile_text"])
+        inputs = profile.CandidateProfile(target_roles=("Backend",), open_to=open_to,
+                                         not_interested=not_interested).triage_inputs()
+        sent = json.loads(inputs.context.rpartition("\n")[0])
         assert (sent["target_roles"], sent["open_to"], sent["not_interested"]) == (
             ["Backend"], list(open_to), list(not_interested))
 
@@ -136,7 +139,7 @@ def test_the_maximum_required_years_loads_as_stored_and_unset_is_not_zero(tmp_pa
     write_profile(conn, target_roles=["x"], max_required_years=stored)
     loaded = profile.load(conn)
     assert loaded.max_required_years == stored and (loaded.max_required_years is None) == (stored is None)
-    assert (loaded.triage_texts()["yoe_pack"] is None) == (stored is None)
+    assert loaded.triage_inputs().max_required_years == stored
 
 
 @pytest.mark.parametrize("stored", CASES["min_base_salary"])
@@ -146,34 +149,14 @@ def test_the_minimum_salary_loads_as_stored(tmp_path, stored):
     assert profile.load(conn).min_base_salary == stored
 
 
-def test_no_committed_pack_sends_an_unfilled_slot():
-    """A mistyped slot is not replaced, and the model would read the braces."""
-    packs = profile.committed_packs(2)
-    assert len(packs) == len(list(profile.PACKS_DIR.glob("*.json")))
-    for text in packs.values():
-        for question in json.loads(text)["questions"]:
-            for sent in (question["instructions"], *question["criteria"].values()):
-                assert "{" not in sent and "}" not in sent
-
-
-def test_the_committed_experience_pack_is_rendered_with_the_maximum():
-    committed = (profile.PACKS_DIR / "yoe-pack.json").read_text(encoding="utf-8")
-    assert committed.count(profile.MAX_YEARS_SLOT) > 1   # both criteria that compare name it
-    rendered = profile.committed_packs(47)["yoe_pack"]
-    assert profile.MAX_YEARS_SLOT not in rendered
-    assert rendered.count("47") == committed.count(profile.MAX_YEARS_SLOT)
-    assert "more than 0 years" in profile.committed_packs(0)["yoe_pack"]
-    assert profile.committed_packs(None)["yoe_pack"] is None
-
-
 @pytest.mark.parametrize("education,degree", [
     ((), "not stated"), (({"degree": "none", "field": ""},), "none"),
     (({"degree": "bachelor's", "field": "Math"}, {"degree": "master's", "field": "CS"}), "master's"),
 ])
-def test_the_experience_question_reads_the_highest_degree_and_no_years(education, degree):
+def test_the_context_ends_with_the_highest_degree(education, degree):
     p = profile.CandidateProfile(target_roles=("x",), education=education, max_required_years=2,
                                  experience=({"title": "SWE", "company": "Acme", "years": 9},))
-    assert p.triage_texts()["degree_text"] == f"Highest degree: {degree}."
+    assert p.triage_inputs().context.endswith(f"\nHighest degree: {degree}.")
 
 
 def test_the_preference_context_is_the_fields_as_json():

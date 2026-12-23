@@ -24,9 +24,13 @@ export async function resetDb() {
     await prisma.$executeRawUnsafe('DELETE FROM board_checks')
     await prisma.$executeRawUnsafe('DELETE FROM api_keys')
     await prisma.$executeRawUnsafe('DELETE FROM pass_requests')
+    await prisma.$executeRawUnsafe('DELETE FROM oauth_tokens')
+    await prisma.$executeRawUnsafe('DELETE FROM oauth_grants')
+    await prisma.$executeRawUnsafe('DELETE FROM oauth_clients')
+    await prisma.$executeRawUnsafe('DELETE FROM connect_codes')
     // Reset AUTOINCREMENT counters so ids are deterministic per test.
     await prisma.$executeRawUnsafe(
         "DELETE FROM sqlite_sequence WHERE name IN " +
-        "('applications','job_postings','status_history','watchlist','audit_log','overrides','candidate_profile','pass_records','connection_tests','board_checks','api_keys','pass_requests')"
+        "('applications','job_postings','status_history','watchlist','audit_log','overrides','candidate_profile','pass_records','connection_tests','board_checks','api_keys','pass_requests','oauth_grants')"
     )
 }

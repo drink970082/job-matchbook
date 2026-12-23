@@ -92,8 +92,9 @@ have not ruled out, and shows every cut. It never scores or ranks. **Two service
 shared SQLite database:**
 
 - **`apps/worker`**: Python 3.11. Each pass collects postings (board adapters, recipe
-  executors, a feed), then runs the requirements stage and the triage stage. Both stages
-  are the product's own judgment and store a verdict with its reasons; both run on every
+  executors, a feed), then runs the requirements stage and the triage stage. The
+  requirements stage is code alone; triage makes the one model call a posting gets. Both
+  are the product's own judgment and store a verdict with its reasons, both run on every
   confirmed pass, and a posting is in progress until triage judges it. The worker
   schedules itself.
 - **`apps/web`**: Next.js 14 and Prisma. Setup, the kept postings, applications, sources,
@@ -137,6 +138,6 @@ elimination and cannot start a pass. A human applies by hand.
   via `jest.all.config.ts`. CI also runs the schema-drift guard.
 - The provider, models, caps and keys come from the stored row (the web, Settings), else the
   default; no flag, `.env` value or config file sets one, and the worker does not start on an
-  unknown flag. No provider is assumed: a pass fails `settings_invalid` when a stage it
-  runs has none stored, neither its own nor the default one. Model defaults per backend: Ollama `qwen3.5:4b`, Codex
-  `gpt-5.6-luna` — see `docs/STAGES.md` section 3.4.
+  unknown flag. No provider is assumed: a pass on a confirmed profile fails
+  `settings_invalid` when none is stored. There is one, which triage calls. Model defaults per backend: Ollama `qwen3.5:4b`, Codex
+  `gpt-5.6-luna` — see `docs/STAGES.md` section 4.5.

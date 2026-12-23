@@ -142,22 +142,22 @@ def _daemon_row(run_cmd) -> Check:
 def _backend_row() -> Check:
     """Lists the backend registry so the operator sees every choice and which one is
     metered."""
-    choices = ", ".join(f"{n} (metered)" if p.paid else n for n, p in PROVIDERS.items()
-                        if n != "none")
+    choices = ", ".join(f"{n} (metered)" if p.paid else n for n, p in PROVIDERS.items())
+    choices += ", openrouter-native (metered)"
     return Check("provider backend", True,
                  f"chosen in the web (Settings, AI provider); no default, and once the "
                  f"profile is confirmed a pass with none fails settings_invalid. Choices: {choices}", core=False)
 
 
-def _settings_row(db_path: str | None, connect) -> tuple[Check, tuple, bool]:
-    """The providers a pass would use, by the pass's own `settings.resolve` over the stored
-    row, and whether each has the key it needs; those providers (none on a failure); and
+def _settings_row(db_path: str | None, connect) -> tuple[Check, object, bool]:
+    """The provider a pass would use, by the pass's own `settings.resolve` over the stored
+    row, and whether it has the key it needs; that provider (None on a failure); and
     whether browser sources are stored on.
     Reads which keys are stored and for which base URL, never a key's value."""
     browser_sources = False
 
     def no(detail):
-        return Check("settings", False, detail, core=False), (), browser_sources
+        return Check("settings", False, detail, core=False), None, browser_sources
     try:
         from . import settings  # lazy: it imports providers, which may be missing a dep
     except ImportError as exc:
@@ -179,36 +179,32 @@ def _settings_row(db_path: str | None, connect) -> tuple[Check, tuple, bool]:
         finally:
             conn.close()
         browser_sources = bool(found and found[0].get("browser_sources"))
-        st = settings.resolve(found[0] if found else None, requirements=True, triage=True)
+        st = settings.resolve(found[0] if found else None)
     except settings.SettingsInvalid as exc:
         return no(f"{exc} — set it in the web")
     except Exception as exc:  # noqa: BLE001
         return no(f"cannot read: {exc}")
 
-    stages = (("requirements", st.requirements), ("triage", st.triage))
-    named = ", ".join(f"{stage} {p.backend} {p.model or '(default model)'}" for stage, p in stages)
-    detail, missing = f"stored in the web: {named}", False
-    for stage, p in stages:
-        if settings.secret_name(p.backend, p.base_url) and not settings.stored_key(p, keys):
-            # An `api` server of the user's own may need no key; these two always do.
-            needed = p.base_url in (settings.OPENROUTER_BASE_URL, DEFAULT_API_BASE_URL)
-            missing = missing or needed
-            detail += (f"; NO KEY is stored for the {stage} provider ({p.backend})"
-                       + (": set it in the web (Settings, AI provider, Keys)" if needed
-                          else ", which only a keyless server accepts"))
+    p = st.provider
+    detail, missing = f"stored in the web: {p.backend} {p.model or '(default model)'}", False
+    if settings.secret_name(p.backend, p.base_url) and not settings.stored_key(p, keys):
+        # An `api` server of the user's own may need no key; these two always do.
+        missing = p.base_url in (settings.OPENROUTER_BASE_URL, DEFAULT_API_BASE_URL)
+        detail += "; NO KEY is stored for it" + (
+            ": set it in the web (Settings, AI provider, Keys)" if missing
+            else ", which only a keyless server accepts")
     return Check("settings", not missing, f"{detail}. Test the connection from the web or with "
-                 "`python -m ats_worker.run --test-connection`", core=False), \
-        (st.requirements, st.triage), browser_sources
+                 "`python -m ats_worker.run --test-connection`", core=False), p, browser_sources
 
 
 def run_checks(*, env, find_spec, which, http_get, connect, db_path, run_cmd,
                stealth=stealth_class) -> list[Check]:
     """Pure check core — all I/O is injected, so tests pass fakes and the real
     main() wires importlib / shutil / requests / sqlite3 / subprocess."""
-    settings_row, stages, browser_sources = _settings_row(db_path, connect)
+    settings_row, provider, browser_sources = _settings_row(db_path, connect)
     # The Ollama a pass would call: the stored base URL, else the default one.
-    ollama_hosts = sorted({s.base_url for s in stages if s.backend == "ollama"}) \
-        or [DEFAULT_OLLAMA_HOST]
+    ollama_hosts = [provider.base_url if provider and provider.backend == "ollama"
+                    else DEFAULT_OLLAMA_HOST]
     return [
         _dep_row(find_spec),
         _db_row(db_path, connect),

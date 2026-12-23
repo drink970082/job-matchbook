@@ -42,8 +42,7 @@ def _pass(conn, i: int, *, triage: str, cut: bool, calls: list, limit=None,
     db.upsert_postings(conn, [make_posting(f"ctl{i}")] + ([make_posting(f"tail{i}")] if tail else []),
                        now=now)
     pipeline.run_requirements(
-        conn, now=now, extract=None, backend="codex", model="m", effort="medium", limit=None,
-        requirements_fn=lambda p: {"requirements": {}, "disqualified": cut and p["external_id"] == "p"})
+        conn, now=now, requirements_fn=lambda p, candidate: {"requirements": {}, "disqualified": cut and p["external_id"] == "p"})
     if triage == "skipped":
         return None
     if tail:  # a retry attempted last far ahead: the error queue serves it after `p`
@@ -65,7 +64,7 @@ def _pass(conn, i: int, *, triage: str, cut: bool, calls: list, limit=None,
         if triage == "dead" or (ext == "p" and triage in FAILS):
             raise TriageError("provider_error" if triage == "dead" else triage)
         verdict = "cut" if ext == "p" and triage == "cut" else "kept"
-        return {"verdict": verdict, "reasons": [], "result": {}, "cost_usd": "0"}
+        return {"verdict": verdict, "reasons": [], "result": {}, "requirements": None, "cost_usd": "0"}
     return pipeline.run_triage(conn, now=now, triage_fn=judge, model="m", limit=limit,
                                max_usd=Decimal("Infinity"), candidate=None)
 

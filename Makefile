@@ -91,7 +91,7 @@ check-traceability: ## Fail if SPEC's invariant -> test table names a test that 
 db-push: ## Sync the Prisma schema into the SQLite db
 	cd $(WEB) && npx prisma db push
 
-up: ## Install and start: a new checkout gets a .env (web + worker); an existing one is rebuilt and started as its .env says
+up: ## Install and start from this checkout: a new checkout gets a .env (web + worker); then builds and starts schema + web + autoheal, plus the worker when .env sets COMPOSE_PROFILES=worker (docs/SETUP.md)
 	@# Only on a new checkout: a database with no .env is a native-worker install, and the
 	@# template's worker profile would start a second worker on it. The uid goes in the file
 	@# so that a plain `docker compose up` later runs as the same user.

@@ -33,9 +33,10 @@ export function AiClientSettings({ templates, url }: { templates: McpTemplates; 
                     <p>Paste one into a chat with your client, with your own words in place of each &lt;...&gt;.</p>
                     <CopyBlock wrap label="Set me up" text={templates['prompt-set-me-up.txt']} />
                     <CopyBlock wrap label="Fill in my profile, from my resumes if I attach them" text={templates['prompt-fill-in-profile.txt']} />
+                    <CopyBlock wrap label="Suggest companies to watch" text={templates['prompt-suggest-companies.txt']} />
                     <p>
-                        The profile text also works in a client that is not connected: it then prints each field for you to paste
-                        below. A resume goes only to that client; Job Matchbook neither gets nor stores it.
+                        The profile text and the companies text also work in a client that is not connected: the first then prints each field for you to paste
+                        below, the second the careers URLs to paste in Sources. A resume goes only to that client; Job Matchbook neither gets nor stores it.
                     </p>
                     <CopyBlock wrap label="Log an application" text={templates['prompt-log-application.txt']} />
                     <CopyBlock wrap label="Update statuses from my email" text={templates['prompt-update-from-email.txt']} />

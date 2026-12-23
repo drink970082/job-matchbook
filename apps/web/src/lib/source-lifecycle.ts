@@ -1,4 +1,7 @@
-// `unknown` is the column default nothing writes: read as not closed, never shown as a state.
+import { CLIENT_SOURCE } from '@/lib/sources'
+
+// `unknown` is the column default: read as not closed, never shown as a state. A posting an AI
+// client added keeps it until a source lists it.
 export interface SourceLifecycleSummary {
     state: 'unknown' | 'available' | 'closed'
     last_seen_at: string | null
@@ -6,9 +9,17 @@ export interface SourceLifecycleSummary {
     last_checked_at: string | null
     last_check_outcome: 'not_checked' | 'found' | 'confirmed_closed' | 'inconclusive'
     last_check_error_category: string | null
+    // When an AI client added it (add_posting); null: a source collected it.
+    added_by_client_at: string | null
+    // False: it is on no source the worker reads (an AI client added it from a URL on no
+    // board we read), so nothing closes it.
+    source_read: boolean
 }
 
 type PostingEvidence = {
+    source?: string
+    added_by?: string | null
+    created_at?: string
     source_state?: unknown
     source_last_seen_at?: string | null
     source_last_check_attempted_at?: string | null
@@ -46,5 +57,7 @@ export function sourceLifecycleSummary(posting: PostingEvidence): SourceLifecycl
             ? outcome : 'not_checked',
         last_check_error_category: typeof errorCategory === 'string' && ERROR_CATEGORIES.has(errorCategory)
             ? errorCategory : null,
+        added_by_client_at: posting.added_by === 'mcp' ? posting.created_at ?? null : null,
+        source_read: posting.source !== CLIENT_SOURCE,
     }
 }

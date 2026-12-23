@@ -1,4 +1,4 @@
-"""The provider registry: one row per backend, for both stages.
+"""The provider registry: one row per backend that answers through `extract`.
 
 Stdlib-only at import time so `doctor` can list the rows on a checkout whose deps are
 missing; each `build` imports its adapter lazily. Adding a provider = one row here
@@ -7,7 +7,7 @@ plus its adapter in `requirements.backends` plus tests.
 Backends: two subscription CLIs (`codex`, `claude-code`), the local free one
 (`ollama`, native /api/generate so the context window and thinking-off still apply), one generic
 OpenAI-compatible `api` backend for every hosted vendor (OpenAI, OpenRouter, Gemini,
-LM Studio, vLLM, ...), and `none` (deterministic gates only).
+LM Studio, vLLM, ...). JEV has an API of its own (settings.OPENROUTER_NATIVE, triage.OpenRouterClient).
 
 AUTO-DETECTION MUST NEVER SELECT A PAID BACKEND: there is no default backend (#252); the
 operator names one in the web, and a pass with none fails.
@@ -24,12 +24,13 @@ DEFAULT_API_BASE_URL = "https://api.openai.com/v1"
 @dataclass(frozen=True)
 class Provider:
     name: str
-    # (env, http, model, effort) -> extract callable, or None for `none`
+    # (env, http, model, effort) -> extract callable
     build: Callable
     default_model: str | None
     paid: bool
     quota: bool = False       # has a subscription usage fetcher (usage._FETCHERS)
-    effort: bool = False      # takes a reasoning effort
+    efforts: tuple[str, ...] = ()       # the reasoning efforts it takes
+    default_effort: str | None = None   # None: the CLI's own
     model_required: bool = False
 
 
@@ -48,7 +49,7 @@ def _codex(env, http, model, effort):
 
 def _claude_code(env, http, model, effort):
     from .requirements import make_claude_code_extract
-    return make_claude_code_extract(model)
+    return make_claude_code_extract(model, effort=effort)
 
 
 def _api(env, http, model, effort):
@@ -60,17 +61,17 @@ def _api(env, http, model, effort):
 
 PROVIDERS: dict[str, Provider] = {p.name: p for p in (
     Provider("ollama", _ollama, "qwen3.5:4b", paid=False),
-    Provider("codex", _codex, "gpt-5.6-luna", paid=False, quota=True, effort=True),
-    Provider("claude-code", _claude_code, None, paid=False, quota=True),
+    Provider("codex", _codex, "gpt-5.6-luna", paid=False, quota=True,
+             efforts=("none", "low", "medium", "high", "xhigh", "max"), default_effort="medium"),
+    Provider("claude-code", _claude_code, None, paid=False, quota=True,
+             efforts=("low", "medium", "high", "xhigh", "max")),
     Provider("api", _api, None, paid=True, model_required=True),
-    Provider("none", lambda *_: None, None, paid=False),
 )}
 
 
 def make_extractor(backend: str, *, env, http=None, model=None, effort=None):
-    """The `extract(prompt, schema) -> dict` callable for `backend`, or None for
-    `none` (deterministic gates only, LOW RECALL on sponsorship). `env` holds the base URL
-    and key the adapter reads (settings.stage_env). An unset `model` is the backend's
+    """The `extract(prompt, schema) -> dict` callable for `backend`. `env` holds the base URL
+    and key the adapter reads (settings.provider_env). An unset `model` is the backend's
     default (None lets the claude CLI pick)."""
     provider = PROVIDERS.get(backend)
     if provider is None:
@@ -79,4 +80,4 @@ def make_extractor(backend: str, *, env, http=None, model=None, effort=None):
     model = model or provider.default_model
     if provider.model_required and not model:
         raise ValueError(f"provider backend {backend} needs a model")
-    return provider.build(env, http, model, effort if provider.effort else None)
+    return provider.build(env, http, model, effort if provider.efforts else None)

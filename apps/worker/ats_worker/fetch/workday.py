@@ -11,13 +11,14 @@ e.g. "arrowstreetcapital/wd5/Campus_Careers".
   page:   {host}/{site}, the career page, which makes the same list and detail calls
 
 Most tenants answer this client with the bot wall. With browser sources on (`browser=True`),
-a board whose first list page is the wall is read again through Chromium: the career page is
+a board that meets the wall is read on through Chromium from there: the career page is
 opened, and the same calls go out as the page's own requests (`browser.page_client`), under
 the same pacing, gate and stop rules.
 """
 from __future__ import annotations
 
 import re
+from contextlib import ExitStack
 from datetime import date, timedelta
 from urllib.parse import urlparse
 
@@ -202,58 +203,101 @@ def fetch(slug: str, company_name: str, session: requests.Session | None = None,
 
     `stopped`: see `_paged.paged_details`.
 
-    `browser`: when the first list page is the bot wall, read the board through the career
-    page in Chromium rather than fail it (the module docstring). Only the first page: a wall
-    past it stops the board as any other does, and the next pass starts over HTTP."""
-    board: dict = {}
-    try:
-        return _walk(session, slug, company_name, timeout, keep, now, stopped, board)
-    except BotWall:
-        if not browser or "total" in board:   # a page was read: the gate saw its stubs
-            raise
-    print(f"[fetch] {SOURCE}/{slug}: the list is behind the bot wall; reading it through "
-          "the career page in the browser")
-    with chromium.page_client(career_page(slug), timeout=timeout,
-                              ready=lambda url, method: method == "POST"
-                              and _same_url(url, _cxs(slug) + "/jobs")) as page:
-        return _walk(page, slug, company_name, timeout, keep, now, stopped, {},
-                     client=chromium.SOURCE)
-
-
-def _walk(session, slug, company_name, timeout, keep, now, stopped, board, client=""):
-    """`fetch` over one client: plain HTTP, or a career page's (`client`, for the pacer).
-    `board` gets the board's total once the first page is read."""
+    `browser`: a request that meets the bot wall is made again through the career page in
+    Chromium (the module docstring), and the rest of the board is read there, from the page
+    or posting that was walled on: the gate sees each stub once. The next pass starts over
+    HTTP."""
     cxs = _cxs(slug)
+    total = None
+    with _Client(slug, session or requests, timeout, browser) as client:
 
-    def _page(http, offset):
-        resp = _pacing.PACER.request(
-            http, "post", cxs + "/jobs",
-            json={"appliedFacets": {}, "limit": PAGE, "offset": offset, "searchText": ""},
-            headers=_JSON, timeout=timeout, client=client,
-        )
-        resp.raise_for_status()
-        data = resp.json()
-        # The board's total is on the first page alone: the later ones say 0.
-        if offset == 0:
-            board["total"] = data.get("total")
-        return parse_listing(data), board.get("total")
+        def _page(_http, offset):
+            nonlocal total
+            try:
+                resp = client.request(
+                    "post", cxs + "/jobs",
+                    json={"appliedFacets": {}, "limit": PAGE, "offset": offset, "searchText": ""},
+                    headers=_JSON, timeout=timeout,
+                )
+                resp.raise_for_status()
+                data = resp.json()
+            except BotWall:
+                raise
+            except Exception as exc:
+                if client.wall is None:
+                    raise
+                # Plain HTTP read postings before the wall. A list page the browser cannot
+                # read ends the board on that wall, which keeps them.
+                print(f"[fetch] {SOURCE}/{slug}: a list page failed in the browser: {exc}")
+                raise client.wall from exc
+            # The board's total is on the first page alone: the later ones say 0.
+            if offset == 0:
+                total = data.get("total")
+            return parse_listing(data), total
 
-    def _row(http, stub, detail):
-        # (m3: an empty external_id — no id, no jobReqId — is skipped by paged_details.)
-        if keep is not None and keep(parse_stub(stub, company_name, now)) == "drop":
-            return None       # never stored, no detail call, no id to reconcile
-        if not stub.get("externalPath"):
-            return None       # nothing to ask for
+        def _row(_http, stub, detail):
+            # (m3: an empty external_id — no id, no jobReqId — is skipped by paged_details.)
+            if keep is not None and keep(parse_stub(stub, company_name, now)) == "drop":
+                return None       # never stored, no detail call, no id to reconcile
+            if not stub.get("externalPath"):
+                return None       # nothing to ask for
 
-        def job():
-            resp = _pacing.PACER.request(http, "get", cxs + stub["externalPath"],
-                                         headers=_JSON, timeout=timeout, client=client)
-            resp.raise_for_status()
-            payload = resp.json()
-            if payload.get("jobPostingInfo") is None:
-                return None   # answered: this posting is not there
-            return parse_job(payload, company_name)
-        return detail(job)    # m1: None skips one bad posting
+            def job():
+                resp = client.request("get", cxs + stub["externalPath"],
+                                      headers=_JSON, timeout=timeout)
+                resp.raise_for_status()
+                payload = resp.json()
+                if payload.get("jobPostingInfo") is None:
+                    return None   # answered: this posting is not there
+                return parse_job(payload, company_name)
+            return detail(job)    # m1: None skips one bad posting
 
-    return paged_details(session, fetch_page=_page, build_row=_row,
-                         label=f"{SOURCE}/{slug}", stopped=stopped)
+        return paged_details(session, fetch_page=_page, build_row=_row,
+                             label=f"{SOURCE}/{slug}", stopped=stopped)
+
+
+class _Client:
+    """What a board's requests go through: plain HTTP, and from its first bot wall on, with
+    `browser`, the career page in Chromium. A wall there ends the board."""
+
+    def __init__(self, slug, http, timeout, browser):
+        self._slug, self._http, self._timeout, self._browser = slug, http, timeout, browser
+        self._name = ""       # the pacer's name for the client
+        self._answered = False
+        self.wall = None      # the wall that ended plain HTTP after it had answered
+        self._open = ExitStack()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return self._open.__exit__(*exc)
+
+    def request(self, method, url, **kwargs):
+        try:
+            resp = _pacing.PACER.request(self._http, method, url, client=self._name, **kwargs)
+            self._answered = True
+            return resp
+        except BotWall as wall:
+            if not self._browser:
+                raise
+            self._browser = False     # opened once a board
+            self.wall = wall if self._answered else None
+            self._to_browser(wall)
+        return self.request(method, url, **kwargs)
+
+    def _to_browser(self, wall):
+        print(f"[fetch] {SOURCE}/{self._slug}: behind the bot wall; reading it through "
+              "the career page in the browser")
+        page = chromium.page_client(
+            career_page(self._slug), timeout=self._timeout,
+            ready=lambda url, method: method == "POST" and _same_url(url, _cxs(self._slug) + "/jobs"))
+        try:
+            self._http = self._open.enter_context(page)
+        except Exception as exc:
+            if self.wall is None:
+                raise
+            # Postings were read already: end the board on the wall, which keeps them.
+            print(f"[fetch] {SOURCE}/{self._slug}: the career page did not open: {exc}")
+            raise wall from exc
+        self._name = chromium.SOURCE

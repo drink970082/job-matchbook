@@ -3,7 +3,7 @@
 import { prisma } from '@/lib/db'
 import type { Actor } from '@/lib/constants'
 import { checkedActor } from '@/lib/action-helpers'
-import { hasDefaultProvider } from '@/lib/default-provider'
+import { hasProvider } from '@/lib/stored-provider'
 import { refused } from '@/lib/refusal'
 import {
     BLANK_PROFILE, type ProfileField, type ProfileFields, profileView, requirementsConfigured, sameValue, toColumn,
@@ -15,7 +15,7 @@ import {
 // stamps `changed_at` and is audited with the row it replaced. A no-op writes nothing.
 // The worker reads the row from its next pass on. Look forward only (#225): postings
 // with a verdict keep it. A changed requirement has the postings still waiting for triage
-// checked again, up to one requirements call each (#470).
+// checked again, by code alone (#470).
 
 // The Settings form's read: the stored profile (null until set).
 export async function getCandidateProfile() {
@@ -23,10 +23,10 @@ export async function getCandidateProfile() {
     return { profile: row ? profileView(row) : null }
 }
 
-// The confirmation gate (#227): no requirements stage or triage call runs until the operator confirms
+// The confirmation gate (#227): no triage call runs until the operator confirms
 // the profile here, after reading the intake summary. No /api/v1 route and no MCP tool:
 // the human who pays confirms. It needs a requirement, as setup completion does;
-// without one every title-filter survivor would go straight to paid triage. It needs the default
+// without one every title-filter survivor would go straight to paid triage. It needs the AI
 // provider too (#552): a pass only fetches without one, and fails once the profile is confirmed.
 // `version` is the
 // one the click is for: the version the profile form shows, or, on a page without the form,
@@ -40,7 +40,7 @@ export async function confirmCandidateProfile(version: number) {
             return 'The profile changed since this page loaded. Review it again in Settings, then confirm'
         }
         if (!requirementsConfigured(profileView(row))) return 'Set at least one requirement first'
-        if (!await hasDefaultProvider(tx)) return 'Choose the AI provider in Settings first'
+        if (!await hasProvider(tx)) return 'Choose the AI provider in Settings first'
         // Stamped here, not before the transaction waited to start: the worker's catch-up pass
         // needs `confirmed_at` later than the start of a pass that could not see it.
         const now = new Date().toISOString()
@@ -64,12 +64,13 @@ export async function setCandidateProfile(
 ) {
     try {
         checkedActor(actor)
-        const patch = validateProfilePatch(input)
-        const columns = Object.fromEntries(Object.entries(patch).map(([k, v]) => [k, toColumn(k as ProfileField, v)]))
         const result = await prisma.$transaction(async (tx) => {
             const before = await tx.candidate_profile.findUnique({ where: { id: 1 } })
             const profile = before ? profileView(before) : null
             const stored: ProfileFields = profile ?? BLANK_PROFILE
+            // A city stored before #569 may stay; a new one is refused (a throw rolls back).
+            const patch = validateProfilePatch(input, stored.locations)
+            const columns = Object.fromEntries(Object.entries(patch).map(([k, v]) => [k, toColumn(k as ProfileField, v)]))
             const changed = base ? (Object.keys(patch) as ProfileField[]).filter((k) =>
                 !sameValue(stored[k], base[k]) && !sameValue(stored[k], patch[k])) : []
             if (changed.length) return { changed, profile }

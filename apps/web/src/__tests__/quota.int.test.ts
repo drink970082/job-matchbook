@@ -17,7 +17,8 @@ const served = (s: object) => ({ ...UNREAD, ...s })
 
 let dir: string
 const store = (text: string) => fs.writeFile(process.env.QUOTA_FILE!, text)
-const use = (row: object) => prisma.runtime_settings.create({ data: { id: 1, updated_at: '2026-01-01T00:00:00.000Z', ...row } as any })
+const use = (row: object) => prisma.runtime_settings.upsert({ where: { id: 1 }, update: row,
+    create: { id: 1, updated_at: '2026-01-01T00:00:00.000Z', ...row } as any })
 const get = async () => {
     const res = await GET()
     expect(res.status).toBe(200)
@@ -32,15 +33,11 @@ beforeEach(async () => {
 afterEach(() => fs.rm(dir, { recursive: true }))
 afterAll(async () => { delete process.env.QUOTA_FILE; await prisma.$disconnect() })
 
-test('serves each subscription the settings use, with the as_of the worker stamped', async () => {
+test('serves the subscription the provider is, with the as_of the worker stamped, and no other', async () => {
     await store(JSON.stringify({ 'claude-code': CLAUDE, codex: CODEX }))
-    await use({ provider_backend: 'codex', triage_backend: 'claude-code' })
-    expect(await get()).toEqual([served(CODEX), served(CLAUDE)])
-})
-
-test('a stored snapshot of a subscription no stage uses any more is not served', async () => {
-    await store(JSON.stringify({ 'claude-code': CLAUDE, codex: CODEX }))
-    await use({ provider_backend: 'codex', requirements_backend: 'claude-code', triage_backend: 'openrouter-native' })
+    await use({ provider_backend: 'codex' })
+    expect(await get()).toEqual([served(CODEX)])
+    await use({ provider_backend: 'claude-code' })
     expect(await get()).toEqual([served(CLAUDE)])
 })
 

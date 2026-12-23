@@ -22,7 +22,7 @@ test('Confirm confirms only the profile version the form on the page shows', asy
     await expect(confirm).toBeHidden()
     // Another client edits the profile; saving the AI provider refreshes the checklist only.
     await editProfile({ locations: '["USA"]', version: 2 })
-    await page.getByLabel('Default provider').selectOption('ollama')
+    await page.getByLabel('Provider', { exact: true }).selectOption('ollama')
     await page.getByRole('button', { name: 'Save AI provider' }).click()
     await expect(page.getByText(/AI provider saved/)).toBeVisible()
     await expect(confirm).toBeVisible() // the checklist was re-read
@@ -88,7 +88,7 @@ test('a save that a navigation drops gives the form back with its edits', async 
         await route.continue()
     })
     await locations.fill('Mexico')
-    await page.getByLabel('Default provider').selectOption('ollama')
+    await page.getByLabel('Provider', { exact: true }).selectOption('ollama')
     // Next queues the second action behind the first, and the click on the tab drops it.
     await page.getByRole('button', { name: 'Save AI provider' }).click()
     await page.getByRole('button', { name: 'Save profile' }).click()

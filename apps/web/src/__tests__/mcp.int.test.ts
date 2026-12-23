@@ -2,6 +2,7 @@
  * The MCP server inside the web app (#257): JSON-RPC over streamable HTTP against the
  * throwaway integration DB: the read tools, auth, errors and output bounding.
  */
+import { randomUUID } from 'crypto'
 import { promises as fs, readFileSync } from 'node:fs'
 import type { AddressInfo } from 'node:net'
 import os from 'node:os'
@@ -141,7 +142,7 @@ test('list_jobs with no argument is the remaining set: kept, open, not applied, 
     expect(rescued.reason).toEqual({ by: 'human', codes: [], text: 'remote is fine' })
     expect(kept.reason).toEqual({ by: 'triage', codes: ['role_match'], text: null })
     expect(givenUp.reason).toEqual({ by: 'triage', codes: ['triage_given_up'], text: null })
-    expect(kept.profile_version).toBe(3)
+    expect((await call('get_job', { job_id: kept.id })).data.profile_version).toBe(3)
     expect(kept.job_url).toContain('jobs.test/apply/1')
     expect(kept.job_url).not.toContain('private')
     expect(kept).not.toHaveProperty('description')
@@ -317,7 +318,7 @@ test('kept is described as not known to be closed, never as open, to both keys (
     for (const key of [READ, RW]) {
         const text = await instructions(key)
         expect(text).toContain('kept is the remaining set: not known to be closed, not applied to, and not cut. '
-            + 'source_lifecycle.last_seen_at says when its source last listed it: check the job_url before recommending one not seen recently.')
+            + 'last_seen_at says when its source last listed it: check the job_url before recommending one not seen recently.')
         expect(text + tool.description).not.toMatch(/remaining set: open|open at its source/)
     }
 })
@@ -371,17 +372,110 @@ test('a posting has exactly these fields in every tool that returns one (#480)',
     const job = await prisma.job_postings.create({ data: makeJobPosting({ verdict: 'kept', company_slug: 'acme' }) })
     await prisma.applications.create({ data: makeApplication() })
     const fields = ['application_id', 'applied_match', 'company_name', 'company_slug', 'created_at', 'description_chars',
-        'description_is_null', 'description_read_tool', 'external_id', 'has_description', 'id', 'job_title', 'job_url', 'location', 'posted_at',
+        'description_is_null', 'description_read_tool', 'external_id', 'facts', 'facts_not_found', 'has_description', 'id', 'job_title', 'job_url', 'location', 'posted_at',
         'profile_version', 'reason', 'source', 'source_lifecycle', 'state']
     const posting = (await call('get_job', { job_id: job.id })).data
     expect(Object.keys(posting).sort()).toEqual(fields)
-    expect(Object.keys((await call('list_jobs')).data.items[0]).sort()).toEqual(fields)
-    expect(Object.keys(posting.source_lifecycle).sort()).toEqual(['last_check_attempted_at', 'last_check_error_category',
-        'last_check_outcome', 'last_checked_at', 'last_seen_at', 'state'])
+    // A row of the list is what one decides on; the rest is in get_job.
+    expect(Object.keys((await call('list_jobs')).data.items[0]).sort()).toEqual(['applied_match', 'company_name', 'created_at', 'facts',
+        'facts_not_found', 'has_description', 'id', 'job_title', 'job_url', 'last_checked_at', 'last_seen_at', 'location', 'posted_at', 'reason'])
+    expect(Object.keys(posting.source_lifecycle).sort()).toEqual(['added_by_client_at', 'last_check_attempted_at',
+        'last_check_error_category', 'last_check_outcome', 'last_checked_at', 'last_seen_at', 'source_read', 'state'])
     expect(Object.keys(posting.applied_match).sort()).toEqual(
         ['application_url', 'company_name', 'date_applied', 'id', 'job_title', 'match', 'status'])
     const [{ suggestions }] = (await call('suggest_application_links')).data.applications
     expect(Object.keys(suggestions[0]).sort()).toEqual(['company_name', 'created_at', 'job_id', 'job_title', 'job_url', 'location', 'match', 'posted_at'])
+})
+
+test('list_jobs quotes what a posting says of pay, years and sponsorship, and names what was not found (#595)', async () => {
+    await prisma.job_postings.create({ data: makeJobPosting({ verdict: 'kept', description:
+        'What you will do\nYou will build payment services in Go for merchants.\nRequirements\n3+ years of experience with Go.\n'
+        + 'We are unable to sponsor visas for this role.\nThe base salary range is $120,000 - $150,000.' }) })
+    const [row] = (await call('list_jobs')).data.items
+    expect(row.facts).toEqual({ pay: ['The base salary range is $120,000 - $150,000.'], years: ['3+ years of experience with Go.'],
+        work_authorization: ['We are unable to sponsor visas for this role.'], work: ['You will build payment services in Go for merchants.'] })
+    expect(row.facts_not_found).toEqual(['degree', 'clearance'])
+    expect((await call('get_job', { job_id: row.id })).data).toMatchObject({ facts: row.facts, facts_not_found: row.facts_not_found })
+    expect(row).not.toHaveProperty('applied_match')
+})
+
+test('kept is one row for a title at a company, the newest, with the others beside it (#595)', async () => {
+    const add = (o: object) => prisma.job_postings.create({ data: makeJobPosting({ external_id: randomUUID(), verdict: 'kept', company_name: 'Acme', job_title: 'Engineer', description: 'Text A', ...o }) })
+    const old = await add({ posted_at: '2026-01-01', location: 'Austin', job_url: 'https://example.com/a?token=secret' })
+    const other = await add({ posted_at: '2026-01-02', location: 'Boston', description: 'Text B', job_title: ' engineer ' })
+    const head = await add({ posted_at: '2026-01-03', location: 'Chicago' })
+    const alone = await add({ posted_at: '2026-01-04', company_name: 'Beta' })
+    // One in another state is no repeat of a kept one.
+    await add({ posted_at: '2026-01-05', verdict: 'cut' })
+    const { data } = await call('list_jobs')
+    expect(data).toMatchObject({ total: 4, titles: 2, has_more: false })
+    expect(data.items.map((r: any) => r.id)).toEqual([alone.id, head.id])
+    expect(data.items[0]).not.toHaveProperty('repeats')
+    expect(data.items[1].repeats.map((r: any) => [r.id, r.location, r.same_text])).toEqual([[other.id, 'Boston', false], [old.id, 'Austin', true]])
+    expect(data.items[1]).not.toHaveProperty('more_repeats')
+    expect(JSON.stringify(data)).not.toContain('secret')
+    // The rows are what is paged, and a repeat never comes back as a row of a later page.
+    const first = (await call('list_jobs', { limit: 1 })).data
+    expect([first.items.length, first.has_more]).toEqual([1, true])
+    const second = (await call('list_jobs', { limit: 1, page: 1 })).data
+    expect([second.items[0].id, second.has_more]).toEqual([head.id, false])
+    // A search that only an older one matches shows that one.
+    expect((await call('list_jobs', { search: 'Austin' })).data.items.map((r: any) => r.id)).toEqual([old.id])
+})
+
+test('a title with many postings lists ten others and the ids of the rest (#595)', async () => {
+    for (let i = 0; i < 13; i++) await prisma.job_postings.create({ data: makeJobPosting({ external_id: randomUUID(), verdict: 'kept', company_name: 'Acme', job_title: 'Engineer' }) })
+    const { data } = await call('list_jobs')
+    const [row] = data.items
+    expect([data.total, data.titles, row.repeats.length, row.more_repeats.length]).toEqual([13, 1, 10, 2])
+    // Every posting is reachable from the row.
+    expect(new Set([row.id, ...row.repeats.map((r: any) => r.id), ...row.more_repeats]).size).toBe(13)
+})
+
+test('since_last_pass lists what the newest finished pass stored or judged, or later (#595)', async () => {
+    expect((await call('list_jobs', { since_last_pass: true })).text).toContain('no pass has finished yet')
+    const pass = (started_at: string, status: string) => prisma.pass_records.create({ data: { started_at, status, config_json: '{}', counts_json: '{}' } })
+    await pass('2026-01-01T05:00:00.000Z', 'ok'); await pass('2026-01-02T05:00:00.000Z', 'ok'); await pass('2026-01-03T05:00:00.000Z', 'failed')
+    const add = (created_at: string, o: object = {}) => prisma.job_postings.create({ data: makeJobPosting({ external_id: randomUUID(), verdict: 'kept', job_title: created_at, created_at, ...o }) })
+    await add('2026-01-01T05:00:00.000Z', { verdict_at: '2026-01-01T05:00:00.000Z' })
+    // Stored by an earlier pass, which did not get to judge it.
+    const late = await add('2026-01-01T05:00:00.000Z', { job_title: 'late', verdict_at: '2026-01-02T05:03:00.000Z' })
+    const now = await add('2026-01-02T05:00:00.000Z')
+    const cut = await add('2026-01-02T05:00:00.000Z', { verdict: 'cut' })
+    const { data } = await call('list_jobs', { since_last_pass: true })
+    expect([data.since, data.total, data.items.map((r: any) => r.id)]).toEqual(['2026-01-02T05:00:00.000Z', 2, [now.id, late.id]])
+    expect((await call('list_jobs', { since_last_pass: true, state: 'cut' })).data.items.map((r: any) => r.id)).toEqual([cut.id])
+})
+
+test('stating keeps the postings whose text states a fact and counts the others (#595)', async () => {
+    const add = (job_title: string, description: string) => prisma.job_postings.create({ data: makeJobPosting({ external_id: randomUUID(), verdict: 'kept', job_title, description }) })
+    const paid = await add('A', 'Salary: $120,000 - $150,000\n3+ years of experience')
+    await add('B', '3+ years of experience'); await add('C', '')
+    const { data } = await call('list_jobs', { stating: ['pay', 'years'] })
+    expect([data.items.map((r: any) => r.id), data.total, data.not_stating]).toEqual([[paid.id], 1, 2])
+    expect((await call('list_jobs', { stating: ['clearance'] })).data).toMatchObject({ items: [], total: 0, titles: 0, not_stating: 3 })
+    expect((await call('list_jobs')).data).not.toHaveProperty('not_stating')
+    expect((await call('list_jobs', { stating: ['pay'], state: 'cut' })).text).toContain('state kept only')
+})
+
+test('kept postings come with how to show them, before the rows; an empty or a cut list does not (#595)', async () => {
+    expect((await call('list_jobs')).data).not.toHaveProperty('how_to_show')
+    await prisma.job_postings.create({ data: makeJobPosting({ verdict: 'kept' }) })
+    await prisma.job_postings.create({ data: makeJobPosting({ verdict: 'cut', external_id: 'e2' }) })
+    const { data } = await call('list_jobs')
+    expect(Object.keys(data)[0]).toBe('how_to_show')
+    for (const rule of ['say "not found"', 'not duplicates', 'no field, state or stage name', 'can say next']) expect(data.how_to_show).toContain(rule)
+    expect((await call('list_jobs', { state: 'cut' })).data).not.toHaveProperty('how_to_show')
+})
+
+test('list_jobs and the instructions say how to answer: plain words, not found is not absent, and what to say next (#595)', async () => {
+    const tool = (await listTools(READ)).find((t) => t.name === 'list_jobs')!
+    for (const rule of ['never a field, state or stage name', 'newest first is not a recommendation', 'say "not found"',
+        'Do not guess why a posting was kept', 'things they can say next']) expect(tool.description).toContain(rule)
+    // A read key is offered no write it does not have.
+    expect(tool.description).not.toMatch(/override_job|mark_job_applied/)
+    expect((await listTools(RW)).find((t) => t.name === 'list_jobs')!.description).toContain('mark_job_applied')
+    for (const key of [READ, RW]) expect(await instructions(key)).toContain('Answer in plain words, never field or state names')
 })
 
 test('errors are actionable and never carry the database path', async () => {
@@ -476,7 +570,7 @@ test('get_source_settings gives the four source settings, with the defaults, and
         browser_sources: false, pass_interval_hours: 24 }, operator_steps: [] }
     expect((await call('get_source_settings')).data).toEqual(fresh)
     await prisma.runtime_settings.create({ data: { id: 1, provider_backend: 'api', provider_base_url: 'https://llm.test/v1',
-        requirements_call_cap: 7, updated_at: 'x' } })
+        triage_limit: 7, updated_at: 'x' } })
     await prisma.runtime_secrets.create({ data: { name: 'api', value: 's3cret', base_url: 'https://llm.test/v1', updated_at: 'x' } })
     expect((await call('get_source_settings')).data).toEqual(fresh)
 })
@@ -497,12 +591,15 @@ test('sources, profile, setup status and link suggestions read through the web a
     expect(sources.sources[1].posted_dates).toBe(false)     // its recipe maps none
     expect(Object.keys(health).concat('posted_dates').filter((k) => !about.includes(k))).toEqual([])
 
-    expect((await call('get_candidate_profile')).data).toEqual({ candidate_profile: null })
+    expect((await call('get_candidate_profile')).data).toEqual({ candidate_profile: null, locations_to_replace: [] })
     await prisma.candidate_profile.create({ data: { id: 1, max_required_years: 0, actor: 'web', updated_at: 'x' } })
     expect((await call('get_candidate_profile')).data.candidate_profile.max_required_years).toBe(0)
     const setup = (await call('get_setup_status')).data
     expect(setup.complete).toBe(false)
     expect(setup.steps).toMatchObject({ sources: true, requirements: false })
+    // A city stored before #569 is named until it is replaced (#569); passes read it as before.
+    await prisma.candidate_profile.update({ where: { id: 1 }, data: { locations: '["Boston","USA","remote"]' } })
+    expect((await call('get_candidate_profile')).data.locations_to_replace).toEqual(['Boston'])
 
     await prisma.applications.create({ data: makeApplication({ application_url: 'https://apply.test/a?token=apptok' }) })
     await prisma.job_postings.create({ data: makeJobPosting({ job_url: 'https://jobs.test/1?sig=jobsig' }) })
@@ -511,6 +608,34 @@ test('sources, profile, setup status and link suggestions read through the web a
     expect(links.applications[0].suggestions[0].match).not.toBe('company')
     expect(links.applications[0].suggestions[0]).not.toHaveProperty('source_state')
     expect(JSON.stringify(links)).not.toMatch(/apptok|jobsig/)
+})
+
+test('list_sources is paged, searched and counted by health (#595)', async () => {
+    for (const [name, slug, o] of [['Acme', 'acme', {}], ['Beta Labs', 'bl', {}], ['Zed', 'zed', { last_fetch_status: 'ok', last_fetched: 0, ever_listed: 0, last_fetched_at: '2026-10-02T08:00:00.000Z' }]] as const) {
+        await prisma.watchlist.create({ data: makeWatchlistRow({ name, slug, ...o }) })
+    }
+    const list = async (args: Record<string, unknown> = {}) => (await call('list_sources', args)).data
+    const names = (d: any) => d.sources.map((s: any) => s.name)
+    const all = await list()
+    expect([all.total, all.has_more, Object.values(all.health_counts as Record<string, number>).reduce((a, b) => a + b)]).toEqual([3, false, 3])
+    const [first, last] = [await list({ limit: 2 }), await list({ limit: 2, page: 1 })]
+    expect([names(first), first.total, first.has_more, names(last), last.has_more]).toEqual([['Acme', 'Beta Labs'], 3, true, ['Zed'], false])
+    expect(names(await list({ search: 'beta' }))).toEqual(['Beta Labs'])
+    expect(await list({ search: 'nobody' })).toMatchObject({ sources: [], total: 0, health_counts: {} })
+    const zed = all.sources[2].health
+    expect(zed).not.toBe(all.sources[0].health)
+    const some = await list({ health: [zed] })
+    expect([names(some), some.total, some.health_counts]).toEqual([['Zed'], 1, all.health_counts])
+})
+
+test('suggest_application_links is paged by application (#595)', async () => {
+    for (const company_name of ['Acme', 'Beta', 'Zed']) {
+        await prisma.applications.create({ data: makeApplication({ company_name }) })
+        await prisma.job_postings.create({ data: makeJobPosting({ company_name, external_id: company_name, job_url: `https://jobs.test/${company_name}` }) })
+    }
+    const pages = await Promise.all([0, 1].map(async (page) => (await call('suggest_application_links', { limit: 2, page })).data))
+    expect(pages.map((d) => [d.applications.length, d.total, d.has_more])).toEqual([[2, 3, true], [1, 3, false]])
+    expect(new Set(pages.flatMap((d) => d.applications.map((a: any) => a.application.id))).size).toBe(3)
 })
 
 test('get_ats_overview counts postings by state, applications by status, and carries the last pass and intake funnel', async () => {
@@ -553,7 +678,7 @@ test('get_ats_overview gives the problem and the stage lines the Activity page s
     // A pass that judged nothing for want of a key is `ok`: the problem and its line say so.
     await pass(30, 'ok', { fetch: { boards_attempted: 2, boards_failed: 0, inserted: 3 }, feed: {},
         closures: { checked: 4, closed: 0, inconclusive: 4, walled: 1 },
-        requirements: { attempted: 3, passed: 2, cut: 1, unknown: 0, errors: 0, uncalled: 2, stopped: 'limit' },
+        requirements: { checked: 3, passed: 2, cut: 1, given_up: 0, cut_by_reason: { location: 1 } },
         triage: { skipped: 'no_api_key', waiting: 2 } })
     const skipped = (await call('get_ats_overview')).data.last_pass
     expect(skipped).toMatchObject({ status: 'ok', problem:
@@ -563,7 +688,7 @@ test('get_ats_overview gives the problem and the stage lines the Activity page s
         { stage: 'closures', warn: true, text: 'Closures: 0 closed of 4 re-checked, 4 inconclusive (a closed posting may still '
             + 'be shown as open); 1 not re-checked, their site is behind a bot wall' },
         { stage: 'requirements', warn: false,
-            text: 'Requirements: 3 checked (1 cut), 3 provider calls, 0 errors, 2 deferred, stopped: call cap' },
+            text: 'Requirements: 3 checked by the rules alone (1 cut)' },
         { stage: 'triage', warn: true, text: 'Triage: skipped (no_api_key: no OpenRouter key was stored; add one in Settings); 2 waiting' },
     ])
     expect(skipped).toMatchObject(await shown())

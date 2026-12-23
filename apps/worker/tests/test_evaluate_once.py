@@ -4,11 +4,10 @@ stays in progress until triage judges it (#317)."""
 from __future__ import annotations
 
 import json
-from dataclasses import replace
 
 import pytest
 
-from ats_worker import db, profile, run, schedule, settings
+from ats_worker import db, run, schedule
 from tests._helpers import bootstrap_db, insert_boards, make_posting, run_pass, store_settings
 
 
@@ -37,16 +36,13 @@ def board(monkeypatch):
 
 @pytest.fixture
 def provider(monkeypatch):
-    """One fake extract serving both the requirements stage and the triage packs; records calls."""
+    """A fake extract; records the questions of each call."""
     calls = []
-    picks = {"preference": "strong", "required_yoe_for_candidate": "within_max"}
+    picks = {"preference": "strong", "years": "not_stated", "degree": "none"}
 
     def extract(prompt, schema):
-        stage = "requirements" if "requirements" in schema["properties"] else "triage"
-        calls.append(stage)
-        if stage == "requirements":
-            return {"requirements": {}}
-        return {k: picks.get(k, next(iter(v.get("enum", [0])))) for k, v in schema["properties"].items()}
+        calls.append(sorted(schema["properties"]))
+        return {k: picks[k] for k in schema["properties"]}
     monkeypatch.setattr(run, "make_extractor", lambda *_a, **_k: extract)
     return calls
 
@@ -74,8 +70,7 @@ def _state(dbfile) -> dict:
 
 
 def _pass(dbfile, **kw):
-    # No triage provider of its own: triage answers on the default one (`extract`).
-    run_pass(dbfile, provider_backend="ollama", triage_backend=None, **kw)
+    run_pass(dbfile, provider_backend="ollama", **kw)
 
 
 def test_editing_the_profile_requeues_nothing(tmp_path, board, provider):
@@ -102,8 +97,8 @@ def test_editing_the_profile_requeues_nothing(tmp_path, board, provider):
     # The old verdicts and their recorded versions stand; only the new posting ran, under v2.
     assert {k: after[k] for k in first} == first
     assert after["3"][1:] == (2, 2)
-    # One posting, two triage packs: nothing old was asked again.
-    assert provider[calls_before:].count("triage") == 2
+    # One posting, one call: nothing old was asked again.
+    assert provider[calls_before:] == [["degree", "preference", "years"]]
 
 
 def _last_counts(dbfile) -> dict:
@@ -123,7 +118,7 @@ def test_a_pass_whose_triage_cannot_run_keeps_nothing_and_counts_the_wait(
     _profile(dbfile, target_roles="[]", confirmed_at="2026-11-25T00:00:00.000Z")
     _pass(dbfile)
     assert {k: v[0] for k, v in _state(dbfile).items()} == {"1": "in_progress", "2": "in_progress"}
-    assert "triage" not in provider
+    assert provider == []
     assert _last_counts(dbfile)["triage"] == {"skipped": "no_profile", "waiting": 2}
     conn = db.connect(dbfile)
     assert conn.execute("SELECT count(*) FROM triage_verdicts").fetchone()[0] == 0  # no attempt, nothing given up
@@ -133,40 +128,6 @@ def test_a_pass_whose_triage_cannot_run_keeps_nothing_and_counts_the_wait(
     _pass(dbfile)
     assert {v[0] for v in _state(dbfile).values()} <= {"kept", "cut"}
     assert _last_counts(dbfile)["triage"]["waiting"] == 0
-
-
-def test_a_broken_committed_pack_fails_the_pass_and_decides_nothing(tmp_path, board, provider, monkeypatch):
-    # It can only be a defect of the installed version, so the pass record says `crashed`
-    # instead of a skip nobody can repair in Settings. The fixed version judges the postings.
-    packs = tmp_path / "packs"
-    packs.mkdir()
-    (packs / "preference-pack.json").write_text('{"version": "x", "questions": []}')
-    (packs / "yoe-pack.json").write_text("{}")
-    dbfile = _boot(tmp_path / "a.db")
-    _profile(dbfile, confirmed_at="2026-11-25T00:00:00.000Z")
-    with monkeypatch.context() as broken:
-        broken.setattr(profile, "PACKS_DIR", packs)
-        with pytest.raises(ValueError):
-            _pass(dbfile)
-    assert {v[0] for v in _state(dbfile).values()} == {"in_progress"}
-    assert "triage" not in provider
-    conn = db.connect(dbfile)
-    assert conn.execute("SELECT count(*) FROM triage_verdicts").fetchone()[0] == 0
-    assert tuple(conn.execute("SELECT status, error_category FROM pass_records").fetchone()) == ("failed", "crashed")
-    conn.close()
-    _pass(dbfile)
-    assert {v[0] for v in _state(dbfile).values()} == {"kept"}
-
-
-def test_a_pass_on_the_provider_none_still_collects_and_leaves_triage_waiting(
-        tmp_path, board, provider):
-    dbfile = _boot(tmp_path / "a.db")
-    _profile(dbfile, confirmed_at="2026-11-25T00:00:00.000Z")
-    run.run_once(db_path=dbfile, settings=replace(
-        settings.resolve({"provider_backend": "codex"}, requirements=True, triage=True),
-        requirements=settings.StageProvider("none", None, None, None), triage=None))
-    assert {v[0] for v in _state(dbfile).values()} == {"in_progress"}
-    assert _last_counts(dbfile)["triage"] == {"skipped": "no_provider", "waiting": 2}
 
 
 def test_a_fetch_discard_is_final_and_counted(tmp_path, board, provider):
@@ -203,7 +164,7 @@ def test_nothing_is_spent_before_the_profile_is_confirmed(tmp_path, board, provi
     dbfile = _boot(tmp_path / "a.db")
     _profile(dbfile)  # confirmed_at NULL, as the web form and set_candidate_profile write it
     _pass(dbfile)
-    run_pass(dbfile, provider_backend="ollama", triage_backend="openrouter-native")
+    run_pass(dbfile, provider_backend="openrouter-native")
     assert provider == []
     assert {v[0] for v in _state(dbfile).values()} == {"in_progress"}
     conn = db.connect(dbfile)
@@ -216,7 +177,7 @@ def test_nothing_is_spent_before_the_profile_is_confirmed(tmp_path, board, provi
     conn.close()
 
     _pass(dbfile)
-    assert provider.count("requirements") == 2 and "triage" in provider
+    assert len(provider) == 2
     assert {v[0] for v in _state(dbfile).values()} <= {"kept", "cut"}
     spent = len(provider)
     _pass(dbfile)

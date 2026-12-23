@@ -349,7 +349,7 @@ def test_a_description_that_asks_to_log_in_publishes_no_notice(home, monkeypatch
     conn.close()
     run_pass(dbfile, provider_backend="codex")
     conn = db.connect(dbfile)
-    stored = [r[0] for r in conn.execute("SELECT error_category FROM requirements_verdicts")]
+    stored = [r[0] for r in conn.execute("SELECT error_category FROM triage_verdicts")]
     conn.close()
     assert prompts and all("Please log in" in p for p in prompts) and stored == ["provider_error"]
     assert "auth_required" not in json.loads((home / "quota.json").read_text())["codex"]

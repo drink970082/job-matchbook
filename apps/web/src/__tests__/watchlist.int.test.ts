@@ -43,6 +43,13 @@ test('the same slug on a different source is allowed', async () => {
 })
 
 
+test('an Oracle career site is added from its URL (#581)', async () => {
+    const res = await addToWatchlist({ url: 'https://acme.fa.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1001', name: 'Acme' })
+    expect(res.success).toBe(true)
+    expect((await getWatchlist()).data).toMatchObject([{ source: 'oracle', slug: 'acme.fa.oraclecloud.com/CX_1001' }])
+})
+
+
 // #413: the URL rule judges what is pasted, never what is stored.
 test('a board stored under an older URL rule is still listed and can be removed', async () => {
     const { id } = await prisma.watchlist.create({ data: makeWatchlistRow({ source: 'smartrecruiters', slug: 'oneclick-ui' }) })

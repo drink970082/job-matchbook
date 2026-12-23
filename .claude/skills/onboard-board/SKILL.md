@@ -31,7 +31,7 @@ always prefer the earliest rung that actually works.
 
 1. **Platform** — the board runs on a known ATS. Onboarding is just `{source, slug}`,
    no recipe. Supported: `greenhouse, lever, ashby, workday, pinpoint, smartrecruiters,
-   workable, icims, phenom` — authoritative list is `ADAPTERS` in
+   workable, icims, phenom, oracle` — authoritative list is `ADAPTERS` in
    `apps/worker/ats_worker/fetch/__init__.py` (minus the recipe and feed-only sources).
 2. **Plain-HTTP `custom` recipe** — plain `requests` can reach a JSON endpoint, a
    `__NEXT_DATA__` blob, or json-ld on the page. Write a `custom` recipe.
@@ -100,7 +100,7 @@ Find the JSON source, then map its fields. A recipe is data:
       title: title
       location: normalized_location
       url: "https://www.amazon.jobs{job_path}"
-      description: description
+      description: [description, basic_qualifications, preferred_qualifications]
       posted_at: posted_date         # ISO / "Month D, YYYY" / epoch — normalized for you
       external_id: id_icims
 ```
@@ -111,6 +111,11 @@ pre-processing): `description` accepts a list of paths (concatenated); `url` int
 `location`/`posted_at` becomes `null`. `page.type` is `offset` (advance by rows), `page`
 (page number), or `none` (single request). POST bodies pass the page value via
 `body_param` instead of `param`.
+
+**Map every part of the posting's text, the qualifications above all.** Many boards keep them in a field or a section
+beside the description. Without them a posting is rarely cut for its years or degree, and nothing warns
+you: the length looks fine. Open one posting on the site and check that the years and the degree it asks for are in
+the text the recipe gives. A CSS `description` takes one selector: choose the element that holds all the sections.
 
 **Map `posted_at` whenever the list or the detail response gives the posted date** (in `fields`, or in
 `detail.fields` when only the detail has it). Without one the maximum posting age drops none of the

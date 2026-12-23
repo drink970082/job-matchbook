@@ -3,8 +3,9 @@
 The Python pipeline service of the ATS project — one of two services in this
 repo (the other is the [`../web`](../web) app). On a schedule it **fetches**
 postings from company ATS boards and **checks** each against your requirements
-(degree, work authorization, clearance, location, internships, minimum salary; local Ollama, a CLI or an API),
-then triage, the keep or cut stage against your preferences. Your AI assistant reads the
+with rules alone,
+then **triages** what is left: one model call per posting (JEV, a CLI, an API or local Ollama) reads the requirements that
+need reading (degree, sponsorship, clearance, salary, years) and compares the work with your preferences. Your AI assistant reads the
 results over MCP; you apply by hand and record it there or with the web's "Mark Applied".
 
 ```
@@ -106,12 +107,13 @@ Every pass fetches. Once the candidate profile is confirmed, it then runs the
 requirements stage (`requirements_verdicts`) and triage (`triage_verdicts`). Neither needs a résumé. A
 verdict is stored once and nothing re-runs it: a profile change applies to postings
 that have none yet, and a changed requirement has those waiting for triage checked again. A provider error is not a verdict, so the posting is retried on a
-later pass. The provider, model, effort and caps are stored in the web (Settings, AI
+later pass. The one provider, its model, effort and caps are stored in the web (Settings, AI
 provider) and read at the start of every pass. An empty cap is no cap: the pass checks all
 eligible work, keeping the provider breaker and the per-DB pass lock.
 
 The expanded 103-row evaluation measured Luna at zero false disqualifications
-(30/37 recall, three flips) against seven for qwen3.5:4b (31/37, no flips).
+(30/37 recall, three flips) against six for qwen3.5:4b (31/37, no flips), on degree
+and clearance.
 That evaluation does not record effort, so medium is not separately
 measured. Do not rerun an unchanged evaluation.
 
@@ -124,11 +126,11 @@ The worker hosts no MCP server: the web app serves MCP over HTTP
 - **The daemon:** `schedule.py` (whether a pass is due), `lock.py` (one pass at a time per
   database), `polls.py` (the answers to the web's connection tests and board checks).
 - **Pipeline stages:** `fetch/` (board adapters + recipe executors), `feed/`
-  (discovery feeds), `scope.py` (the title and age filter), `requirements/` (the requirements stage + provider backends), `triage.py`
-  (triage, the keep or cut stage; `jev_contract.py` validates its packs and replies),
+  (discovery feeds), `scope.py` (the title and age filter), `requirements/` (the requirements stage, the checks of triage's answers, and the language-model adapters), `triage.py`
+  (triage, the keep or cut stage; `jev_contract.py` validates JEV's requests and replies),
   orchestrated by `pipeline.py`.
 - **Candidate profile:** `profile.py` (the one row every stage reads, derived fields,
-  the texts triage sends; the committed packs are in `triage_packs/`),
+  the texts triage sends; the committed questions are in `triage_packs/`),
   `profile_vocabulary.py` (its fixed words, shared with `requirements/`).
 - **Shared infrastructure:** `config.py`, `db.py`, `util.py`, `usage.py` (quota
   telemetry), `source_check.py`, `prompts/`, `write_client.py` (the `/api/v1/watchlist` client

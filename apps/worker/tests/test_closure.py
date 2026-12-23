@@ -120,7 +120,7 @@ def test_max_age_dropped_posting_is_still_stamped_seen(db_path):
 # the sources that `observes`; on smartrecruiters by its detail call, which a stored open posting
 # still gets (#557).
 STUB_SEEN = {"icims": True, "phenom": True, "custom": True, "browser": True,
-             "smartrecruiters": True}
+             "smartrecruiters": True, "oracle": True}
 
 
 def test_every_stub_gated_source_states_whether_a_dropped_stub_is_seen():
@@ -150,15 +150,16 @@ def test_stub_gate_dropped_stub_is_still_listed(db_path, source, seen):
 
 
 @pytest.mark.parametrize("source", ["workday", "smartrecruiters", "phenom", "browser",
-                                    "icims", "custom"])
+                                    "icims", "custom", "oracle"])
 def test_sources_without_a_complete_id_list_never_close_by_absence(db_path, source):
     # workday stubs carry no stored id (jobReqId, not the GUID) and its detail failure
     # drops the row; smartrecruiters also drops on detail failure; phenom salvages a
     # throttled board as a short list; browser pagination ends on a render that timed
     # out; icims ends on the first page with no parsed cards; a custom recipe may fetch
-    # one capped page. None of those lists proves absence by itself: smartrecruiters and custom
-    # say, per pass, when theirs does (`complete`). workday, smartrecruiters and phenom are
-    # also covered by run_expire's per-id check.
+    # one capped page; oracle drops on detail failure too. None of those lists proves absence
+    # by itself: smartrecruiters, oracle and custom say, per pass, when theirs does
+    # (`complete`). workday, smartrecruiters, phenom and oracle are also covered by
+    # run_expire's per-id check.
     assert source not in ABSENCE_CLOSURE_SOURCES
     conn = db.connect(db_path)
     _seed(conn, ["kept", "gone"], source=source)
@@ -214,12 +215,10 @@ def test_closed_rows_leave_the_requirements_and_triage_queues(db_path):
     conn.commit()
     assert [r["external_id"] for r in db.get_requirements_candidates(conn, candidate_hash(None))] == ["open"]
     for r in conn.execute("SELECT id FROM job_postings").fetchall():
-        db.save_requirements(conn, r["id"], state="complete",
+        db.save_requirements(conn, r["id"], 
                           result={"requirements": {}, "disqualified": False,
                                   "disqualification_reason": "",
-                                  "candidate_hash": candidate_hash(None)},
-                          error_category=None, backend="ollama", model="m",
-                          effort=None, evaluator_version="v", now=NOW)
+                                  "candidate_hash": candidate_hash(None)}, evaluator_version="v", now=NOW)
     ids = [r["external_id"] for r in db.get_triage_candidates(conn, candidate_hash(None))]
     assert ids == ["open"]
 
@@ -227,7 +226,7 @@ def test_closed_rows_leave_the_requirements_and_triage_queues(db_path):
 # --- a list known to be whole on this pass: `complete` (#329) ------------------
 
 def test_the_sources_that_can_know_their_list_is_whole():
-    assert REPORTS_COMPLETE_SOURCES == {"smartrecruiters", "custom"}
+    assert REPORTS_COMPLETE_SOURCES == {"smartrecruiters", "oracle", "custom"}
 
 
 @pytest.mark.parametrize("source", sorted(REPORTS_COMPLETE_SOURCES))

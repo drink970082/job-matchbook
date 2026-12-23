@@ -33,6 +33,181 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
   install with no such line keeps its ports.
 - **The Simplify feed's default categories are Software and AI/ML/Data**; Quant is one to add. Stored
   categories are not touched: the default applies only where none are stored.
+- **A list of kept postings says how to show it (#595)**: `list_jobs` answers with `how_to_show`, because one of three clients
+  gave a bare table and passed over the tool's description. The onboard-board skill's Amazon example now maps the
+  qualifications: **a recipe made from the old one stores postings without them**, so none is cut for years or degree; set
+  `description` to `[description, basic_qualifications, preferred_qualifications]` by removing the board and setting it up
+  again with the skill. That holds for postings found from then on: stored ones keep their short text and their verdict. The profile form no longer says that
+  a changed requirement costs model calls.
+- **MCP writes answer in a sentence, and the long lists are paged (#595)**: every write tool returns `summary` (what
+  changed) and `undo` (how to take it back). `link_application` and `record_application` ask before they link two
+  companies (`other_company`), `override_job` no longer drops a stored reason on a repeat, and marking a posting applied twice names
+  the application already there. `list_sources` returns 25 boards a page, with `search`, `health` and `health_counts`, and
+  `suggest_application_links` ten applications a page: a client that read the whole answer now follows `has_more`.
+- **Kept postings grouped by title over MCP (#595)**: `list_jobs` with `kept` returns one row per title at a company,
+  with its other postings in `repeats`; `total` still counts postings, and the new `titles` counts the rows that are
+  paged. New filters: `since_last_pass`, and `stating` (for example `["pay"]`), which says how many it left out.
+- **MCP answers a person can decide on (#595)**: each `list_jobs` row now quotes what the posting says of pay,
+  years, degree, work authorization, clearance and the work (`facts`), and names what was not found. Its
+  bookkeeping fields moved out: `get_job` still has them, and `source_lifecycle.last_seen_at` is `last_seen_at`
+  in a row. The tool tells the client how to show postings: plain words, what to check, what to say next.
+- **One AI provider, one model call per posting (#593)**: the requirements stage is rules alone
+  and free. Triage makes the only model call: it reads what the rules leave open (degree,
+  sponsorship and citizenship, clearance, salary, years) together with the preferences, and code
+  still decides every requirement. Settings asks for one provider, JEV (`openrouter-native`) or a
+  language model, instead of a default one and one per stage; the call cap and the workers are gone,
+  and the triage limit and spend cap sit under "Advanced". OpenRouter,
+  `codex` and `claude-code` each offer a list of models and take any other by name; `claude-code` takes
+  an effort too. The setup checklist asks for
+  requirements and preferences in one step. On 104 postings nobody had tuned on, JEV and
+  `gpt-5.6-luna` cut nothing wrongly on a requirement in three draws; JEV costs about USD 0.12 per
+  1000 postings, against 1.07 for the two providers before. The default local model, `qwen3.5:4b`,
+  cuts postings it should keep and is labelled not recommended (STAGES section 5.9). New results
+  carry `requirements-v5`; stored verdicts stay.
+  **Upgrading**: **the default provider becomes the only one, also for triage, and the verdicts it
+  gives are final**, so choose before the worker runs again:
+  1. Note the provider triage uses now (Settings, AI provider). Stop the stack
+     (`docker compose stop`, and a native worker) and back up `db/`.
+  2. Get this version. From a clone: `git pull`, then `docker compose build`; a native worker also
+     `(cd apps/web && npm ci)` and `python3 -m pip install -r requirements.txt` in `apps/worker`.
+     From a release: download its `docker-compose.yml` over the old one (SETUP).
+  3. The push refuses until you accept it: it deletes for good the settings of the provider per
+     stage, the call cap and the workers, and the columns `failed_attempts`, `failure_pending` and
+     `failure_candidate_hash` of `requirements_verdicts`. Run
+     `docker compose run --rm schema --accept-data-loss` (native: `npx prisma db push
+     --accept-data-loss` in `apps/web`). A database from before v2.0.0, or with a table
+     `watched_companies` or `worker_runs`, goes through its own steps first (SETUP, "Upgrading").
+  4. Start the web alone, `docker compose up -d web`. In Settings, AI provider, choose the provider
+     and check the limits under "Advanced": without the call cap, the triage limit is the only cap on
+     a metered provider other than `openrouter-native`. Stored keys stay.
+  5. `docker compose up -d`, or start the native worker.
+  A pass fails `settings_invalid` when no default provider was stored, or when a spend cap is
+  stored with one other than `openrouter-native`.
+- **OAuth sign-in verified live (#421)**: claude.ai and ChatGPT sign in by their vendor's client
+  metadata document and the Gemini app by registration, and all three refresh their tokens on their
+  own; SETUP states the Gemini app's one-app-per-hostname limit.
+- **The local model reads sponsorship and citizenship better (#576)**: a `sponsor` sentence with no
+  visa, immigration or work-authorization wording within one sentence of it (an executive sponsor,
+  a sponsored event) is no longer sent to the model nor read by the phrase list, which now reads
+  only the sentences sent. Code decides a refusal ("This role is not eligible for visa
+  sponsorship") or a bar on citizenship ("Must be a U.S. citizen") only when the whole sentence is
+  one of a few templates with closed slots, no sentence beside it says anything about
+  authorization or opens a path, and no label line above it may narrow it; every other sentence goes to the model. A line break ends a
+  sentence, so one item of a list no longer conditions another. "May but is not obligated to
+  sponsor" no longer cuts. A cut code made says "(matched by phrase)". On 135 public postings,
+  `qwen3.5:4b`, one draw: refusals cut 15 to 19 of 20 and wrong cuts 4 to 0 of 77 (only the
+  sponsorship field set: 9 to 9, and 11 to 0); on 54 more, bars on citizenship cut 21 to 22 of
+  41, none of the 13 others. The default local model stays `qwen3.5:4b`: `qwen3.5:9b`, `qwen3:8b`
+  and `gemma3:4b`, measured the same way, each cut wrongly or missed more refusals. New results
+  carry `requirements-v4`; stored ones are not checked again.
+- **A release publishes images on GHCR; an install from one needs no build (#575)**: this
+  supersedes v2.0.0's "the release target is a clone, not a published image". A version tag on
+  `main` pushes `ghcr.io/drink970082/job-matchbook-web`, `-worker` and `-worker-browser`
+  (linux/amd64 and linux/arm64; arm64 is built, not tested) under the version, moves `latest`
+  only for the highest release tag, and creates the release with two assets: a
+  `docker-compose.yml` generated from the repository's that pulls those images and builds
+  nothing, and `env.example`. Only the workflow's own token is used. In a clone,
+  `docker-compose.yml` still builds, as before. The `schema` service now runs the web image,
+  which carries the Prisma CLI, and has no profile: it runs before web and the worker on every
+  `up`, and a refused push now also keeps the web from being recreated (`docker compose logs
+  schema`; containers started before keep running). When it fails on a `db/` its user cannot
+  write, its log says why (owned by root: chown it; another UID: set `HOST_UID`/`HOST_GID`). The containers run as `HOST_UID`/`HOST_GID` at
+  run time (`user:`). CI's new `Install` job plants every private file in the build contexts,
+  checks that no image holds one, starts the stack from the generated compose file and an `.env`
+  alone, and reaches the web and an MCP reply. **Upgrade**: nothing to do; `docker compose up
+  -d --build` from a clone works as before.
+- **A location entry is a country or a US state, matched as typed (#569)**: a US state (`Massachusetts`,
+  `MA`) keeps only postings in that state, not the whole US; a US posting that names no state is
+  kept with no verdict. The web and MCP `set_candidate_profile` refuse a city or an area (`Boston`,
+  `Bay Area`), naming it. One stored before is still read as before and may stay while other fields
+  are saved; Settings and `get_candidate_profile` (`locations_to_replace`) name it until it is
+  replaced. A posting already evaluated keeps its verdict.
+- **An AI client can store one posting it found (#570, X5)**: the MCP write tool `add_posting`
+  takes a posting's URL, company, title and the text the client read (nothing is fetched) and
+  stores it in progress, so both stages judge it like any other; `cut_reason` records the
+  operator's cut with it. A job URL on greenhouse, lever, ashby, smartrecruiters, workable or oracle
+  is stored under that board's id, so the board or the feed meets the same row later and closes it
+  as its own; any other URL has the source `client`, which nothing closes, keyed by its whole query.
+  A posting already stored with that id, or with that URL and title, is returned with its state and
+  application, unchanged. The Jobs page and
+  `source_lifecycle` say it was added by an AI client. Schema: `job_postings.added_by`, additive
+  (`make db-push`).
+- **Follow a company on Oracle Recruiting Cloud (#581)**: `oracle` is a watchlist source. Paste a
+  career site's address (`{host}/hcmUI/CandidateExperience/{lang}/sites/{site}`, any page of it) in
+  the web or give it to MCP `add_source`; the board check reads one entry of its list. Each pass
+  reads the public list 100 at a time, newest first, judges the list's title, location and posted
+  date before the one detail call a posting costs, and counts a posting absent only from a list
+  whose ids add up to the total every page stated. A posting the feed found is the same row.
+- **A text that suggests companies to watch, and several boards in one add (#585)**: Settings has
+  "Suggest companies to watch", which has the AI client propose companies from the profile with their
+  careers pages, claim sponsorship only from a public record, guess no address, and add the ones the
+  user keeps. Sources takes up to 40 careers URLs at once, one per line: each is checked and added as
+  a single add, in turn, and every line gets its result. A check no worker answers, or Cancel, stops
+  the run and leaves the remaining lines in the form.
+- **A Workday board walled past its first page is read on in the browser (#580)**: with browser
+  sources on, a bot wall on a later list page or on a detail call no longer ends the board after
+  the postings plain HTTP read. The rest is read through the career page from that request on.
+- **Approving a sign-in reaches the Gemini app (#421)**: the consent POST is answered by a page that
+  goes back to the client by a meta refresh and a link, not a 303. Browsers apply `form-action` to
+  every hop of a redirect that follows a form, so the Gemini app's callback, which redirects on, was
+  blocked and Approve seemed to do nothing. The consent form's `form-action` is now `'self'` alone.
+- **The Gemini app signs in (#421)**: `/authorize` keeps a `state` of up to 8192 characters
+  (Google's runs past the old 1000), and one longer gets the error page instead of an error sent
+  back without the `state` the client needs to read it. The consent page names the button that
+  makes a connect code. SETUP records which hosted clients signed in, and that the Gemini app
+  keeps one custom app per hostname.
+- **Hosted AI clients sign in by client metadata document (#421, stage 3)**: the authorization
+  server metadata now lists `client_id_metadata_document_supported`, so claude.ai, Claude Code,
+  ChatGPT, Codex and Antigravity name their vendor's published document as `client_id` instead of
+  registering. Only those vendors' document URLs are fetched, from a public address the connection is
+  pinned to (no private, loopback, CGNAT or IPv4-mapped address; no second DNS answer), with no
+  redirect, 5 KB and 5 s at most, and 30 fetches a minute (ChatGPT's per-connection form counted
+  apart); the document is kept a day or its shorter `max-age`, never under a minute, a failed
+  fetch never touches the stored one, and one read within the day stands in while a fetch cannot
+  run or read. Registration stays for the other
+  clients. **Upgrade**: one new nullable column, `oauth_clients.expires_at`; run `prisma db push`
+  first (the compose `schema` service does).
+- **A posting open to U.S. citizens only is cut for a person who needs sponsorship (#572)**: the
+  authorization check read only sentences with "sponsor", so "US citizens only", "U.S. citizenship
+  required" and "must be a U.S. person" were kept. They are now retrieved and put to the
+  model in a question of their own, and the cut says "open to U.S. citizens or permanent residents only". A preference, a
+  "may be required", an export-control line that also takes a person who can get an authorization, and
+  equal-opportunity text do not cut, and neither does a posting that may offer sponsorship. A posting
+  that names no such status is not asked. New results carry the evaluator version `requirements-v3`; stored ones are not checked
+  again.
+- **Hosted AI clients sign in with OAuth (#421, stage 2)**: while a public URL is set, the MCP port
+  is also an OAuth authorization server, so claude.ai, ChatGPT and the Gemini app connect with no
+  key: dynamic registration (`<prefix>/register`) for those vendors' documented callback addresses
+  and loopback only, `/authorize` with PKCE and a consent page, `/token` with one-use codes and
+  refresh tokens rotated on every use (one used again more than 30 s later revokes its grant),
+  hour-long access tokens bound to the public URL, `/revoke`, and `iss` on every redirect to the
+  client. Every limit is global and counts only what an attacker gains from, so a flood of junk
+  never blocks a valid refresh. There is no login:
+  the consent page asks for a connect code, made in Settings, "Connect a hosted AI client" (one
+  at a time, 10 minutes, one use). Approvals and revocations show in
+  Activity. SETUP Path D says how to connect. PRINCIPLES 13 now names OAuth grants beside the
+  keys. With no public URL the MCP port answers exactly as before. **Upgrade**: no schema change.
+- **The public URL, and OAuth's resource side on MCP (#421, stage 1)**: Settings, "Connect an AI
+  client", takes the public URL at which a tunnel exposes MCP (an own hostname, or a path such as
+  `/ats` on a hostname another app owns) and checks each route of it from the web. While it is set,
+  the MCP port also answers `<prefix>/mcp`, the protected resource metadata and the authorization
+  server metadata at their path-inserted well-known paths, and a missing or wrong credential on `/mcp`
+  gets a `401` that points at them; an OAuth access token for that URL is accepted with its grant's
+  scope, and grants are listed and revoked in "Connected clients". Nothing issues a token yet. With
+  no public URL the MCP port answers exactly as before. The claude.ai text joins the connection
+  templates in Settings. **Upgrade**: four new tables, `oauth_clients`, `oauth_grants`,
+  `oauth_tokens` and `connect_codes`. Run `prisma db push` first (the compose `schema` service
+  does), then start the new web; the worker is unchanged.
+- **claude.ai can connect through a public URL (#421, stage 0)**: SETUP Path D, "Hosted clients: a
+  public URL", exposes the MCP port through a tunnel, with Tailscale Funnel as the example: a hostname
+  of its own, or a path prefix with three routes on a hostname another app owns. A new template,
+  `claude-ai.txt`, adds claude.ai as a custom connector with the key as a request header. Hosted
+  clients reach port 443 only; the OAuth design records the check that showed it.
+- **"Run a pass now" fixes (#551)**: a launch pass that `--run-now` forces is no longer dropped when
+  a request holds the pass lock at launch and starts no pass; it runs once that request ends. A
+  request that started a pass stands in for it. A request the worker
+  answers too late is stored `expired`, and the page says the worker did not answer, not that its log
+  says why. A failed write of the "started" answer is logged and no longer fails the pass.
 - **"Run a pass now" (#551)**: a button on Activity, and in the setup checklist at the first fetch and
   once the profile is confirmed, asks the worker daemon to run a pass. The worker decides: one pass at a
   time, none within 15 minutes of the last start unless one is due anyway or the last one failed

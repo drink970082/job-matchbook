@@ -36,8 +36,8 @@ itself does not score postings, submit applications or write resumes.
 **Yes, if** you
 - need sponsorship, apply to many jobs, and already use an AI client in your search;
 - are fine with Docker and a terminal;
-- have a model for reading postings: local Ollama or an API key. A Codex or Claude Code subscription
-  works too, with a harder install.
+- have a model for reading postings: an API key (OpenRouter is the measured one, about USD 0.12 per
+  1000 postings) or local Ollama. A Codex or Claude Code subscription works too, with a harder install.
 
 **No, if** you want
 - a search over LinkedIn or Indeed;
@@ -112,16 +112,14 @@ There is no telemetry. **The web has no login**: it listens on 127.0.0.1, so do 
 
 ## Known limitations
 
-- Your agent can record a job it found elsewhere only once you have applied; saving or skipping one
-  it just found is not built yet ([#570](https://github.com/drink970082/job-matchbook/issues/570)).
 - You add each company yourself, or ask your AI to. Boards: Greenhouse, Lever, Ashby, Workday, SmartRecruiters, Workable,
-  Pinpoint, iCIMS, Phenom; others need a recipe. A company can change its page and break one.
+  Pinpoint, iCIMS, Phenom, Oracle; others need a recipe. A company can change its page and break one.
 - Some job boards' terms restrict automated reading. Check them for the boards you add. The optional
   browser image includes `playwright-stealth`; the default image does not.
 - A model reads the postings and can be wrong. Accuracy was measured on one person's profile only.
 - Codex and Claude Code subscriptions work only with the worker installed outside Docker.
 - Tested on Linux x86-64 (WSL2). macOS and ARM are untested.
-- No published image, so the first install builds from source. One install per machine.
+- No release has published images yet, so the first install builds from source. One install per machine.
 - The `autoheal` container mounts the Docker socket, to restart a web container that has hung.
 - One person maintains this in spare time. Much of the code was written with AI coding tools.
 

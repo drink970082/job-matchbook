@@ -61,7 +61,7 @@ def extractor(monkeypatch):
 
     def make(backend, **kw):
         built.append((backend, kw))
-        return None
+        return lambda *_a: {}
     monkeypatch.setattr(run, "make_extractor", make)
     return built
 
@@ -75,18 +75,16 @@ def _confirm_profile(dbfile):
 def test_a_pass_runs_on_the_row_stored_when_it_starts(tmp_path, offline, extractor):
     dbfile = _boot(tmp_path / "a.db")
     _confirm_profile(dbfile)
-    _store(dbfile, provider_backend="codex", requirements_call_cap=3, triage_limit=5)
+    _store(dbfile, provider_backend="codex", triage_limit=5)
     run.run_once(db_path=dbfile)
     # The same process, the row changed between passes: no restart. A cleared cap is no
     # cap, as the form says of an empty field.
-    _store(dbfile, provider_backend="ollama", requirements_call_cap=None)
+    _store(dbfile, provider_backend="ollama", triage_limit=None)
     run.run_once(db_path=dbfile)
     first, second = (json.loads(r["config_json"]) for r in _runs(dbfile))
-    assert first["requirements"] == {"backend": "codex", "model": "gpt-5.6-luna",
-                                     "effort": "medium", "limit": 3, "workers": 1}
-    assert (first["triage"]["provider"], first["triage"]["limit"]) == ("codex", 5)
-    assert (second["requirements"]["backend"], second["requirements"]["limit"]) == ("ollama", None)
-    assert (second["triage"]["provider"], second["triage"]["limit"]) == ("ollama", None)
+    assert first["triage"] == {"backend": "codex", "model": "gpt-5.6-luna", "effort": "medium",
+                               "limit": 5, "max_usd": None}
+    assert (second["triage"]["backend"], second["triage"]["limit"]) == ("ollama", None)
     assert [b for b, _ in extractor] == ["codex", "ollama"]
 
 
@@ -113,17 +111,18 @@ def test_a_key_or_provider_in_the_environment_is_never_used(
     # Nothing stored: the environment names no provider, so no pass runs on one.
     dbfile = _boot(tmp_path / "a.db")
     _confirm_profile(dbfile)
-    with pytest.raises(SystemExit, match="provider: no default provider"):
+    with pytest.raises(SystemExit, match="provider: no AI provider"):
         _main_once(tmp_path, monkeypatch, dbfile)
     assert offline == [] and extractor == []
-    # A paid provider stored with no key: the requirements adapter gets the stored URL and
-    # no key, and triage is skipped, not run on the environment's key.
-    _store(dbfile, provider_backend="api", provider_model="m", triage_backend="openrouter-native",
-           provider_base_url="https://stored.example/v1")
-    monkeypatch.setattr(run.triage, "OpenRouterClient", lambda *_a: pytest.fail("called OpenRouter"))
+    # A paid provider stored with no key: the adapter gets the stored URL and no key, and
+    # openrouter-native is skipped, not run on the environment's key.
+    _store(dbfile, provider_backend="api", provider_model="m", provider_base_url="https://stored.example/v1")
     _main_once(tmp_path, monkeypatch, dbfile)
     [(backend, kw)] = extractor
     assert (backend, kw["env"]) == ("api", {"PROVIDER_API_BASE_URL": "https://stored.example/v1"})
+    _store(dbfile, provider_backend="openrouter-native")
+    monkeypatch.setattr(run.triage, "OpenRouterClient", lambda *_a: pytest.fail("called OpenRouter"))
+    _main_once(tmp_path, monkeypatch, dbfile)
     assert json.loads(_runs(dbfile)[-1]["counts_json"])["triage"]["skipped"] == "no_api_key"
     # Ollama: the default base URL, not OLLAMA_HOST.
     _store(dbfile, provider_backend="ollama")
@@ -137,7 +136,7 @@ def test_an_old_environment_name_starts_the_worker_and_changes_no_setting(
     # #418: an old name is ignored like any unknown one, in .env and in the process.
     dbfile = _boot(tmp_path / "a.db")
     _confirm_profile(dbfile)
-    _store(dbfile, provider_backend="ollama", requirements_call_cap=3)
+    _store(dbfile, provider_backend="ollama", triage_limit=3)
     run.main(["--once", "--env", str(tmp_path / "none.env"), "--db", dbfile])
     _main_once(tmp_path, monkeypatch, dbfile)
     clean, old = _runs(dbfile)
@@ -148,16 +147,14 @@ def test_an_old_environment_name_starts_the_worker_and_changes_no_setting(
 
 def test_the_connection_test_uses_no_key_from_the_environment(tmp_path, monkeypatch):
     dbfile = _boot(tmp_path / "a.db")
-    _store(dbfile, provider_backend="codex", triage_backend="openrouter-native")
+    _store(dbfile, provider_backend="openrouter-native")
     monkeypatch.setenv("OPENROUTER_API_KEY", "sk-ENV")
     monkeypatch.setattr(run.triage, "OpenRouterClient", lambda *_a: pytest.fail("called OpenRouter"))
-    rows = run.check_providers(dbfile, build=lambda *_a, **_k: lambda *_x: {"ok": True})
-    assert [(r["stage"], r["category"]) for r in rows] == [
-        ("requirements", None), ("triage", "provider_auth")]
+    assert run.check_provider(dbfile)["category"] == "provider_auth"
 
 
 @pytest.mark.parametrize("stored", [{}, {"provider_backend": "api"}, {"provider_backend": "none"},
-                                    {"provider_backend": "codex", "requirements_call_cap": 0}])
+                                    {"provider_backend": "codex", "triage_limit": 0}])
 def test_no_or_an_invalid_provider_fails_the_pass_before_any_fetch_or_call(
         tmp_path, offline, extractor, stored):
     dbfile = _boot(tmp_path / "a.db")
@@ -189,23 +186,17 @@ def test_a_pass_before_the_confirmation_fetches_without_a_provider(
     assert (row["status"], row["error_category"]) == ("ok", None)
     assert offline == ["a"] and extractor == []
     config = json.loads(row["config_json"])
-    assert config["requirements"] is None and config["triage"] is None
+    assert config["triage"] is None
     assert json.loads(row["counts_json"])["triage"] == {"skipped": "profile not confirmed"}
 
 
 @pytest.mark.parametrize("stored,setting", [
     ({"provider_backend": "api"}, "provider.model"),
     ({"provider_backend": "none"}, "provider.backend"),
-    ({"triage_backend": "bogus"}, "triage_provider.backend"),
-    ({"requirements_call_cap": 0}, "requirements_call_cap"),
     ({"triage_limit": -1}, "triage_limit"),
     ({"triage_spend_cap_usd": -1}, "triage_spend_cap_usd"),
     ({"pass_interval_hours": 5}, "pass_interval_hours"),
-    # What the web refuses to save: a stage's own provider without a default one, and a
-    # spend cap with triage not on openrouter-native.
-    ({"requirements_backend": "codex"}, "provider"),
-    ({"triage_backend": "claude-code"}, "provider"),
-    ({"triage_backend": "openrouter-native"}, "provider"),
+    # What the web refuses to save: a spend cap with a provider that reports no cost.
     ({"triage_spend_cap_usd": 0.5}, "triage_spend_cap_usd")])
 def test_before_the_confirmation_a_malformed_stored_value_still_fails_the_pass(
         tmp_path, offline, stored, setting):
@@ -266,7 +257,7 @@ def test_a_hand_run_without_a_provider_exits_naming_the_setting(tmp_path, monkey
     _confirm_profile(dbfile)
     env_file = tmp_path / ".env"
     env_file.write_text("")
-    with pytest.raises(SystemExit, match="provider: no default provider"):
+    with pytest.raises(SystemExit, match="provider: no AI provider"):
         run.main(["--once", "--env", str(env_file), "--db", dbfile])
     assert _runs(dbfile)[0]["error_category"] == "settings_invalid"
 
@@ -274,7 +265,7 @@ def test_a_hand_run_without_a_provider_exits_naming_the_setting(tmp_path, monkey
 def test_a_daemon_pass_without_a_provider_logs_and_carries_on(tmp_path, monkeypatch, capsys):
     dbfile = _boot(tmp_path / "a.db")
     monkeypatch.setattr(run, "run_once", lambda *_a, **_k: (_ for _ in ()).throw(
-        settings.SettingsInvalid("provider", "no default provider is set")))
+        settings.SettingsInvalid("provider", "no AI provider is set")))
     ticks = []
     monkeypatch.setattr(run, "_run_scheduler", lambda job: ticks.append(job()))
     env_file = tmp_path / ".env"
@@ -311,70 +302,40 @@ def _store_key(dbfile, name, value, base_url):
                   "VALUES (?, ?, ?, '2026-12-03T00:00:00Z')", (name, value, base_url))
 
 
-def test_both_stages_on_one_provider_read_the_one_stored_key_and_never_os_environ(
-        tmp_path, offline, monkeypatch):
+@pytest.mark.parametrize("columns", [
+    dict(provider_backend="api", provider_model="m", provider_base_url=settings.OPENROUTER_BASE_URL),
+    dict(provider_backend="openrouter-native")])
+def test_the_stored_key_reaches_the_provider_and_never_os_environ(tmp_path, offline, monkeypatch, columns):
     dbfile = _boot(tmp_path / "a.db")
     _confirm_profile(dbfile)
-    _store(dbfile, provider_backend="api", provider_model="m",
-           provider_base_url=settings.OPENROUTER_BASE_URL, triage_backend="openrouter-native")
+    _store(dbfile, **columns)
     _store_key(dbfile, "openrouter", SENTINEL, settings.OPENROUTER_BASE_URL)
-    seen = {}
+    seen = []
 
-    def make(backend, *, env, **_kw):
-        seen["requirements_key"] = env.get("PROVIDER_API_KEY")
-        seen["in_os_environ"] = any(SENTINEL in v for v in os.environ.values())
-        return None
-    monkeypatch.setattr(run, "make_extractor", make)
-    monkeypatch.setattr(run, "_run_triage", lambda conn, prof, *, key, **_k: (
-        seen.update(triage_key=key) or {"skipped": "no_api_key"}))
+    def note(key):
+        seen.append((key, any(SENTINEL in v for v in os.environ.values())))
+    monkeypatch.setattr(run, "make_extractor", lambda _b, *, env, **_k: note(env.get("PROVIDER_API_KEY")))
+    monkeypatch.setattr(run, "_run_triage_extract", lambda *_a, **_k: {"skipped": "x"})
+    monkeypatch.setattr(run, "_run_triage", lambda *_a, key, **_k: note(key) or {"skipped": "x"})
     run.run_once(db_path=dbfile)
-    assert seen == {"requirements_key": SENTINEL, "in_os_environ": False, "triage_key": SENTINEL}
+    assert seen == [(SENTINEL, False)]
     assert SENTINEL not in json.dumps(_runs(dbfile))
-
-
-def test_a_stage_on_another_provider_reads_that_providers_key(tmp_path, offline, monkeypatch):
-    dbfile = _boot(tmp_path / "a.db")
-    _confirm_profile(dbfile)
-    _store(dbfile, provider_backend="api", provider_model="m",
-           provider_base_url="https://api.openai.com/v1", triage_backend="openrouter-native")
-    _store_key(dbfile, "api", "sk-openai", "https://api.openai.com/v1")
-    _store_key(dbfile, "openrouter", "sk-or", settings.OPENROUTER_BASE_URL)
-    seen = {}
-    monkeypatch.setattr(run, "make_extractor", lambda backend, *, env, **_k: seen.update(
-        requirements_key=env.get("PROVIDER_API_KEY")))
-    monkeypatch.setattr(run, "_run_triage", lambda conn, prof, *, key, **_k: (
-        seen.update(triage_key=key) or {"skipped": "no_api_key"}))
-    run.run_once(db_path=dbfile)
-    assert seen == {"requirements_key": "sk-openai", "triage_key": "sk-or"}
-
-
-def test_a_triage_provider_of_its_own_gets_its_own_extractor(tmp_path, offline, extractor):
-    dbfile = _boot(tmp_path / "a.db")
-    _confirm_profile(dbfile)
-    # One backend for both, so only the model and the effort tell the stages apart.
-    _store(dbfile, provider_backend="codex", provider_model="m-default", provider_effort="low",
-           triage_backend="codex", triage_model="m-triage", triage_effort="high")
-    run.run_once(db_path=dbfile)
-    assert [(b, kw["model"], kw["effort"]) for b, kw in extractor] == [
-        ("codex", "m-default", "low"), ("codex", "m-triage", "high")]
 
 
 # --- a secret appears in no read path ------------------------------------------
 
-def test_a_metered_stage_without_a_cap_warns_every_pass_and_is_recorded(
+def test_a_metered_provider_without_a_cap_warns_every_pass_and_is_recorded(
         tmp_path, offline, extractor, capsys):
     dbfile = _boot(tmp_path / "a.db")
     _confirm_profile(dbfile)
     _store(dbfile, provider_backend="api", provider_model="m")
     run.run_once(db_path=dbfile)
-    _store(dbfile, provider_backend="api", provider_model="m", requirements_call_cap=40,
-           triage_limit=300)
+    _store(dbfile, provider_backend="api", provider_model="m", triage_limit=300)
     run.run_once(db_path=dbfile)
     out = capsys.readouterr().out
-    assert out.count("[settings] WARNING requirements_call_cap is unset") == 1
+    assert out.count("[settings] WARNING triage_limit is unset") == 1
     first, second = (json.loads(r["config_json"]) for r in _runs(dbfile))
-    # Triage runs on every confirmed pass (#317), here through the same metered provider.
-    assert first["uncapped"] == ["requirements_call_cap", "triage_limit"]
+    assert first["uncapped"] == ["triage_limit"]
     assert second["uncapped"] == []
 
 

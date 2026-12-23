@@ -182,9 +182,7 @@ def test_the_worker_writes_only_the_three_verdicts(db_path):
     ids = [r["id"] for r in all_postings(conn)]
 
     def requirements(pid, disqualified):
-        db.save_requirements(conn, pid, state="complete", result={"disqualified": disqualified},
-                             error_category=None, backend="api", model="m", effort=None,
-                             evaluator_version="v", now=NOW)
+        db.save_requirements(conn, pid, result={"disqualified": disqualified}, evaluator_version="v", now=NOW)
 
     def triage(pid, state, verdict=None, error=None, reasons=None):
         db.save_triage(conn, pid, state=state, verdict=verdict, reasons=reasons, result=None,
@@ -248,7 +246,5 @@ def test_the_stage_queues_take_new_postings_highest_id_first(db_path):
     order = lambda rows: [r["external_id"] for r in rows]
     assert order(db.get_requirements_candidates(conn, "hash")) == ["c", "b", "a"]
     for p in all_postings(conn):
-        db.save_requirements(conn, p["id"], state="complete", result={"candidate_hash": "hash"},
-                             error_category=None, backend="t", model=None, effort=None,
-                             evaluator_version="v", now=NOW)
+        db.save_requirements(conn, p["id"], result={"candidate_hash": "hash"}, evaluator_version="v", now=NOW)
     assert order(db.get_triage_candidates(conn, "hash")) == ["c", "b", "a"]

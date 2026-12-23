@@ -18,7 +18,16 @@ describe('source lifecycle summary', () => {
             last_checked_at: '2026-10-22T09:00:00Z',
             last_check_outcome: 'inconclusive',
             last_check_error_category: 'timeout',
+            added_by_client_at: null,
+            source_read: true,
         })
+    })
+
+    it('says when an AI client added a posting, and that no source reads one on no board we read (#570)', () => {
+        const added = { source: 'greenhouse', added_by: 'mcp', created_at: '2026-12-22T10:00:00.000Z' }
+        expect(sourceLifecycleSummary(added)).toMatchObject({ added_by_client_at: '2026-12-22T10:00:00.000Z', source_read: true })
+        expect(sourceLifecycleSummary({ ...added, source: 'client' })).toMatchObject({ source_read: false })
+        expect(sourceLifecycleSummary({ ...added, added_by: null }).added_by_client_at).toBeNull()
     })
 
     it('reads a state nothing writes as unknown', () => {

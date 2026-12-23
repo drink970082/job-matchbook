@@ -30,6 +30,7 @@ CREATE TABLE "job_postings" (
     "verdict_at" TEXT,
     "application_id" INTEGER,
     "created_at" TEXT NOT NULL,
+    "added_by" TEXT,
     "posted_at" TEXT,
     "source_state" TEXT NOT NULL DEFAULT 'unknown',
     "source_last_seen_at" TEXT,
@@ -48,9 +49,6 @@ CREATE TABLE "requirements_verdicts" (
     "result_json" TEXT,
     "error_category" TEXT,
     "error_message" TEXT,
-    "failed_attempts" INTEGER NOT NULL DEFAULT 0,
-    "failure_pending" BOOLEAN NOT NULL DEFAULT false,
-    "failure_candidate_hash" TEXT,
     "backend" TEXT NOT NULL,
     "model" TEXT,
     "effort" TEXT,
@@ -188,16 +186,6 @@ CREATE TABLE "runtime_settings" (
     "provider_base_url" TEXT,
     "provider_model" TEXT,
     "provider_effort" TEXT,
-    "requirements_backend" TEXT,
-    "requirements_base_url" TEXT,
-    "requirements_model" TEXT,
-    "requirements_effort" TEXT,
-    "triage_backend" TEXT,
-    "triage_base_url" TEXT,
-    "triage_model" TEXT,
-    "triage_effort" TEXT,
-    "requirements_call_cap" INTEGER,
-    "requirements_workers" INTEGER,
     "triage_limit" INTEGER,
     "triage_spend_cap_usd" REAL,
     "feeds_enabled" BOOLEAN,
@@ -222,6 +210,44 @@ CREATE TABLE "api_keys" (
     "created_at" TEXT NOT NULL,
     "last_used_at" TEXT,
     "revoked_at" TEXT
+);
+
+CREATE TABLE "oauth_clients" (
+    "client_id" TEXT NOT NULL PRIMARY KEY,
+    "registration" TEXT NOT NULL,
+    "client_name" TEXT NOT NULL,
+    "redirect_uris" TEXT NOT NULL,
+    "secret_hash" TEXT,
+    "created_at" TEXT NOT NULL,
+    "fetched_at" TEXT,
+    "expires_at" TEXT
+);
+
+CREATE TABLE "oauth_grants" (
+    "id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    "client_id" TEXT NOT NULL,
+    "redirect_uri" TEXT NOT NULL,
+    "scope" TEXT NOT NULL,
+    "resource" TEXT NOT NULL,
+    "created_at" TEXT NOT NULL,
+    "last_used_at" TEXT,
+    "revoked_at" TEXT
+);
+
+CREATE TABLE "oauth_tokens" (
+    "token_hash" TEXT NOT NULL PRIMARY KEY,
+    "grant_id" INTEGER NOT NULL,
+    "kind" TEXT NOT NULL,
+    "expires_at" TEXT NOT NULL,
+    "used_at" TEXT,
+    "code_challenge" TEXT
+);
+
+CREATE TABLE "connect_codes" (
+    "code_hash" TEXT NOT NULL PRIMARY KEY,
+    "expires_at" TEXT NOT NULL,
+    "used_at" TEXT,
+    "failed_attempts" INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE "connection_tests" (
@@ -269,3 +295,5 @@ CREATE INDEX "audit_log_entity_id_idx" ON "audit_log"("entity", "id");
 CREATE INDEX "pass_records_started_at_idx" ON "pass_records"("started_at");
 
 CREATE UNIQUE INDEX "api_keys_key_hash_key" ON "api_keys"("key_hash");
+
+CREATE INDEX "oauth_tokens_grant_id_idx" ON "oauth_tokens"("grant_id");

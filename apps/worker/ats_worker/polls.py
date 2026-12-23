@@ -26,7 +26,7 @@ def _stamp(t: float) -> str:
 
 def answer_connection_tests(db_path, *, check, now=None) -> int:
     """Answer the web's pending "Test connection" requests with one `check()` (run.py's
-    `check_providers`, which returns the rows); returns how many were answered. Nothing
+    `check_provider`); returns how many were answered. Nothing
     pending reads no settings and calls nothing. The requests are claimed before the
     provider calls, so a result that cannot be written is not retried (each retry would
     spend a call); requests older than a day are deleted."""
@@ -85,7 +85,7 @@ def answer_pass_requests(db_path, *, start, now=None) -> int:
     which makes one attempt for all of them on a thread of its own, under the pass lock, and gives
     each the same outcome), so this poll goes on answering while the pass runs: at most one
     attempt per poll, however many requests came. Every unclaimed request outside the window is
-    claimed with no pass, so none runs later. Returns how many were handed on; requests older
+    claimed as `expired` with no pass, so none runs later. Returns how many were handed on; requests older
     than a day are deleted."""
     clock = time.time if now is None else lambda: now
     conn = db.connect(db_path)

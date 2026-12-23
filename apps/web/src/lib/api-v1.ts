@@ -11,14 +11,16 @@ export type Scope = 'read' | 'read_write'
 const digest = (s: string) => createHash('sha256').update(s).digest()
 const same = (a: string, b: string) => timingSafeEqual(digest(a), digest(b))
 
+// The credential of `Authorization: Bearer <value>`; the scheme in any case (RFC 6750). '' when none.
+export const bearerOf = (req: Request) => /^Bearer (.+)$/i.exec(req.headers.get('authorization') || '')?.[1] ?? ''
+
 // The scope a request's bearer key grants: null for a missing, wrong or revoked key, 'disabled'
 // when there is no key at all. The MCP listener (lib/mcp/server.ts) authorizes with it too. An
 // env key is answered without a database read. A failed read throws: no caller may take it as a scope.
 export async function keyScope(req: Request): Promise<Scope | 'disabled' | null> {
     const rw = process.env.ATS_API_KEY_READ_WRITE || ''
     const read = process.env.ATS_API_KEY_READ || ''
-    const m = /^Bearer (.+)$/.exec(req.headers.get('authorization') || '')
-    const key = m?.[1] ?? ''
+    const key = bearerOf(req)
     if (rw && same(key, rw)) return 'read_write'
     if (read && same(key, read)) return 'read'
     const stored = await storedKeyScope(key)

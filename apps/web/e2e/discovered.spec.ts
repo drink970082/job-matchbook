@@ -53,7 +53,7 @@ test('Undo restores an earlier override instead of deleting it', async ({ page }
 })
 
 test('a kept override rescues a requirements cut into the kept list', async ({ page }) => {
-    await addOverride('Initech Cloud', 'kept')   // an MCP rescue of a posting the requirements stage cut
+    await addOverride('Initech Cloud', 'kept')   // an MCP rescue of a posting a requirement cut
 
     await page.goto('/jobs')
     await expect(page.locator('tr', { hasText: 'Initech Cloud' })).toBeVisible()
@@ -77,14 +77,14 @@ test('the state filter lists every state; a cut shows its reason; Rescue and Und
 
     await chooseState(page, 'cut')
     const initech = page.locator('tr', { hasText: 'Initech Cloud' })
-    await expect(initech).toContainText('Cut by the requirements stage: degree, requires a PhD')
+    await expect(initech).toContainText('Cut by your requirements: degree, requires a PhD')
     await expect(page.locator('tr', { hasText: 'Globex Analytics' })).toContainText('Cut by triage: preference_weak')
 
     // Rescue takes it out of the cuts; Undo puts it back.
     await initech.getByRole('button', { name: 'Rescue: Platform Engineer' }).click()
     await expect(initech).toHaveCount(0)
     await page.getByRole('button', { name: 'Undo' }).click()
-    await expect(initech).toContainText('Cut by the requirements stage: degree')
+    await expect(initech).toContainText('Cut by your requirements: degree')
 
     // Rescued, it is in the remaining set, the human's reason on it.
     await initech.getByRole('button', { name: 'Rescue: Platform Engineer' }).click()

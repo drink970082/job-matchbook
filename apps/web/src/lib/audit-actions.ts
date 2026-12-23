@@ -101,6 +101,11 @@ function describe(r: { entity: string; action: string; entity_id: number; payloa
                 default: return line(`Edited ${app}`)
             }
         }
+        // A posting an AI client added (add_posting, #570); its description is only counted.
+        case 'job_postings': {
+            const names = [text(row.company_name), text(row.job_title)].filter(Boolean).join(' - ')
+            return line(`Added the posting ${names || r.entity_id}`)
+        }
         case 'candidate_profile': return line(r.action === 'confirm' ? 'Confirmed the candidate profile' : 'Updated the candidate profile')
         // The two tables the candidate profile replaced.
         case 'candidate_preferences':
@@ -116,6 +121,17 @@ function describe(r: { entity: string; action: string; entity_id: number; payloa
         // The payload names the client key and its scope, never the key or its hash (#550).
         case 'api_keys': return line(`${r.action === 'revoke' ? 'Revoked' : 'Created'} the client key ${text(p.name) ?? r.entity_id}${
             r.action === 'revoke' ? '' : p.scope === 'read_write' ? ' (read and write)' : ' (read only)'}`)
+        // The public URL (#421): the one app_settings key the web audits.
+        case 'app_settings': return line(p.key !== 'public_url' ? `Other change: ${r.action} ${r.entity}`
+            : text(p.after) ? `Set the public URL to ${p.after}` : 'Cleared the public URL')
+        // The payload names the client and its redirect host, never a token or its hash (#421).
+        case 'oauth_grants': {
+            const who = `${text(p.client_name) ?? r.entity_id}${text(p.redirect_host) ? ` (${p.redirect_host})` : ''}`
+            if (r.action === 'add') return line(`Approved ${who} to sign in, ${p.scope === 'read' ? 'read only' : 'read and write'}`)
+            const why = ({ code_replayed: ': its sign-in code was used twice', refresh_replayed: ': a refresh token was used twice',
+                client_revoked: ': the client disconnected' } as Record<string, string>)[text(p.reason) ?? ''] ?? ''
+            return line(`Revoked the grant of ${who}${why}`)
+        }
         default: return line(`Other change: ${r.action} ${r.entity}`)
     }
 }

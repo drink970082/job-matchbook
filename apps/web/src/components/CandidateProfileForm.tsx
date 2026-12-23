@@ -9,7 +9,8 @@ import { Textarea } from '@/components/ui/textarea'
 import { getCandidateProfile, setCandidateProfile } from '@/lib/profile-actions'
 import {
     BLANK_PROFILE, DEGREES, FIELD_LABELS, MAX_PREFERENCES, PROFILE_FIELDS, SECURITY_CLEARANCES, WORK_AUTHORIZATIONS, type Education, type Experience,
-    type ProfileField, type ProfileFields, type ProfileView, highestDegree, sameValue, validateProfilePatch,
+    type ProfileField, type ProfileFields, type ProfileView, highestDegree, locationsToReplace, refusedLocations, sameValue,
+    validateProfilePatch,
 } from '@/lib/candidate-profile'
 import { Help, ListEditor } from './ProfileEditors'
 import { answer, failedOnServer } from '@/lib/answer'
@@ -173,12 +174,17 @@ export function CandidateProfileForm() {
     }, [setForm, version, dirty, news, reload])
 
     const placeList = lines(d.locations)
+    // Entries that are no country or US state (#569). A new one: Save refuses it. One stored
+    // before: the passes read it as before, and the other fields can be saved meanwhile.
+    const toReplace = locationsToReplace(placeList)
+    const storedToReplace = toReplace.filter((l) => stored?.locations.some((s) => s.trim() === l))
+    const newToReplace = toReplace.filter((l) => !storedToReplace.includes(l))
 
     const save = () => {
         const was: ProfileFields = stored ?? BLANK_PROFILE
         let clean: Partial<ProfileFields>
         // The whole form is checked: a stored value the worker refuses needs the user, edited or not.
-        try { clean = validateProfilePatch(valuesFrom(d, was)) } catch (e: any) { toast.error(named(e.message)); return }
+        try { clean = validateProfilePatch(valuesFrom(d, was), was.locations) } catch (e: any) { toast.error(named(e.message)); return }
         const edited = editedFields(d, was).filter((f) => !sameValue(clean[f], was[f]))
         return run(async () => {
             let sent: Partial<ProfileFields> | null = null
@@ -236,7 +242,7 @@ export function CandidateProfileForm() {
             <div className="space-y-1">
                 <h2 className="text-xl font-semibold">Candidate profile</h2>
                 <p className="text-sm text-muted-foreground">
-                    The one profile every stage reads: fetch, the requirements stage and triage.
+                    The one profile everything reads: what is fetched, and what is kept or cut.
                     {stored ? ` Version ${stored.version}, last set by ${stored.actor}.` : ' Nothing is set yet.'}
                     {' '}A change applies to postings evaluated from the next worker pass on; postings already evaluated keep their verdict.
                 </p>
@@ -269,7 +275,7 @@ export function CandidateProfileForm() {
             <section className="space-y-3 border-t pt-8">
                 <h3 className="text-lg font-semibold">Requirements</h3>
                 <p className="text-sm text-muted-foreground">
-                    The requirements stage cuts a posting that fails any of these, before triage reads it.
+                    A posting that states it fails any of these is cut.
                     Blank means &quot;do not check it&quot; - nothing is assumed about you.
                 </p>
                 <div className="grid grid-cols-2 gap-3">
@@ -288,12 +294,26 @@ export function CandidateProfileForm() {
                     <div className="space-y-1">
                         <Label htmlFor="s-locations">Locations (one per line)</Label>
                         <Textarea id="s-locations" rows={3} value={d.locations} onChange={(e) => set('locations', e.target.value)}
-                            placeholder={'USA\nToronto'} />
+                            placeholder={'USA\nMassachusetts'} />
                         <Help>
                             {placeList.length === 0 && !d.remote
                                 ? 'Open to anywhere (no location check).'
-                                : 'List every country or state you will work in; on-site postings anywhere else are cut.'}
+                                : 'Each line is a country (United States, Canada) or a US state (Massachusetts or MA); a two-letter '
+                                    + 'code is a US state. A country keeps postings anywhere in it, a state only postings in that state, '
+                                    + 'and a US posting that names no state is kept. Postings anywhere else are cut.'}
                         </Help>
+                        {storedToReplace.length > 0 && (
+                            <p role="alert" className="text-sm text-destructive">
+                                {refusedLocations(storedToReplace)}. Passes read {storedToReplace.length > 1 ? 'each' : 'it'} as
+                                before: as the country it names, or as only the postings that name it. Replace
+                                {storedToReplace.length > 1 ? ' them' : ' it'} with a country or a US state.
+                            </p>
+                        )}
+                        {newToReplace.length > 0 && (
+                            <p role="alert" className="text-sm text-destructive">
+                                {refusedLocations(newToReplace)}: enter a country or a US state to save.
+                            </p>
+                        )}
                         <label className="flex items-center gap-2 text-sm">
                             <input type="checkbox" checked={d.remote} disabled={placeList.length === 0 && !d.remote}
                                 onChange={(e) => set('remote', e.target.checked)} />
@@ -328,7 +348,7 @@ export function CandidateProfileForm() {
 
             <section className="space-y-3 border-t pt-8">
                 <h3 className="text-lg font-semibold">Background</h3>
-                <p className="text-sm text-muted-foreground">Entered once; the requirements stage and triage both read it.</p>
+                <p className="text-sm text-muted-foreground">Your highest degree is a requirement; the rest is context for triage.</p>
                 <fieldset className="space-y-2">
                     <legend className="text-sm font-medium">Education</legend>
                     {d.education.map((e, i) => (
@@ -374,12 +394,11 @@ export function CandidateProfileForm() {
             <section className="space-y-3 border-t pt-8">
                 <h3 className="text-lg font-semibold">Preferences and maximum required years</h3>
                 <p className="text-sm text-muted-foreground">
-                    Triage is the keep-or-cut stage: its provider reads each new posting that passed the
-                    requirements. One main duty that is in Not interested can be enough for a cut, even if the rest
+                    Your AI provider reads each new posting against these. One main duty that is in Not interested can be enough for a cut, even if the rest
                     matches. A posting can also be cut when its main work is in neither Target roles nor Open to, so
                     list every kind of work you would accept. One that requires more years of experience than the
-                    maximum you set is cut too. Triage runs once you name a target role; until then those postings
-                    wait, in progress. In the three lists you can paste several entries at once, one per line.
+                    maximum you set is cut too. Nothing is judged until you name a target role; until then
+                    postings wait, in progress. In the three lists you can paste several entries at once, one per line.
                 </p>
                 <div className="grid gap-4 @2xl:grid-cols-3">
                     <ListEditor id="j-target" max={MAX_PREFERENCES} label="Target roles" items={d.target_roles} onChange={(v) => set('target_roles', v)}
@@ -409,7 +428,7 @@ export function CandidateProfileForm() {
             <div className="flex items-center gap-3 border-t pt-6">
                 <Button onClick={save}>Save profile</Button>
                 {(dirty || unsure) && <Button variant="outline" onClick={() => run(reload)}>Discard changes</Button>}
-                <span className="text-sm text-muted-foreground">Postings already kept or cut stay as they are. If you changed a requirement other than the maximum required years, the worker checks each posting still waiting for triage again: up to one model call each.</span>
+                <span className="text-sm text-muted-foreground">Postings already kept or cut stay as they are. If you changed a requirement other than the maximum required years, the worker checks each posting still waiting for triage again by its rules, at no cost.</span>
             </div>
             {clash && (
                 <p role="alert" className="text-sm text-red-600">

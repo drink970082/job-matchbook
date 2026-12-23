@@ -93,7 +93,7 @@ states and is not shown.
 |---|---|---|
 | Nothing missed, within scope | Every in-scope posting from the user's sources and feeds is collected, and a failing source is shown as failing. This is not a claim of market coverage. | Adding a recipe board needs a checkout (the `onboard-board` skill) |
 | Nothing wrongly cut | Every cut on a stored posting has a stated reason, is visible, and can be rescued | Triage is measured on one profile (0 of 7 real applications skipped) |
-| Nothing stale | Everything shown was on the company's board at the last successful check. This is not a claim that the employer is still hiring. | Absence closes postings on greenhouse, lever, ashby, pinpoint, workable and smartrecruiters boards and on custom boards whose recipe opts in; a per-id recheck (50 postings a pass) closes a 404/410 on workday, smartrecruiters, oracle, jobvite and phenom. Nothing closes icims, browser or walled Workday postings |
+| Nothing stale | Everything shown was on the company's board at the last successful check. This is not a claim that the employer is still hiring. | Absence closes postings on greenhouse, lever, ashby, pinpoint, workable and smartrecruiters boards and on custom boards whose recipe opts in; a per-id recheck (50 postings a pass) closes a 404/410 on workday, smartrecruiters, oracle, jobvite and phenom. Nothing closes icims, browser or walled Workday postings, or one an AI client added from a URL on no board we read |
 
 The **intake funnel** shows the elimination as a whole: listed -> out of scope -> cut by
 reason -> kept. The web shows it on the Activity page, which Settings links to, and in the
@@ -175,6 +175,13 @@ described is out of date with this direction.
 - **N13.** No posting is stored and then left unevaluated. There is one age setting,
   not a scope age and a separate evaluation window.
 
+**Selected extension candidates** (the operator selected it; built within N1-N13):
+
+- **X5.** Importing a single posting by URL: MCP `add_posting` stores one posting an AI client
+  found, with the text it read, and both stages judge it
+  ([design](2026-12-22-add-posting.md)). Nothing is fetched for it (N6), it is in one of the
+  four states (N12), and it is in progress until triage judges it (N13).
+
 **Not selected (an extension candidate; no code on `main` until the operator selects
 it):**
 
@@ -183,6 +190,5 @@ it):**
 - **X3.** Separate OPT and H-1B authorization verdicts.
 - **X4.** LinkedIn or Indeed as a source. Exploration only: a public surface that needs no
   login, inside N6.
-- **X5.** Importing a single posting by URL.
 - **X6.** More community list feeds (for example, the Jobright GitHub lists).
 - **X7.** A remaining-set export for non-MCP consumers.

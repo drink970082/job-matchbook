@@ -23,27 +23,16 @@ ENV DATABASE_URL="file:./applications.db"
 RUN npx prisma generate
 RUN npm run build
 
-# ---------- schema ----------
-# The compose `schema` service (docker-compose.yml, target `schema`): `prisma db push`
-# against the shared DB before the worker starts. Only the CLI, at the lockfile's version,
-# and the schema; the web image (`runner`, the last stage and the default target) carries
-# neither the CLI nor its engines.
-FROM base AS schema
-RUN apk add --no-cache openssl
+# ---------- prisma-cli ----------
+# The Prisma CLI at the lockfile's version, for the compose `schema` service: it runs
+# `prisma db push` from the web image (docker-compose.yml), so a published install pulls no
+# second image for it.
+FROM base AS prisma-cli
 WORKDIR /opt/prisma-cli
 COPY package-lock.json ./
 RUN npm install --no-save --no-audit --no-fund \
       "prisma@$(node -p "require('./package-lock.json').packages['node_modules/prisma'].version")" \
     && rm package-lock.json
-WORKDIR /app
-COPY prisma/schema.prisma ./prisma/schema.prisma
-ENV PATH=/opt/prisma-cli/node_modules/.bin:$PATH \
-    CHECKPOINT_DISABLE=1 \
-    PRISMA_HIDE_UPDATE_MESSAGE=1
-ARG UID=1000
-ARG GID=1000
-USER ${UID}:${GID}
-ENTRYPOINT ["prisma", "db", "push", "--skip-generate"]
 
 # ---------- runner ----------
 FROM base AS runner
@@ -52,10 +41,9 @@ WORKDIR /app
 
 ENV NODE_ENV=production
 
-# UID/GID match the host owner of the mounted db file so bind-mount writes
-# work without chmod 777. Override at build time:
-#   docker build --build-arg UID=$(id -u) --build-arg GID=$(id -g) ...
-# match docker-compose default; host user is 1000
+# The default user. Compose runs the container as the owner of ./db instead (`user:`,
+# HOST_UID/HOST_GID), so a published image serves any host UID; the files below stay
+# world-readable for that.
 ARG UID=1000
 ARG GID=1000
 
@@ -71,6 +59,14 @@ COPY --from=builder --chown=${UID}:${GID} /app/templates       ./templates
 COPY --from=builder --chown=${UID}:${GID} /app/prisma/schema.prisma ./prisma/schema.prisma
 # The demo's data and its script (docker-compose.demo.yml); a real install never runs it.
 COPY --from=builder --chown=${UID}:${GID} /app/prisma/demo-seed.mjs /app/prisma/demo-data.json ./prisma/
+
+# The CLI the compose `schema` service runs (`prisma db push --skip-generate`, its entrypoint
+# in docker-compose.yml). Root-owned and world-readable: compose may run the container as
+# another UID (`user:`).
+COPY --from=prisma-cli /opt/prisma-cli /opt/prisma-cli
+ENV PATH=/opt/prisma-cli/node_modules/.bin:$PATH \
+    CHECKPOINT_DISABLE=1 \
+    PRISMA_HIDE_UPDATE_MESSAGE=1
 
 # Run as numeric UID/GID directly — no need to create a named user.
 # Docker accepts UID:GID even when the IDs don't exist in /etc/passwd.

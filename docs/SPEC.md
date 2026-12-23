@@ -40,7 +40,8 @@ The web app holds tracking, setup and the kept postings, the loopback write API
   the requirements stage without requiring it for discovery or MCP access.
 - Keep the two services safely co-writing one SQLite database.
 - Stay runnable on a single host: `docker compose up` brings up the web, the worker
-  and autoheal (§12); a native worker is the advanced path.
+  and autoheal (§12), built from a clone or, from a release, pulled from GHCR; a native
+  worker is the advanced path.
 
 **Non-goals**
 
@@ -56,9 +57,9 @@ The web app holds tracking, setup and the kept postings, the loopback write API
   (direction N1-N3).
 - **Tracking generates no résumé or cover letter, sends no reminder and has no kanban
   board** (direction N10).
-- **No GPU required, and no provider for the tracker.** Both
-  stages run on every confirmed pass and need a configured provider; the adapters and
-  defaults are in [STAGES](STAGES.md) section 3.4.
+- **No GPU required, and no provider for the tracker.** A confirmed pass needs one
+  configured provider, which the triage stage calls; the adapters and
+  defaults are in [STAGES](STAGES.md) section 4.5.
 - **The worker issues no schema DDL** — Prisma owns the schema.
 
 ---
@@ -98,7 +99,8 @@ Two ingestion paths feed the same `job_postings` table: the **watchlist** (compa
 you curate, fetched in full) and an optional **discovery feed** (a broad listing
 stream resolved back to boards, JD fetched with the same adapters). Both dedup on
 `(source, external_id)` of the underlying board, so the feed is a *transport*, never
-a `source`.
+a `source`. An AI client can also store one posting it found, with the text it read (MCP
+`add_posting`, §9 "A posting an AI client found"); nothing is fetched for it.
 
 Both paths run the scope filter and, once the profile is confirmed, the deterministic
 requirements gate before a posting is stored, so a miss costs no provider call and is stored the same way on either path
@@ -162,7 +164,7 @@ applied to, in none, derived from its stored facts (§[9](#9-behaviors-and-invar
 |-------|---------|----------|
 | Next.js web app | `web` service (`ats-web` container) | shared SQLite (read postings, write applications); serves `/api/v1/watchlist` on the same loopback port, enabled by a client key (§7.2 "Client keys"); serves MCP at `/mcp` on its own loopback port 3001, with the same keys (§7.2 `lib/mcp/`) |
 | fetch / requirements / triage | `worker` service (`ats-worker` container, compose profile `worker`), or **host** — `python3 -m ats_worker.run` (advanced; the only path for `codex`/`claude-code`) | board APIs (also for the web's board check), the provider backend (host Ollama or an API provider; a CLI provider natively), OpenRouter when triage runs on `openrouter-native` |
-| schema | `schema` service (profile `worker`): `prisma db push --skip-generate` from the web image, then exits | shared SQLite |
+| schema | `schema` service (no profile): `prisma db push --skip-generate` from the web image, then exits | shared SQLite |
 | Ollama | **host** (GPU) — not containerized | — |
 | SQLite db | `./db` directory, bind-mounted into the `web`, `schema` and `worker` containers | — |
 
@@ -171,8 +173,9 @@ applied to, in none, derived from its stored facts (§[9](#9-behaviors-and-invar
 as the host UID/GID. It starts only under the compose profile `worker`, which the root
 `.env.example` sets (`COMPOSE_PROFILES=worker`): a root `.env` without it (a native-worker
 host) starts web and autoheal only, so `docker compose up` never adds a second worker
-beside a native one. It waits for the `schema` service to exit 0. `web` waits for it to end
-and starts whatever its exit (`required: false`), or at once without the profile. The worker stops on
+beside a native one. Both it and `web` wait for the `schema` service to exit 0
+(`service_completed_successfully`): a refused or failed push creates neither anew, and `docker
+compose up` fails naming `schema`; containers created before keep running the old image. The worker stops on
 `SIGINT` (`stop_signal`): the worker is PID 1 with no SIGTERM handler, and
 `KeyboardInterrupt` lets a main-thread pass record itself failed; a pass in a scheduler
 thread is killed at the stop timeout and recorded abandoned when the daemon starts again. In the container the
@@ -188,13 +191,42 @@ stays listed, marked. The image target
 The pass lock is `<db>.pass.lock` beside the database, so it holds across containers and a
 native `--once`.
 
+**Published images.** In the repository `docker-compose.yml` builds the images (`build:`,
+local tags `ats-web:local` and `ats-worker:local`; `schema` runs the web image), so a clone
+works with no release. A version tag on `main` runs `.github/workflows/release-images.yml`:
+runs are serialized in one concurrency group; it refuses a tag whose commit is not on `main`
+or that differs from the web's or the worker's package version; pushes `ghcr.io/drink970082/job-matchbook-web`, `-worker` and `-worker-browser` (the
+`worker-browser` target, its own package so the default stays small) under the version tag
+only, for linux/amd64 and linux/arm64 (arm64 built, untested), with OCI labels whose
+`org.opencontainers.image.source` links each package to the repository; once all three are
+pushed, points `latest` at them only when the tag is the highest non-prerelease tag on `main`;
+fails unless anyone can pull the three images without credentials (a new package is private
+until set public); then creates the GitHub release (the CHANGELOG section as notes) with two assets,
+`docker-compose.yml` and `env.example`, and fails unless both are attached. That
+`docker-compose.yml` is generated by `tools/release_compose.mjs`: every `build:` dropped, each
+local image replaced by the published one at `${ATS_VERSION:-<release>}` (the worker's package
+is `job-matchbook-${WORKER_TARGET}`), so it pulls and builds nothing. It uses the workflow's
+`GITHUB_TOKEN` only. The web image carries the Prisma CLI at the lockfile's version for the
+`schema` service, whose entrypoint runs `prisma db push --skip-generate` and, when the push
+fails on a `./db` the container's user cannot write, says why: owned by root (chown it, never
+`HOST_UID=0`), owned by that user but read-only (chmod), or owned by another UID (set
+`HOST_UID`/`HOST_GID`). No image
+holds an `.env*`, a `resume` folder, a `config.yaml` or a database: both `.dockerignore` files
+exclude them, and `tools/check_image_privacy.mjs` lists each built image's filesystem and
+fails on one (only named OS files are exempt), in the release workflow before a push and in
+CI's `Install` job after it plants every such file in the build contexts. The `Install` job
+also starts the stack from the generated `docker-compose.yml` and an `.env` alone in an empty
+directory, on images built under the published names (`--pull never`), and requires a healthy
+web, an MCP `initialize` reply, and that a failed schema push starts neither web nor the
+worker.
+
 Both writers rely on SQLite's `busy_timeout` to survive brief co-writes: the worker
 sets it explicitly (`db.py:connect`, 5000 ms); the web Prisma client (`lib/db.ts`,
 §7.2) sets none explicitly but Prisma 6's SQLite connector already defaults to the
 same 5000 ms, verified by `db-pragma.int.test.ts` — no `connection_limit` tuning or
 pragma call was required on the web side.
 
-The `web` container runs as the host user (UID/GID build args, from `HOST_UID`/`HOST_GID`) so bind-mount writes
+Every container but autoheal runs as the host user (compose `user:`, from `HOST_UID`/`HOST_GID`, 1000 when unset) so bind-mount writes
 work without `chmod 777`. The database is mounted as a **directory** (not a single
 file) so SQLite's WAL `-wal`/`-shm` sidecars are visible to both processes — a
 single-file mount silently breaks cross-container WAL. Ollama runs on the host
@@ -334,37 +366,28 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     command line, which could hold a key), so a command line that still names a provider or a
     cap starts neither a pass nor the daemon. An unknown name in `.env` or the process
     environment is ignored and changes no setting.
-    A provider slot (the default provider, which serves both stages, or a stage's own)
-    resolves as one unit: a stored backend brings its own stored model, effort and base URL,
-    and a NULL one is that backend's default. There is no default provider and no default
-    cap: a NULL cap is no cap (the workers default to 1). Until the profile is confirmed a pass
+    The provider resolves as one unit: a stored backend brings its stored model, effort and base URL,
+    and a NULL one is that backend's default. There is one provider, which triage calls, no default
+    for it and no default cap: a NULL cap is no cap. Until the profile is confirmed a pass
     calls no model, so a row with no provider fails nothing (#552; `provider_required`), and the
-    config records null for both stages. Every stored value is still checked, and so is what the
-    web refuses to save: a stage's own provider with no default one, and a spend cap with triage
-    not on `openrouter-native`. When, on a confirmed
-    profile, a stage has neither a provider
-    of its own nor a default provider (the web saves no provider row without a default one), or on an
-    invalid combination (an `api` provider without a model, a cap
+    config records null for `triage`. Every stored value is still checked. On a confirmed
+    profile, no provider, or an invalid combination (an `api` provider without a model, a cap
     below 1, a triage spend cap on a provider other than `openrouter-native`, the provider
-    `none`, an interval that is not a whole divisor of 24), the pass fails `settings_invalid` naming
+    `none`, an interval that is not a whole divisor of 24), fails the pass `settings_invalid` naming
     the setting; a hand `--once` exits non-zero, the daemon logs it and runs the
-    next pass at the first tick after it is fixed. The triage stage without a
-    provider of its own uses the default provider (`extract`). A stage on a metered provider (`api`, `openrouter-native`)
-    with its cap unset prints `[settings] WARNING <cap> is unset` every pass. `run_once`
-    takes resolved settings in place of the row for tests only: the provider `none` (no model
-    call) runs that way.
+    next pass at the first tick after it is fixed. A metered provider (`api`, `openrouter-native`)
+    with its cap unset prints `[settings] WARNING <cap> is unset` every pass.
   - **Provider keys.** `runtime_secrets` holds one key per provider; a provider is its
     key row (`settings.secret_name`: `openrouter-native` and an `api` provider at
     OpenRouter's base URL share the `openrouter` key). `run._read_secrets` is the only
     reader of a key's value (`doctor` reads the names and base URLs); a key goes into that
-    pass's per-stage dict (`settings.stage_env`, built from the stored settings alone), never
+    pass's provider dict (`settings.provider_env`, built from the stored settings alone), never
     `os.environ`, and only to the base URL it was stored with. No provider key or base URL is
     read from `.env` or the environment.
-  - **Test connection (#253).** `check_providers` resolves the settings a pass would use
-    and makes one minimal call per stage through the adapter a pass
+  - **Test connection (#253).** `check_provider` resolves the settings a pass would use
+    and makes one minimal call through the adapter a pass
     builds (`make_extractor`; for `openrouter-native`, OpenRouter's free key endpoint and
-    the model lookup), with the key a pass would send; two stages on one provider make one
-    call. Each stage reports ok or one closed category (`provider_check.CATEGORIES`:
+    the model lookup), with the key a pass would send. It reports ok or one closed category (`provider_check.CATEGORIES`:
     `provider_auth`, `provider_unreachable`, `model_not_found` for any 404, which includes a wrong base path,
     `quota_exhausted`, else `provider_error`), or `settings_invalid` naming the setting;
     never a key, URL or provider text. The daemon polls `connection_tests` every 5 s
@@ -380,19 +403,22 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     missing `playwright-stealth`.
   - **Run a pass now (#551).** The web inserts a `pass_requests` row; the daemon's own 5 s poll
     (`polls.answer_pass_requests`, started after the schedule is wired) claims the ones made in the
-    last 40 s, and claims every other unclaimed one with no outcome (older, or more than 40 s ahead
+    last 40 s, and claims every other unclaimed one `expired` (older, or more than 40 s ahead
     of its clock), so no request ever starts a pass later. One poll makes at most one attempt, on a
     thread of its own, for all the requests it claimed, and gives each the same answer. The
     attempt goes through the same `once()` as a tick, under the pass lock. A held lock answers
     `already_running`; nothing queues. Under the lock it answers `too_soon` within 15 minutes of
     the newest pass's start (`schedule.requested_pass_waits`), except when that pass failed
     `settings_invalid` or `profile_invalid`, or a pass is due anyway (`pass_due`). Otherwise it
-    runs the pass and answers `started` once the pass's `running` row exists. The pass is recorded
+    runs the pass and answers `started` once the pass's `running` row exists; a failed write of
+    that answer is logged and the pass goes on. The pass is recorded
     `trigger` `requested`, unless a pass was due anyway: then it is the scheduled pass, early, and
     has no trigger, so the next tick does not run a second one. A tick skipped because this
     daemon's requested pass holds the lock is decided again when that pass ends (a mutex orders the
     tick's lock attempt against the end of the requested pass), so the scheduled pass runs then and
-    the daily hour stays. A stored time that cannot be used leaves the request claimed with no
+    the daily hour stays. A skipped launch tick is decided again as the launch one (`--run-now`
+    forces its pass) only when the requested attempt started no pass (refused, or failed before its
+    pass row); after one that started a pass it decides as an ordinary tick. A stored time that cannot be used leaves the request claimed with no
     answer, and the log says why. A requested
     pass that fails is handled as a scheduled one: recorded, logged, and the daemon and its polls
     go on (a `SystemExit` included). MCP has no way to ask for a pass.
@@ -433,7 +459,8 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     never used as one, nor workable's draft date. smartrecruiters dates the list stub, so its age
     drop costs no detail call, except for a stored posting that is not closed: only a posting that
     came back is seen on its list, so that one is still hydrated, and a detail that says it is
-    closed closes it; oracle's date is in the one detail response the feed asks for. Every other board date, a recipe's included, and the feed's are read by
+    closed closes it. oracle dates the list entry too (`PostedDate`), and its detail
+    (`ExternalPostedStartDate`) the posting the feed asks for. Every other board date, a recipe's included, and the feed's are read by
     `util.to_iso_date`: a real ISO date at the start of the text, "July 17, 2026",
     "Jul 17, 2026", or an epoch number in seconds or milliseconds. Anything else is no
     date, and so is any date before 2000-01-01: a placeholder (`0`, `0001-01-01`) or a
@@ -442,11 +469,11 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     date, and `upsert_postings` stores its `posted_at` as NULL (§9 "The posted date"). A
     workday list stub is dated from its relative prose ("Posted 30+ Days Ago"); a form
     that does not parse leaves it undated.
-  - **Stub gate.** For `fetch.STUB_GATE_SOURCES` (phenom, workday, smartrecruiters, icims,
+  - **Stub gate.** For `fetch.STUB_GATE_SOURCES` (phenom, workday, smartrecruiters, oracle, icims,
     custom, browser) the scope filter and, once the profile is confirmed, the deterministic
-    requirements gate judge the list stub before its per-posting detail call. workday and smartrecruiters honor only a
-    drop: a stored workday stub would key on `jobReqId` rather than the GUID its detail
-    carries, and a stored smartrecruiters stub would have no description. A stub-gated
+    requirements gate judge the list stub before its per-posting detail call. workday, smartrecruiters
+    and oracle honor only a drop: a stored workday stub would key on `jobReqId` rather than the GUID
+    its detail carries, and a stored smartrecruiters or oracle stub would have no description. A stub-gated
     requirements cut on the others is stored with an empty description, and `upsert_postings`
     never replaces a stored posting.
   - **A rescued posting with no description** (#441). Such a cut, once rescued, is a kept
@@ -491,13 +518,13 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     phenom the pacer raises `BotWall` at once, with no wait and no retry, and sends that host
     nothing more over plain HTTP for the rest of the pass, in the board fetch, the feed and
     the re-check. The wall is remembered per client: with browser sources on, a Workday board
-    whose first list page is walled is read once through its career page, and a wall the
+    that meets the wall is read on once through its career page, and a wall the
     browser meets ends that host's browser reads for the pass too, so both clients are then
     stopped. Spacing and a 429's cooldown are per host, whichever client met them. The
     next pass asks again (`run_fetch` starts that period and `run_expire` ends it, or
     `run_once` when the pass dies first). A phenom,
-    workday or smartrecruiters board that meets the wall past its first list page stops
-    there, as the next item says. The detail pages icims, `custom` and `browser` read over
+    workday, smartrecruiters or oracle board that meets the wall past its first list page, a Workday one
+    with browser sources on only when the browser meets it too, stops there, as the next item says. The detail pages icims, `custom` and `browser` read over
     plain HTTP go through the pacer for this rule alone (neither spaced nor retried). On those
     three the first walled detail ends the board's detail calls, the postings keep what the
     list gave, and the wall goes through `stopped` to the board's health. A challenge with no
@@ -508,7 +535,7 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     board's first list page it is `bot_wall`, since the recipe never saw the list: a failed
     fetch when the later pages list nothing either. When they do, the first page is asked for
     once more; if that lists nothing, what the later ones list is stored and the wall goes through `stopped`. On a later list page it only ends the list.
-  - **A paged board stops whole.** phenom, workday and smartrecruiters make one detail call
+  - **A paged board stops whole.** phenom, workday, smartrecruiters and oracle make one detail call
     per posting (`fetch/_paged.py`). A bot wall ends the board for the pass, with a loud
     line, and so does a detail endpoint that is down. Three failed detail calls in a row (the
     number of the `_detail` breaker) raise the suspicion; the worker then reads up to three
@@ -516,7 +543,7 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     done). One answer, and the walk goes on, with no posting asked twice; three more
     failures, and the board ends. So a dead endpoint costs a board six detail calls, and a
     few bad neighbours cost only themselves. When the failures are a rate limit (429, on
-    phenom a 403 too), phenom and smartrecruiters wait before each of the three:
+    phenom a 403 too), phenom, smartrecruiters and oracle wait before each of the three:
     `Retry-After`, else 4, 8, then 16 seconds, and at most about two minutes a board; a
     `Retry-After` above the pacer's cap ends the board at once. On Workday the pacer has
     already waited. So a short rate limit costs a few descriptions; one that outlasts the three
@@ -530,18 +557,21 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     Workday states a board's total on its first list page only (the later ones say 0), so that
     one is the total.
   - **A walled Workday board through the browser (#401).** With browser sources on and
-    Playwright installed, a Workday board whose first list page is the bot wall
-    (`fetch.WALLED_BY_BROWSER_SOURCES`) is read again through Chromium, not failed. The worker
+    Playwright installed, a Workday board that meets the bot wall, on any list page or detail
+    call (`fetch.WALLED_BY_BROWSER_SOURCES`), is read on through Chromium from that request, so no
+    page is read twice and the stub gate sees each stub once. The worker
     opens the board's career page (`{host}/{site}`) in the stealth-patched context with the
     SSRF route guard and the redirect backstop (`browser.page_client`, the same page set-up
-    as the `browser` executor), and waits for the page's own list call. The list pages and
-    the detail calls then go out as the page's own `fetch()`, to the page's origin only and
+    as the `browser` executor), and waits for the page's own list call. The remaining list pages and
+    detail calls then go out as the page's own `fetch()`, to the page's origin only and
     following no redirect, through the same pacer: the same spacing, the same 429 retries,
     and the stub gate before every detail call, under the rules of a paged board above. The
     pacer remembers a wall per client, so plain HTTP's wall does not stop the browser, and
     a rate limit per host, whoever met it. Nothing answers a challenge: when the page's list
     call is itself the wall, or the page is served a challenge and never lists, the board
-    stays `bot_wall`; a page that neither lists nor is walled fails as `timeout`. Each pass
+    stays `bot_wall`; a page that neither lists nor is walled fails as `timeout`. When plain HTTP had read
+    postings before the wall, a career page that does not open, or a later list page that fails in it, ends the board as
+    `bot_wall` and they are kept. Each pass
     asks over plain HTTP first. The feed, the re-check and the add-a-board check still ask
     over plain HTTP, so a walled board's postings are still not re-checked.
   - **Recipes.** `custom` (plain HTTP, `json` or `next-data`) and `browser` (headless
@@ -601,9 +631,18 @@ modules are pure and dependency-injected; real services are wired only in `run.p
   | Phenom | `{host}` (e.g. `apply.careers.microsoft.com`) | list + per-job detail (also `fetch_one`, for the re-check) | no | yes |
   | Custom (recipe) | any (recipe-driven) | list (`json`/`next-data`) + optional per-job `detail` | no | yes (needs `recipe`) |
   | Browser (recipe) | any (Cloudflare-blocked / JS-only) | list (headless Chromium + CSS) | no | yes (needs `recipe`; opt-in) |
-  | Oracle Cloud HCM | `*.oraclecloud.com` | detail (`fetch_one`) | yes | no (feed-only) |
+  | Oracle Cloud HCM | `{pod}.fa[.{dc}].oraclecloud.com`, slug `{host}/{site}` | list (watchlist) + per-job (feed) | yes (per-job by id) | yes |
   | Jobvite | `jobs.jobvite.com` | detail (JSON-LD) | yes | no (feed-only) |
   | Embedded Greenhouse | custom domains `?gh_jid=` | via greenhouse | yes, enriching (I/O token scrape) | no (feed-only) |
+
+  A board whose list carries no description (workday, smartrecruiters, phenom, oracle, icims)
+  costs one detail call per posting the stub gate keeps, on every pass, stored ones included:
+  on a large oracle or smartrecruiters board (thousands of postings) the title and age filters
+  set that number. An oracle list page whose `TotalJobsCount` is not a whole number, or that
+  lists no posting the earlier pages did not, is a malformed response and fails the board, so a
+  host that ignores the offset is not walked again and again. A requisition no longer posted
+  answers its detail call with a 404 (one with no item is taken for one), which the re-check
+  closes.
 
 - **`scope.py` — the scope filter.** `prefilter_postings` runs on both ingestion paths before
   anything is stored: keep a title containing a `title_include` key (substring), drop
@@ -632,15 +671,15 @@ modules are pure and dependency-injected; real services are wired only in `run.p
   the stage queues (`_PENDING`) it does not ask whether the posting is closed: a pass writes
   closures before both stages, and a result a call paid for is kept for when the source lists it
   again. The stage queues take the postings never tried by id, the latest stored first.
-- **`requirements/` — the requirements stage.** The engine (`evaluate_requirements`,
-  `deterministic_requirements`, and `deterministic_gate`, which runs it on an empty result), the prompt and schema (`prompts/requirements_stage.txt`,
-  `requirements/prompts.py`), the location resolver, the closed provider-error categories,
-  and the backend adapters behind one `extract(prompt, schema) -> dict` seam;
-  `providers.py` is the registry of the five providers. Inputs: a
-  posting and the profile's `requirements_candidate()`. Output: one `requirements_verdicts` row per
-  posting, and the verdict on a cut or a final pass. The contract, every check's rule and
-  the measured constraints behind them are [STAGES](STAGES.md) sections 2 and 3. Each result
-  `run_requirements` completes stores `candidate_hash`, the hash of the
+- **`requirements/` — the requirements stage and the requirement checks.** The stage is code alone
+  (`evaluate_requirements`; `deterministic_gate` is its title and location part);
+  `check_answers` decides on what triage's call answered; with them the location resolver, the
+  salary checks, the closed provider-error categories, and the language-model adapters behind one
+  `extract(prompt, schema) -> dict` seam, which triage calls; `providers.py` is their registry.
+  Inputs: a posting and the profile's `requirements_candidate()`. Output: one
+  `requirements_verdicts` row per posting, and the verdict on a cut. The contract, every check's
+  rule and the measured constraints behind them are [STAGES](STAGES.md) sections 2 and 3. Each result
+  stores `candidate_hash`, the hash of the
   `requirements_candidate()` it checked, in its `result_json` (§9 "Each posting is
   evaluated once"); the web and MCP never return it.
 - **`profile.py` — the candidate profile** (#224). One `candidate_profile` row (§8), the only
@@ -649,14 +688,13 @@ modules are pure and dependency-injected; real services are wired only in `run.p
   The requirements stage reads `requirements_candidate()`: the hard
   requirements plus the **derived** highest degree (`profile.highest_degree`, the
   highest `DEGREES` value over the education rows, `''` with none, so degree is then not
-  checked); `None` when nothing is set (no gate, no requirements call). Triage reads
-  `triage_texts()`: the preferences and the background rendered as one JSON document
+  checked); `None` when nothing is set (no gate, no question about a requirement). Triage reads
+  `triage_inputs()`: the same requirements; the preferences and the background rendered as one JSON document
   (`target_roles`, `open_to`, `not_interested`, `education`, `experience`, each present when
-  empty too); the highest degree for the experience question; `max_required_years`, the most years of
+  empty too) and the highest degree; and `max_required_years`, the most years of
   experience a posting may require (a whole number from 0 to 60; NULL = no experience cut
-  and no experience question; 0 = any required years are too many; never derived from the
-  experience rows), rendered into that question; and the committed question packs
-  (`ats_worker/triage_packs/`), the same for every install. The preference question cuts work in
+  and no question about years; 0 = any required years are too many; never derived from the
+  experience rows). The questions (`ats_worker/triage_packs/questions.json`) are the same for every install. The preference question cuts work in
   neither `target_roles` nor `open_to`, and one primary duty in `not_interested` can be enough
   for a cut, even if the rest matches. Without a target role,
   whatever the other lists hold, triage has nothing to judge and is skipped with a log line
@@ -677,16 +715,24 @@ modules are pure and dependency-injected; real services are wired only in `run.p
   cuts, and only a posting that requires a clearance; any other value counts as enough, since
   levels are not compared. A typo of `none` would switch the check off. Settings shows a stored
   value outside either list marked as not accepted, and saves nothing until another is chosen.
+  `locations` takes a country (a name, ISO code or alias), a region of countries (`North America`,
+  `Americas`), a US state (a name or two-letter code; a two-letter code is always a state, so `CA`
+  is California) or `remote` (#569). The web and MCP refuse any other entry, a city or an area,
+  naming it; the entries are `location.location_entries()`, which the web reads as
+  `apps/web/src/lib/location-entries.json` (a worker test fails when the file differs). An entry
+  stored before that rule is read as before (`_allowed_entry_codes`) and may stay while other
+  fields are saved; only a new one is refused. Settings and `get_candidate_profile`
+  (`locations_to_replace`) name it until it is replaced.
   `min_base_salary`, the minimum salary, is the lowest annual base salary in USD the user accepts: a
   whole number from 15,000 to 10,000,000, NULL = no salary check and no question about pay. Both
   sides refuse any other value, so "100" for 100,000 is an error, not a check that never cuts.
   `profile_vocabulary.py` holds these vocabularies and that lower bound, and imports nothing from the package, so
   the profile and the requirements stage can both import it.
-- **`triage.py`, `jev_contract.py` — the triage stage**, run on every confirmed pass. JEV is its one
-  provider: `triage.py` builds the requests, decides keep or cut and holds the two
-  transports (`openrouter-native`, `extract`); `jev_contract.py` validates the question
-  packs (one `choice` question each, the one that decides) and the native replies. The contract and the measured basis are
-  [STAGES](STAGES.md) sections 2, 4 and 5.6.
+- **`triage.py`, `jev_contract.py` — the triage stage**, run on every confirmed pass: the one model
+  call a posting gets. `triage.py` picks the questions this posting and candidate leave open, asks
+  them in one call over `openrouter-native` (JEV) or `extract` (a language model), and decides keep
+  or cut; `jev_contract.py` validates the native questions and replies. The contract and the
+  measured basis are [STAGES](STAGES.md) sections 2, 4 and 5.9.
 - **`usage.py` — quota telemetry (free).** `capture_usage(path, backend, logged_in)`
   GETs a subscription backend's own usage endpoint (up to four attempts, 2 / 8 / 20 s
   apart; a 401 and a 404 are not retried) and writes its snapshot to `quota.json` in the
@@ -700,9 +746,8 @@ modules are pure and dependency-injected; real services are wired only in `run.p
   of either), and a
   failed fetch leaves the stored entry, whose offset-aware `as_of` shows its age. The worker
   is the only writer. A
-  pass captures each subscription provider it used (a registry row with `quota=True`: `codex`,
-  `claude-code`) once, after the last stage that uses it, also when triage raises; one that only a skipped triage stage
-  would use is not captured. An unconfirmed pass captures nothing. A logged-out backend
+  pass captures a subscription provider it used (a registry row with `quota=True`: `codex`,
+  `claude-code`) once, after triage, also when triage raises; when triage is skipped nothing is captured. An unconfirmed pass captures nothing. A logged-out backend
   publishes `auth_required` plus a ready-to-paste
   `login_command` (`codex login --device-auth`, `claude auth login`), prefixed with a
   non-default `CODEX_HOME` or `CLAUDE_CONFIG_DIR`; its last numbers stay with their own
@@ -750,10 +795,11 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     pinpoint, workable: one call that returns the whole board or raises) a stored posting
     missing from 3 consecutive successful, non-empty lists becomes `source_state='closed'`.
     The other sources are left out because their list can be short without raising; the
-    reason for each is in its adapter's `CAPABILITIES`. Two of them can know that one list is
+    reason for each is in its adapter's `CAPABILITIES`. Three of them can know that one list is
     whole (`fetch.REPORTS_COMPLETE_SOURCES`): every page stated the same total, and exactly
     that many different ids came back (`_paged.whole_list`). smartrecruiters checks that
-    against `totalFound` on every pass; `custom` only for a recipe that sets `complete_list`,
+    against `totalFound` on every pass, and oracle against `TotalJobsCount`, its list read newest
+    first, so a posting added under the walk repeats one and leaves the list short; `custom` only for a recipe that sets `complete_list`,
     against its `total_path`, and on a paged recipe never when the first page alone reaches that
     total, which can then be the count of the page. Such a list counts absence by the same rule, against every id on
     it; any other list of theirs counts nothing. An id on a list ends that posting's run of
@@ -764,13 +810,13 @@ modules are pure and dependency-injected; real services are wired only in `run.p
   - **A board that moved to a new slug** leaves its stored postings under the old address, whose
     404 or list says nothing about them. What an id proves is the adapter's `id_scope`: on
     greenhouse, lever, ashby, workable and smartrecruiters ids are numbered across the platform;
-    on workday, phenom and pinpoint an id counts only within one company, which is the same
-    company name, or the same tenant (workday) or domain (phenom) in both slugs.
+    on workday, phenom, pinpoint and oracle an id counts only within one company, which is the
+    same company name, or the same tenant (workday), domain (phenom) or host (oracle) in both slugs.
     - Sources closed by absence: when a watchlist board lists a stored posting whose
       `company_slug` is not on the watchlist, the row takes the listing board's slug and its
       absences start again (`pipeline._take_over`). A row whose slug is still watched keeps it,
       and neither an off-watchlist list nor the feed moves one.
-    - Sources closed by re-check (workday, phenom, smartrecruiters): no row moves. `run_expire`
+    - Sources closed by re-check (workday, phenom, smartrecruiters, oracle): no row moves. `run_expire`
       asks nothing about a posting that a watchlist board listed this pass
       (`pipeline.BoardLists`), stubs included; a workday stub is matched by its `/job/...` path.
       A smartrecruiters stub does not prove a posting live, so one of its own board is asked
@@ -820,7 +866,7 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     hosts are walled; one the pacer remembers costs nothing. The pass record counts the
     postings passed over (`walled`), and the Activity strip names them.
   - **`run_feed`** is specified in §9 "Feed ingestion". Its network calls run in a thread
-    pool; every database read and write stays on the calling thread, as in `run_requirements`.
+    pool; every database read and write stays on the calling thread.
   - **`run_requirements`** and **`run_triage`**: the evaluation lifecycle in
     [STAGES](STAGES.md) section 2.
 
@@ -870,23 +916,149 @@ through Prisma and writes only through Server Actions.
   key. `last_used_at` is written at most once a minute. The first authorized MCP request, with any
   key, stores its time in `app_settings` (`ai_client_connected_at`). MCP and `/api/v1` cannot
   create, list or revoke a key.
+- **OAuth (#421)** (`lib/mcp/oauth/`, `lib/public-url-actions.ts`;
+  [design](specs/2026-12-18-mcp-oauth.md)). The **public URL** (`app_settings` `public_url`, set in
+  Settings from loopback or a `WEB_HOSTS` name only, audited) is an https URL on 443 with no query,
+  on a DNS name (no IP literal in any notation, at least one dot, labels of `a-z0-9-`): an origin
+  (`https://box.example.ts.net`) or a path prefix (`https://box.example.ts.net/ats`), kept in one
+  canonical form; a stored value that is not canonical counts as none. It is the issuer, and it
+  plus `/mcp` the resource; neither is ever read from `Host` or `X-Forwarded-*`. While it is set the
+  MCP listener also answers `<prefix>/mcp`, the protected resource metadata at
+  `/.well-known/oauth-protected-resource<prefix>/mcp` (and, with no prefix, at
+  `/.well-known/oauth-protected-resource`), the authorization server metadata at
+  `/.well-known/oauth-authorization-server<prefix>` (`GET`/`HEAD`, `no-store`), and the authorization
+  server's `<prefix>/register`, `/authorize`, `/token` and `/revoke`. A path that neither starts with
+  `/.well-known/oauth-`, nor ends with `/mcp`, `/register`, `/authorize`, `/token` or `/revoke`, is a
+  `404` with no database read, and on `/mcp` a public URL that cannot be read counts as none.
+  The authorization server metadata lists `client_id_metadata_document_supported: true`: a client
+  whose vendor publishes a metadata document names its URL as `client_id` (CIMD, below), and any
+  other registers by DCR.
+  - **`/mcp`:** a key is checked first (the `Bearer` scheme in any case, for keys and tokens);
+    failing that, a bearer that is a live OAuth access token (looked up by its SHA-256 in
+    `oauth_tokens`, kind `access`, unexpired, unused) of a live grant (not revoked, used within 90
+    days, scope `read` or `read_write`) whose `resource` equals the current canonical resource gets
+    that scope; `last_used_at` is written at most once a minute. Anything else is `401` with
+    `WWW-Authenticate: Bearer [error="invalid_token", ]resource_metadata="<origin>/.well-known/oauth-protected-resource<prefix>/mcp",
+    scope="read_write"`, never `503`.
+  - **Connect code** (`connect-codes.ts`): `createConnectCode`, from loopback or a `WEB_HOSTS` name
+    and only while a public URL is set, makes 8 characters of Crockford base32 (shown `XXXX-XXXX`,
+    read case-free with I/L as 1 and O as 0), valid 10 minutes, stored as its SHA-256; it deletes
+    every other row, so one code is live. A consent spends it once. A wrong code burns nothing, and
+    it and no live code get one answer; guessing is bounded by the global budget of 60 wrong codes
+    a minute (600 over a code's life, against 2^40).
+  - **`/register`** (DCR, RFC 7591; JSON, 16 KB; 60 registrations that write a row a minute,
+    globally): every redirect URI is in canonical form with no user name, query, fragment or port,
+    and is one of the vendors' callbacks, `https://claude.ai/api/mcp/auth_callback`,
+    `https://chatgpt.com/connector_platform_oauth_redirect`,
+    `https://chatgpt.com/connector/oauth/<one segment of A-Za-z0-9_->`,
+    `https://antigravity.google/oauth-callback`, `https://antigravity.google.com/oauth/callback`,
+    or `https://oauth-redirect{,-sandbox,-test}.googleusercontent.com` under `/r/<project>` or
+    `/a/<project>`, or http on `localhost`, `127.0.0.1` or `[::1]` (any path); else
+    `invalid_redirect_uri`. Grants `authorization_code`
+    (with `refresh_token` or not), response type `code`, `token_endpoint_auth_method` `none` (the
+    default), `client_secret_post` or `client_secret_basic` (a secret is returned once and stored
+    as its SHA-256). `client_name` is one line with no bidi or control character, not naming this
+    app, cut to 60 characters. Each registration first drops clients with no grant registered over
+    24 hours ago (a CIMD client: its document last read over 24 hours ago), then the oldest
+    grantless ones beyond 5000 rows.
+  - **CIMD** (`cimd.ts`, `public-address.ts`): a `client_id` that starts `https:` is a client metadata
+    document URL. Only the vendors' published ones are fetched:
+    `https://claude.ai/oauth/mcp-oauth-client-metadata`, `https://claude.ai/oauth/claude-code-client-metadata`,
+    `https://chatgpt.com/oauth/client.json`, `https://chatgpt.com/oauth/<one segment of A-Za-z0-9_->/client.json`,
+    `https://chatgpt.com/oauth/codex/client.json` and `https://antigravity.google/oauth/client-metadata.json`,
+    each as an exact string; any other is the `/authorize` error page, never fetched. The fetch
+    resolves the host itself and connects only if every address is globally reachable (IPv4 outside
+    every non-global special-purpose range, CGNAT included; IPv6 in `2000::/3` outside Teredo, 6to4
+    and documentation, so no loopback, private, link-local, unique-local, multicast, IPv4-mapped,
+    -compatible or NAT64 address; only canonical address text parses), and then to them in order,
+    each pinned, the first that connects, so the name is not resolved again. It is https with the certificate checked for the
+    name, no redirect followed (any status but `200` fails), at most 5 KB, within 5 s, with no
+    credential or cookie and the User-Agent `oauth-client-metadata-fetch/1`. The document must be a
+    JSON object whose `client_id` is the URL exactly, with no client secret, `none` as its
+    `token_endpoint_auth_method` or in `token_endpoint_auth_methods_supported` (ChatGPT's states
+    `private_key_jwt` and lists `none`), `authorization_code` in `grant_types` and `code` in
+    `response_types` when present (other grant types are ignored), 1 to 10 redirect URIs each one
+    `/register` would take, and a `client_name` by `/register`'s rule. It is stored in `oauth_clients`
+    (`registration` `cimd`, `fetched_at`, `expires_at`; pruned and capped like a registration) and
+    used without a fetch for 24 hours, or a shorter `Cache-Control` `max-age`, never under 60 s
+    (`no-store` and `no-cache` get the 60 s). A failed fetch changes no row: the error page is `502`
+    (unreadable) or `400` (invalid), and the URL and reason are logged. Fetches are limited to 30 a
+    minute for the five fixed URLs and 30 for ChatGPT's per-connection form, globally, failed or
+    not (`429` page past it), and one runs per URL at a time. While the budget is spent or the
+    document is unreadable, a stored one read within the last 24 hours is used; an invalid one is
+    never overridden. A per-connection URL whose fetch was refused is answered `502` from memory
+    for 5 minutes, at most 1000 remembered. `/token` and `/revoke` use the stored row, fresh or not,
+    and never fetch.
+  - **`/authorize`** (600 requests that wait for consent a minute, globally, and memory for 6000 of
+    them, so the store never fills): a CIMD `client_id` is resolved first (above); an unknown
+    `client_id`, a `redirect_uri` that is not registered
+    (exact match; on loopback any port, never `localhost` for `127.0.0.1`) or a repeated parameter is
+    an HTML error page, never a redirect. After that an error goes to a vendor client's redirect URI
+    with `state` and `iss`, and is an error page for a loopback client, whose URI may be any port and
+    path on the user's machine (RFC 9700 section 4.11.2): `response_type` not `code`, PKCE missing or
+    not S256, a `resource` other than the canonical one (`invalid_target`; absent means the
+    canonical one), a scope other than `read`, `read_write` and `offline_access`, or the minute's
+    budget spent. A valid request waits in memory 10 minutes under a random id, and the consent
+    page shows the redirect host first and then the whole redirect URI (Google's `/r/<project>` names
+    any project, so the host alone does not identify the client), the client's name as its claim, a warning to enter a code
+    only for a connection started minutes ago (and, when every redirect URI is loopback, that the
+    client runs on a computer), the scope (the request's preselected: `read` only when it asks for
+    `read` without `read_write`) and a code field. The page sends `Content-Security-Policy:
+    default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none';
+    base-uri 'none'`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`
+    and `no-store`. The answer to the POST is a page that goes back to the client by a meta refresh and a link, not a redirect: browsers apply `form-action` to every hop of a redirect that follows a form, and the Gemini app's callback redirects on. The POST carries the request id, the code, the scope and the decision: deny
+    redirects (`303`) with `access_denied`; approve with the live code creates the grant (audited,
+    actor `web`) and a code (60 s, its PKCE challenge kept) and redirects with `code`, `state` and
+    `iss`; a missing, expired, used or wrong code re-renders the page with one message and approves
+    nothing; while the minute's 60 wrong codes are spent no code is checked (`429`). The POST has no
+    other limit. A request is answered once, and one waiting while the public URL changed is dead.
+  - **`/token`** (form-urlencoded, 8 KB, each parameter once; past 600 failed requests a minute,
+    globally, a failure answers `429`, and a valid request is never limited): the client
+    authenticates by `client_id` alone if public, else by its secret once, HTTP Basic or in the body
+    (`invalid_client`, `401`). `authorization_code`: the first try spends the code whatever it
+    brings; a second revokes its grant; it works only unexpired, for the client and the exact
+    `redirect_uri` it was issued to, with the verifier whose S256 is the challenge, on a live grant
+    for the current resource. `refresh_token`: rotated on every use; a rotated one presented again
+    by the same client within 30 s of its rotation is rotated again (a retry whose answer was lost,
+    or a race), and later revokes the grant. Both answer `access_token` (1 hour), a new `refresh_token` (dead with the
+    grant's 90 idle days), `token_type` `Bearer`, `expires_in` and the grant's `scope`; the scope
+    parameter of a refresh is not read, so it never widens. A `resource` other than the grant's is
+    `invalid_target`; every other failure `invalid_grant`. Rows dead for a day are deleted.
+  - **`/revoke`** (RFC 7009, same client authentication, failures limited like `/token`): a token of the calling
+    client revokes its whole grant (audited, actor `mcp`); an unknown token or another client's is a
+    `200` that changes nothing.
+  - Answers carry fixed text and `no-store`; no log line holds a body, a token, a code, a secret or
+    a hash (a failed handler logs the error's name and code only, `500` with the fixed text).
+    Settings' check (`check.ts`, from loopback or a `WEB_HOSTS` name only) fetches the two documents
+    and posts to `<pub>/mcp` from the web, no redirect followed, 5 s and 64 KB each, and says per
+    route what answered; it says too that, run from this machine, it proves the routes answer, not
+    that the internet reaches them. A grant whose resource is not the current one (the public URL
+    changed or is unset) is inactive, not revoked: it works again if that URL comes back. Revoking
+    one in Settings (`revokeGrant`) needs the same Host as the setting.
 - **`lib/mcp/` — the MCP server inside the web (#257).** Streamable HTTP,
   stateless, `POST /mcp` only (any other path `404`, another method `405`), on its own
   listener started by `src/instrumentation.ts` when `MCP_PORT` is set (bound to `MCP_HOST`,
   default `127.0.0.1`; it logs `MCP listening on host:port`, and a bind failure exits the
   process so the container restarts). The image sets `MCP_PORT=3001` and `MCP_HOST=0.0.0.0`; compose
   publishes it on the host's `127.0.0.1` only (port 3001, or `MCP_PUBLISH_PORT` in the root `.env`,
-  which the connection texts in Settings then show), so a tunnel pointed there reaches no other web route. It takes the client keys above: none anywhere `503`, a
-  missing, wrong or revoked key `401`. Each request builds a server for its key's scope (§9 "MCP
+  which the connection texts in Settings then show), so a tunnel pointed there reaches no other web
+  route. With no public URL set it takes the client keys above: none anywhere `503`, a
+  missing, wrong or revoked key `401`; with one, it also takes OAuth access tokens and answers the
+  paths of "OAuth" above. Each request builds a server for its key's scope (§9 "MCP
   key scope"). Both scopes list thirteen read tools: `get_ats_overview`, `list_jobs`, `get_job`,
   `get_job_description`, `list_applications`, `get_application`,
   `get_application_notes`, `list_application_history`, `suggest_application_links`,
   `list_sources`, `get_setup_status`, `get_candidate_profile`, `get_source_settings`. A `read_write` key adds
-  ten write tools (`lib/mcp/write-tools.ts`): `record_application`, `mark_job_applied`, `link_application`,
+  eleven write tools (`lib/mcp/write-tools.ts`): `record_application`, `mark_job_applied`, `link_application`,
   `update_application_status`, `update_application_notes` (appends after a blank line, reading and
   writing the notes in one transaction, `appendApplicationNotes`), `override_job`,
   `set_candidate_profile` and `set_source_settings` (both refuse an unknown parameter by name; the other tools ignore one),
-  `add_source`, `remove_source`. No prompt is served:
+  `add_source`, `remove_source`, `add_posting` (one posting the client found, §9 "A posting an AI client
+  found"). Every write answers with `summary`, one sentence on what was written and what holds now, naming the title and
+  company, and `undo`, the call or the web page that takes it back (null: nothing to take back); the profile and settings tools add the
+  replaced values as `previous`, `override_job` the replaced reason as `earlier_reason`. Text of a posting is quoted in a summary, on one line.
+  `link_application`, and `record_application` with a `job_id`, refuse a pair whose companies differ (`sameCompany`) and whose URLs are not the same,
+  until `other_company` is true. No prompt is served:
   whether a user sees one depends on the client, so every rule is in the server instructions or
   in the tool it concerns. Each write calls the action the web writes
   with, stamped `actor='mcp'`. `add_source` runs the action's dry run, then waits up to
@@ -896,7 +1068,8 @@ through Prisma and writes only through Server Actions.
   answer with the four source settings, a default where none is stored, and `operator_steps`: with browser
   sources on, how to install the browser worker image, until the newest pass that looked for Playwright (one with browser sources on) found it. No tool
   reads or sets the AI provider, its keys or its caps. `add_source` and `remove_source` return the row with its recipe only as
-  `has_recipe`. `get_ats_overview` counts postings per state (`getStateCounts`),
+  `has_recipe`. `list_sources` is paged by name (`page`, `limit`, `total`), with a literal `search` in name, slug and source, a `health` filter, and
+  `health_counts` over what `search` matches; `suggest_application_links` is paged by application, ten a page. `get_ats_overview` counts postings per state (`getStateCounts`),
   applications per status and watchlist boards, and returns the Activity page's last pass,
   last failure, 24h/7d counts and intake funnel (`getActivityStatus`); `last_pass` has the
   page's `problem` and stage `lines` (`stage`, `text`, `warn`), from the same `describePass`, and
@@ -907,14 +1080,30 @@ through Prisma and writes only through Server Actions.
   withheld (`*_is_null`, `*_chars`) and read in chunks of up to 16,000 code points, null
   and empty kept apart; a posting also has `has_description`, false when none is stored; URL secret query values are redacted (`sanitizeUrl`); a posting's
   `source_*` columns appear only as `source_lifecycle`; a recipe only as `has_recipe`.
-  A posting reads the same in `list_jobs` and `get_job`, each field named in `postingView`, so a
-  new column is not returned until it is added there: its `state` and `reason` (§9
-  "The posting state"), `profile_version`, the redacted `job_url` (the apply URL),
-  `applied_match`; never the stored `verdict` or `verdict_at`, and none of the web's
+  Each field of a posting is named in `postingView`, so a
+  new column is not returned until it is added there. A `list_jobs` row (`postingRow`) is the part a person or an
+  agent decides on: title, company, location, `job_url`, the two dates, `reason`, `facts`, `last_seen_at`, `last_checked_at`
+  and a match with an application. `facts` are short quotes of the description on pay, years, degree, work
+  authorization, clearance and the work (`lib/posting-facts.ts`: patterns, read on each call, stored nowhere, used by no
+  verdict); `facts_not_found` names the others, and means that no such sentence was found, not that the posting does not say it.
+  A fact has at most two quotes, a refusal and a stated pay first, and says how many more there are; a sentence on work
+  authorization or clearance is quoted whole, with the unfinished
+  line before it, after a " / ", when that one holds a "not". Only the first 100,000 characters are read.
+  On 90 stored postings (2026-12-23, a model's blind labels; all name a visa, a sponsor, citizenship or a clearance), a
+  quote was found where one was labelled for pay in 52 of 54, years in 45 of 48, degree in 73 of 73, work authorization
+  in 34 of 34 and clearance in 16 of 18.
+  `get_job` adds the rest, its `state` and `profile_version` among it (`reason`: §9
+  "The posting state"); `job_url` is the apply URL, redacted. Neither returns the stored `verdict` or `verdict_at`, and none of the web's
   display summaries. `list_jobs` takes one `state` (default `kept`, the remaining set: not known to be closed;
   an applied posting is in no state, so in no list), a literal `search` in title,
   company and location (and in the description with `search_descriptions`, off by default) and
-  `posted_since`, newest posted first (§9 "The posted date"). `list_jobs` and `list_applications` page by offset (`page`, `limit` at most 100, `total`) and their searches
+  `posted_since`, newest posted first (§9 "The posted date"). `since_last_pass` lists only postings first stored or judged at
+  or after the start of the newest pass that finished `ok` (returned as `since`).
+  With `kept`, a row is one title at one company (letter case and outer spaces aside), its newest posting (`getKeptByTitle`):
+  `repeats` holds at most ten others, each with its id, place, link, dates and `same_text` (the description is the
+  same), and `more_repeats` holds the ids of the rest. They are often other places or teams, so none is dropped or cut. `total`
+  counts postings and `titles` the rows, which are what is paged. `stating` (kept only) keeps the postings in which each named fact was
+  found, and `not_stating` counts those left out. The other states, and the web, list one row per posting. `list_jobs` and `list_applications` page by offset (`page`, `limit` at most 100, `total`) and their searches
   are literal (`%` and `_` match themselves, as in the web); history is
   unpaged, newest first. An error the caller can act on (not found, an action's own error,
   an invalid argument) is returned as a tool error; any other is returned as
@@ -928,8 +1117,10 @@ through Prisma and writes only through Server Actions.
   guess when none or several match, and to propose each change read from email and wait
   for the go-ahead. `list_jobs` says that a read that failed or stopped early is never "no jobs".
   Both the instructions and `list_jobs` say that kept is not known to be closed, that
-  `source_lifecycle.last_seen_at` is when the source last listed the posting, and to check the
-  `job_url` before recommending one not seen recently.
+  `last_seen_at` is when the source last listed the posting, and to check the
+  `job_url` before recommending one not seen recently. `list_jobs` also says how to show postings to the user: plain
+  words and no field name, what to check, no guess at why one was kept, and what they can say next; an answer with kept postings
+  repeats the short form of it as `how_to_show`, its first field, since a client can pass over a tool's description.
 - **`app/api/health/route.ts`** — the Docker healthcheck probe: `SELECT 1 FROM
   job_postings LIMIT 1`, `200` or `503`. It names an application table on purpose (§6):
   against a missing database file SQLite creates an empty one, and only a real table
@@ -971,6 +1162,9 @@ through Prisma and writes only through Server Actions.
     careers URL (resolved by `lib/board-url.ts`), edit the name or the address, remove after
     a confirm; the removal message puts the board back. An address is checked before it is
     stored (§9 "Watchlist"): the form asks for the answer every second, only while it is on screen.
+    "Add several boards" takes up to 40 URLs, one per line (`lib/board-list.ts`), and runs the
+    same check and add for each board in turn, named from its address; it reports every line,
+    and stops at a check no worker took or at Cancel.
   - **Activity** (`ActivityTab`): the latest pass from the pass record
     (`lib/pass-record.ts`), its problems, the intake funnel (§9), the quota bar, and the
     timeline (`lib/audit-actions.ts`, §9): what the user and the AI client changed. "Run a pass now"
@@ -978,7 +1172,8 @@ through Prisma and writes only through Server Actions.
     the setup checklist at the first fetch and once the profile is confirmed: it says it uses the caps in
     Settings and what the last pass spent on a metered triage provider, then "Asked the worker to start", "Running since
     14:02" (off while the newest pass runs, within its interval, whoever started it), the refusal with
-    the time to try again, or after 40 s that the worker did not answer, with the command that starts
+    the time to try again, or after 40 s, or once the worker answers `expired`, that the worker
+    did not answer, with the command that starts
     it where it runs (a container, else native). The newest
     removal of a board that is off the watchlist has "Put back" on its line; pressing it keeps the
     loaded pages and leaves the focus on the line.
@@ -1004,20 +1199,22 @@ through Prisma and writes only through Server Actions.
     stored profile is read again. A confirmation that got none says the same and re-reads the page.
   - **AI provider** (`ProviderSettings`, `lib/provider-actions.ts`, the rules in
     `lib/provider-settings.ts`): the web is the only writer of `runtime_settings`'
-    provider columns and of `runtime_secrets`. One default provider (backend, model, base
-    URL for `api`/`ollama`, effort for `codex`) serves both stages; each stage may set
-    its own. The form offers no `none` and no triage `off`; `openrouter-native` only for
-    triage. Caps are optional (empty stores NULL, no cap); a new install's form starts at
-    40 (call cap), 300 and $0.10 (triage limit and spend cap), and the spend cap applies to
-    `openrouter-native` only. A save is validated by the worker's own rules (the shared
-    cases in `runtime-settings-cases.json`) plus three only a writer can refuse: a base URL
-    with a query string or credentials, two `api` providers at two base URLs (they share
-    one key), a fractional cap. A save that moves a provider's base URL deletes that
-    provider's key in the same transaction. Keys are write-only: set, replace and clear;
+    provider columns and of `runtime_secrets`. The user picks one provider, a model
+    from a short list or by name, the base URL (`api`, `ollama`) and the effort (`codex`,
+    `claude-code`: each its CLI's own values, empty is `medium` for `codex` and the CLI's default for
+    `claude-code`). OpenRouter is one choice: with JEV it is stored as `openrouter-native`, with any
+    other model as `api` at OpenRouter's base URL. Another provider starts with these empty. The form shows the key that provider needs, and any other stored
+    key so that it can be cleared. Under "Advanced": the triage limit, and the spend cap
+    (`openrouter-native` only). Caps are optional (empty stores NULL,
+    no cap); a new install's form starts at 300 and $0.10. The form offers no `none`.
+    A save is validated by the worker's own rules (the shared
+    cases in `runtime-settings-cases.json`) plus two only a writer can refuse: a base URL
+    with a query string or credentials, a fractional cap. A save that moves the provider's base URL
+    deletes its key in the same transaction. Keys are write-only: set, replace and clear;
     the status read selects `name` and `updated_at` only; each write is audited with the
-    name and the action, never the value. A combination other than the measured ones
-    (requirements on `codex` `gpt-5.6-luna`, triage on `openrouter-native`) is labelled
-    unvalidated, linking EVALUATION; `codex` and `claude-code` are not offered for a container
+    name and the action, never the value. A provider and model that were not measured are labelled
+    unvalidated, and the default Ollama model not recommended, both linking EVALUATION
+    (`standing`); `codex` and `claude-code` are not offered for a container
     worker (§6), and a saved one reads "native deploy only". "Test connection" inserts a
     `connection_tests` row and polls it for two minutes; the worker answers it (§7.1
     `run.py`), so the web never holds a key. A claimed row with no result is still running
@@ -1037,13 +1234,13 @@ through Prisma and writes only through Server Actions.
     boards themselves are on the Sources page.
   - **Setup checklist** (`Onboarding`, `lib/setup-actions.ts`, which MCP
     `get_setup_status` returns; pinned by the `setup` cases of `candidate-profile-cases.json`, which the worker's
-    `requirements_candidate()` and `triage_texts()` also run):
-    a requirement set, a board watched, triage set up (a target role), a posting fetched, a default provider stored, the profile confirmed. The
+    `requirements_candidate()` and `triage_inputs()` also run):
+    a requirement set, a board watched, triage set up (a target role), a posting fetched, a provider stored, the profile confirmed. The web shows the requirement and the target role as one step, "Say what you need and what you want". The
     AI client step is the one optional step: it ticks on the first authorized MCP request, or on an MCP write already stored. Between the first fetch and the confirmation its last
     step shows the funnel of the latest pass, with the drops by title and age to judge the
     title lists by, and how many postings are in progress (`intake`, with `in_progress`).
     Its "Confirm profile and start evaluating" button (`confirmCandidateProfile`) refuses
-    without a requirement or a default provider (the checklist then shows what is missing in place of
+    without a requirement or a provider (the checklist then shows what is missing in place of
     the button), is refused when a version other than the one it sends is
     stored, and sets `confirmed_at` once. On Settings it sends the version the profile form
     shows (`ShownProfileProvider` in `AppShell` carries it across), and it is disabled while
@@ -1055,13 +1252,17 @@ through Prisma and writes only through Server Actions.
   - **Connect an AI client** (`AiClientSettings`, the first section of Settings, at
     `/settings#ai-client`, whether or not setup is complete): `ConnectedClients` makes a client key
     from a name and a scope, and shows it once, inside each client's text; it is in the component's
-    state alone, so leaving the page loses it. "Connected clients" lists every key (name, kind,
-    scope, created, last used): one from `.env` as that, with nothing to revoke, and a revoked one
-    last. Below are the copy-paste texts of
+    state alone, so leaving the page loses it. "Connected clients" lists every key and OAuth grant
+    (name, kind, scope, created, last used): one from `.env` as that, with nothing to revoke; a grant
+    by its client's name and redirect host, marked inactive while the public URL differs or is not
+    set, and revoked with its tokens; a revoked row last. "Public URL, for hosted clients" (`PublicUrlSettings`)
+    saves or clears the public URL, checks it on save and on request, and fills it into the claude.ai
+    text; while one is set, "Connect a hosted AI client" makes a connect code and shows it once with
+    its expiry and the server URL. Below are the copy-paste texts of
     `apps/web/templates/mcp/` (`lib/mcp/templates.ts`). The connection templates each point at
     `http://127.0.0.1:3001/mcp` with a bearer key (Claude Desktop through `npx mcp-remote`,
     ChatGPT through the tunnel, Claude Code, the Codex CLI and Gemini CLI by a one-time terminal
-    command) and show `<key>` where the key goes. The texts to give a client ("Set me up", "Fill in my profile", "Log an application", "Update
+    command), except claude.ai's, which points at `<public URL>/mcp` with the key as a request header and show `<key>` where the key goes. The texts to give a client ("Set me up", "Fill in my profile", "Suggest companies to watch", "Log an application", "Update
     statuses from my email", "Catch up from older email") carry the rules of the server instructions in the user's words, since a
     client may not show those. "Set me up" ends with `get_setup_status` and names the two
     steps only the user can do, in the web: the AI provider and the confirmation. "Fill in my profile" also
@@ -1070,6 +1271,10 @@ through Prisma and writes only through Server Actions.
     the product. Both texts ask for every profile field. The catch-up is
     for a first connection: every application still at Applied, each searched from its date
     applied onwards in the client's own mail (the product reads none), proposed in batches.
+    "Suggest companies to watch" has the client propose 20 to 40 companies from the profile in
+    three groups, each with a reason and the careers page it found, leaving out the watched boards;
+    it marks sponsorship only by a public record with its source, guesses no address, and adds the
+    companies the user keeps with `add_source`, or prints their URLs one per line for Sources.
 - **The fixed word lists**, each in its owner's module: §8, "Enums".
 - **`lib/db.ts`** — the process-singleton Prisma client. It sets no pragma: Prisma 6's
   SQLite connector already defaults `busy_timeout` to 5000 ms, the worker's value
@@ -1081,10 +1286,12 @@ through Prisma and writes only through Server Actions.
 
 *Class: **Snapshot** — mirrors `schema.prisma` (the real source of truth); if they disagree, update this spec.*
 
-Seventeen tables, owned solely by `apps/web/prisma/schema.prisma` (`applications`,
+Twenty-one tables, owned solely by `apps/web/prisma/schema.prisma` (`applications`,
 `status_history`, `job_postings`, `watchlist`, `audit_log`, `app_settings`,
 `requirements_verdicts`, `triage_verdicts`, `overrides`, `candidate_profile`, `runtime_settings`, `runtime_secrets`,
-`api_keys`, `connection_tests`, `board_checks`, `pass_requests`, `pass_records`). Dates are stored as **ISO-8601 strings** for sortability and
+`api_keys`, `oauth_clients`, `oauth_grants`, `oauth_tokens`, `connect_codes`, `connection_tests`, `board_checks`,
+`pass_requests`, `pass_records`). The four OAuth tables (#421) hold hashes, client names, redirect URIs and
+PKCE challenges only; the worker never reads them. Dates are stored as **ISO-8601 strings** for sortability and
 timezone-independence (`date_applied` as `YYYY-MM-DD`; timestamps as full ISO with
 millisecond precision to match Prisma / the worker's `_now()`).
 
@@ -1098,7 +1305,7 @@ application links to at most one posting.
 
 `job_postings.source_state` is `unknown`, `available`, or `closed`; only `closed` makes
 the state `closed` (§9). New exact source listings begin `available` with a source-seen
-time; legacy/manual rows begin `unknown`. The last-seen time may advance from an exact
+time; legacy rows and a posting an AI client added (`added_by` `mcp`) begin `unknown`. The last-seen time may advance from an exact
 listing or detail observation. Detail-check attempt time advances on every detail check and on
 a closure by absence; the conclusive-check time advances only for a verified `found` or `confirmed_closed`
 result. Inconclusive errors preserve the last confirmed state/time and use a fixed safe
@@ -1127,7 +1334,7 @@ held by a test (`test_the_worker_issues_no_ddl`), not by the database.
 - **Statuses** (funnel order): `Applied` → `Screening` → `Interviewing` → `Offer` →
   `Accepted`; terminals `Rejected`, `Withdrew`.
 - **Categories:** user-configurable, **not a fixed enum** — the list lives per-install
-  in `app_settings` (key `categories`; the worker's own key `requirements_lead` is no setting)
+  in `app_settings` (key `categories`)
   and is edited in-app (the **Application categories**
   section of `/settings`). `DEFAULT_CATEGORIES` (Software
   Engineering, Data & Analytics, Product, Design, Finance, Marketing, Operations, Sales,
@@ -1135,10 +1342,12 @@ held by a test (`test_the_worker_issues_no_ddl`), not by the database.
   labels — nothing in the pipeline reads them.
 
 **Schema changes.** The schema is applied with `prisma db push` (`make db-push`, or the
-compose `schema` service under the `worker` profile), so there is **no migration
-history**. The push refuses a change that would lose data; under compose the worker then
-stays down, while the web runs on the old schema (its dependency on `schema` is optional,
-`required: false`), until the CHANGELOG's upgrade steps are done (SETUP, "Upgrading"). To
+compose `schema` service, which has no profile and runs before web and the worker on every
+`up`), so there is **no migration history**. The push refuses a change that would lose data;
+under compose `up` then fails naming `schema` and creates neither web nor the worker anew
+(both depend on it with `service_completed_successfully`). Containers created before keep
+running the old version on the old schema until the CHANGELOG's upgrade steps are done
+(SETUP, "Upgrading"). To
 the push a renamed table or column is one to drop, so `--accept-data-loss` is for a
 deletion the upgrade notes name, after a backup, and never for a database that still has
 `watched_companies` or `worker_runs`: it would empty the watchlist and the pass records. A
@@ -1173,10 +1382,9 @@ result for a requirements cut, triage's reasons for a triage cut, the override's
 for the human's. `lib/posting-reason.ts` derives it once, for a kept or a cut posting
 (`null` otherwise), as `{by, codes, text}`: `human` with the override's text when an
 override decides; `requirements` with the failed checks when the requirements result
-disqualified a cut, and as `text` those checks' notes ("located in India"), joined with "; " in
+disqualified a cut, whether the code checks or triage's answers settled it, and as `text` those checks' notes ("located in India"), joined with "; " in
 the order of the codes, `null` when none has one; else `triage` with its reason codes (`triage_given_up` when it gave
-up), after `requirements_given_up` when the requirements stage gave up on it (no model checked its
-requirements). A note can hold text a model or the posting wrote, also one stored by an earlier version: it
+up), after `requirements_given_up` when the requirement checks raised on it. A note can hold text a model or the posting wrote, also one stored by an earlier version: it
 is put on one line without control or invisible characters (zero-width joiners and non-joiners
 stay, a run of them as one, as some scripts and emoji need them), cut after 300 characters, shown as
 plain text in the web, and named untrusted data in the MCP instructions and `list_jobs`. A location note stored
@@ -1211,19 +1419,20 @@ to other adapters.
   | On a pass | Posting verdict | `triage_verdicts` |
   |---|---|---|
   | (a) triage answers | `kept` or `cut` | `complete`, the reasons |
-  | (b) triage cannot run: no provider, no target role (`no_profile`), a profile too large for any request (`context_too_large`), no key, model metadata unavailable, `provider_unavailable`, the breaker, the triage limit or spend cap, `unknown_charge` | `in_progress` | unchanged, or `provider_error`; `failed_attempts` unchanged |
+  | (b) triage cannot run: no target role (`no_profile`), a profile too large for any request (`context_too_large`), no key, model metadata unavailable, `provider_unavailable` or a language model's outage, login or quota failure, the breaker, the triage limit or spend cap, `unknown_charge` | `in_progress` | unchanged, or `provider_error`; `failed_attempts` unchanged |
   | (c) `request_too_large` (deterministic) | `kept` at once | `given_up`, `error_category`, reasons `["triage_given_up"]` |
-  | (c) `provider_error` or `invalid_response` with a later verdict in the same pass | `in_progress`; at the third counted attempt `kept` | `provider_error`, `failed_attempts` + 1; at 3 `given_up` as above |
+  | (c) `provider_error`, `invalid_response` or `timeout` with a later verdict in the same pass | `in_progress`; at the third counted attempt `kept` | `provider_error`, `failed_attempts` + 1; at 3 `given_up` as above |
 
-  A failure is the posting's own only when it points at its request: on the native path an
+  A failure is the posting's own only when it can point at its request: on the native path an
   HTTP 400, 413 or 422 (`provider_error`) or a reply that breaks the contract
-  (`invalid_response`). Any other status (429, 5xx, 401, 402, 403), a connect timeout,
-  and every exception from the `extract` seam is `provider_unavailable`: the provider's
+  (`invalid_response`); on the `extract` seam an answer to other questions (`invalid_response`), a
+  `timeout`, or a failure that names no cause (`provider_error`). An outage, a login or a quota
+  failure, any other HTTP status included (`provider_unavailable` on the native path, its own category on `extract`), is the provider's
   fault, never an attempt. A failure counts only when a later verdict in the same pass
   ends its run of failures: a run at the tail of the queue, on a pass with no verdict, or
   of five consecutive failures (which stops the stage as the breaker whatever succeeded
-  before it) counts nothing. Before the first call, both requests are sized
-  with an empty posting; over 32 KB, the stage is skipped as `context_too_large`. A posting
+  before it) counts nothing. Before the first call, the request is sized
+  with an empty posting; over 48 KB, the stage is skipped as `context_too_large`. A posting
   that fails only in these ways (including one that fails last in the queue every pass) is
   retried on every pass with no bound: at most one call
   per pass (and, on `unknown_charge`, an uncounted charge), shown as waiting. The pass
@@ -1231,9 +1440,7 @@ to other adapters.
   in progress for triage after the stage (one owed a requirements recheck included, an
   overridden one not); the Activity strip shows both in the pass's triage line, and for
   `no_profile` says to add a target role. A skip reason no version writes any more
-  (`invalid_packs`) shows as stored. A committed pack that breaks its contract is a defect of
-  the installed version: the pass fails (`crashed`) before any triage call, and its postings stay in
-  progress.
+  (`invalid_packs`) shows as stored.
 
 - **The audit log keeps what it stored.** Snapshots of the candidate profile written by
   earlier versions can hold a custom triage context. The Activity timeline shows a profile
@@ -1285,18 +1492,16 @@ to other adapters.
   rechecked, and not kept; a later list observation reopens it.
 
 - **Stage gating is strict:** `run_requirements` processes postings in progress with no
-  application; `run_expire` only open, unapplied rows from detail sources. A failure in one posting never aborts the batch. An empty
-  `candidate` block skips the model call; deterministic location/internship gates still
-  run. Provider calls are capped only when a call cap is set (Settings, AI
-  provider); with none, success caching and the provider breaker still apply. An
+  application; `run_expire` only open, unapplied rows from detail sources. A failure in one posting never aborts the batch. The stage
+  calls no provider and has no cap. An
   ingest-gate cut stores its requirements result (including
   `disqualification_reason`) in `requirements_verdicts`, so the cut has its reason.
 - **Nothing is cut before the profile is confirmed.** Until then `run_fetch` and `run_feed`
   get no candidate: a posting in scope is stored in progress whatever the requirements say (a
   stub-gated board makes its detail call; one with no description, or whose detail call
   failed, is not stored, as on any pass), and the dry run counts what the current requirements would cut. Scope
-  drops (title, age) apply throughout. The first confirmed pass applies the deterministic
-  gate (location, intern, contract) to the waiting postings before any model reads them,
+  drops (title, age) apply throughout. The first confirmed pass applies the requirements
+  stage to the waiting postings before any model reads them,
   and from then on the gate also runs at fetch.
 - **A pass judges postings only under a profile that was confirmed when the pass read it.**
   The profile and `confirmed_at` are one read at the start of the pass. A pass that
@@ -1333,7 +1538,7 @@ to other adapters.
   title, location and date its detail would (phenom, icims, a recipe whose
   `detail.fields` sets only `description`) a gated board stores the verdicts an ungated
   one would; a recipe detail field that overwrites `job_title`, `location` or
-  `posted_at` is judged on the list value. workday and smartrecruiters honor only
+  `posted_at` is judged on the list value. workday, smartrecruiters and oracle honor only
   `drop`. Any other verdict hydrates.
 - **A posting with no date passes `max_age_days`** and is stored with no `posted_at`. Text that is not a
   date and a date before 2000-01-01 are no date (§7.1 `fetch/`).
@@ -1344,12 +1549,8 @@ to other adapters.
   verdict yet. When the `candidate_hash` of its requirements result is not the current
   candidate's, or is missing, the requirements stage checks it again, and triage does not
   take it until that check passes. An edit only to fields that stage does not read, the maximum
-  required years among them, leaves the hash, and so the result, as it is. A recheck that fails is stored and retried as any
-  provider error; one the call cap or the breaker defers waits for the next pass. A closed
-  or applied posting is not checked again, nor is an overridden one whose result completed;
-  an overridden one whose last result is a provider error is still retried.
-- **Concurrent requirements calls never reorder or mis-associate a write.** Every `db.*`
-  write stays on the calling thread.
+  required years among them, leaves the hash, and so the result, as it is. A recheck costs no call. A closed
+  or applied posting is not checked again, nor is an overridden one.
 - **`now` is injected** per run (ISO-8601 UTC ms), making the pipeline
   deterministic and testable without a clock or network.
 
@@ -1359,7 +1560,8 @@ to other adapters.
   its underlying board `(source, slug, external_id)` and ingested under that board's
   source, so dedup on `(source, external_id)` holds across the feed, the watchlist,
   and repeated passes. The resolver's id matches the adapter exactly for
-  `lever`/`ashby` (uuid), `greenhouse` (numeric), and `smartrecruiters` (posting id);
+  `lever`/`ashby` (uuid), `greenhouse` (numeric), `smartrecruiters` (posting id) and `oracle`
+  (requisition id, under the same `{host}/{site}` slug as the career site's board);
   `workday` resolves to the job's `externalPath` and is ingested per-job through the
   CXS detail endpoint (`fetch_one`, like the other detail sources),
   so no board-list keep-filter is involved.
@@ -1411,8 +1613,8 @@ to other adapters.
   below. Which listing it was is stored nowhere, and nothing marks one as failed: every pass
   that lists it tries it again, and stores it once it can be read. One
   bad board never aborts the batch (per-group try/except, mirroring `run_fetch`).
-- **Detail-fetch sources fetch one job per surfaced id.** A source with no public
-  board-list endpoint (`fetch.DETAIL_SOURCES`, e.g. `oracle`, `jobvite`) is ingested by
+- **Detail-fetch sources fetch one job per surfaced id.** A source with a per-listing
+  `fetch_one` (`fetch.DETAIL_SOURCES`: workday, smartrecruiters, phenom, oracle, jobvite) is ingested by
   fetching each surfaced id directly via `fetch_one` (per-id try/except → one bad
   listing skipped), not by listing-then-filtering; its `external_id` is exactly the
   resolved id, so no keep-filter is needed.
@@ -1455,14 +1657,14 @@ to other adapters.
   `last_*` columns per board per pass (`db.record_board_health`): `ok` with the figures
   the `[fetch] ... fetched= stored= new= bodyless= detail_failed= desc_median=` line
   prints, or a failed fetch's closed error category with NULL counts, and the pass goes on
-  to the next board (PRINCIPLES 6). A board stopped early (phenom, workday or smartrecruiters, once its first list page was read)
+  to the next board (PRINCIPLES 6). A board stopped early (phenom, workday, smartrecruiters or oracle, once its first list page was read)
   stores what it walked and records the stopping error's category with the figures; the
   web Sources tab shows it as `fetch_failed` (any status but `ok`), though its postings
   were stored. `fetched` is what the board listed (a stub-gate board: the stubs the gate
   judged); `stored` is postings stored with a description — a gate cut is stored as a
   requirements miss and is not counted here, nor is a bodyless posting; `new` is how many
   of the stored ones were inserted; `detail_failed` is stubs the gate passed that came
-  back as nothing (workday and smartrecruiters return nothing for a failed or throttled
+  back as nothing (workday, smartrecruiters and oracle return nothing for a failed or throttled
   detail GET; a smartrecruiters detail reporting `active: false` is not counted; phenom
   and the `_detail` adapters return the posting without a description, which counts as
   bodyless); `desc_median` is the stored postings' median, NULL when `stored` is 0. The rest is in
@@ -1495,7 +1697,9 @@ to other adapters.
   `resolve_board` and the onboard-board probe run the same cases
   (`board-url-cases.json`). A first path segment that is a route on the source's hosts (`embed`,
   `j`, `oneclick-ui`) names no board on any of them, and the two Workday host labels are plain
-  host labels as written. The rule reads pasted URLs only: a stored row is fetched by its
+  host labels as written. An Oracle career site is
+  `{host}/hcmUI/CandidateExperience/{lang}/sites/{site}[/...]` on a host of four or more labels
+  ending `.oraclecloud.com`; the slug keeps the host whole. The rule reads pasted URLs only: a stored row is fetched by its
   source and slug, listed and removable whatever today's rule says of its URL.
 - **A Phenom board is mostly a guess, and a guess needs a passing check (#558).** Phenom runs on the
   company's own host, so the rule above names none. `maybePhenom` (`lib/board-url.ts`) reads the slug
@@ -1526,6 +1730,15 @@ to other adapters.
   no answer, and says in its answer that the board was added without a passing check; else it runs the check.
   A duplicate, one added at the same moment included, or a malformed slug can never be forced.
   `/api/v1/watchlist` checks nothing: its caller has.
+- **Several boards at once are single adds in turn (#585).** The Sources tab's "Add several boards"
+  takes up to 40 non-empty lines per submit. A line that is not an http(s) URL, a site no rule
+  names, a board already watched and a second line naming the same board (source and slug compared
+  exactly, as the server does) are reported without a check. Each other line is checked and added
+  as one add, one after another: the daemon answers board checks one at a time and drops a request
+  older than 40 s, so checks sent together would expire. A board that did not pass is reported with
+  its reason and not added; only the single add takes it anyway. A check that no worker took stops
+  the run, and Cancel stops it before the next line: the lines left are "Not checked" and stay in
+  the form. Leaving the page adds no line after the one being checked.
 - **A browser board added while browser sources are off is warned about, not refused
   (#233).** `addToWatchlist` (Sources tab, `/api/v1/watchlist`, dry run included) reads
   the flag from the latest pass record (`pass_records.config_json.browser_sources`) and
@@ -1549,7 +1762,8 @@ to other adapters.
     not on the row the page loaded.
   - `cutJob` stores a `cut` override. Over a cut already stored, by the web or over MCP, it
     writes nothing, so that cut keeps its reason and actor: the message is "Already cut", with
-    Rescue in place of Undo. MCP `override_job` replaces any override.
+    Rescue in place of Undo. MCP `override_job` replaces any override; the same
+    decision with no `reason` keeps the stored one, and an empty `reason` removes it.
   - `rescueJob`: a `cut` verdict gets a `kept` override. A cut the human made over any other
     verdict is cleared, so an unjudged posting goes back to in progress and waits for its
     verdict. A posting that is not cut any more is left as it is, and no Undo is offered.
@@ -1562,6 +1776,28 @@ to other adapters.
   - The web gives each of these writes 10 seconds and reads the list again whatever the
     answer; one with no answer says that it may have been stored ("A failed write says what
     is known").
+- **A posting an AI client found** (`lib/mcp/add-posting.ts`, MCP `add_posting` only, actor always `mcp`; #570,
+  [design](specs/2026-12-22-add-posting.md)): one posting per call, with the text the client
+  read; nothing is fetched (N6), and the text is untrusted like every description. A job URL that
+  carries its board adapter's id, in the adapter's case (greenhouse `/jobs/{id}`, `?gh_jid=` and
+  `embed/job_app?for=&token=`; lever and ashby uuids; smartrecruiters; workable; oracle
+  `.../job/{id}`; `lib/posting-url.ts` `postingKey`, the key the feed's `resolve_url` derives from
+  each form it reads, one fixture for both) is stored
+  under that board's `(source, external_id)` and `company_slug`, so the board's later list or the
+  feed meets the same row and closure treats it as that board's posting. Any other URL is stored
+  under the source `client` with its `postingUrlKey` as `external_id` (host, path, every
+  non-tracking query pair sorted, the fragment; secret values redacted; stricter than
+  `urlIdentity`, which application matching keeps): no source reads it, nothing closes it, and
+  `source_lifecycle.source_read` is false. A stored posting with that key, or with the same
+  `postingUrlKey` and the same title, is the answer whatever its state (`added` false,
+  `matched_by` `key` or `url`, its state and application; `cut_reason` ignored), and nothing is
+  written. A `client` key stored under another title is refused: the URL names a page of several
+  postings. A new one is stored in progress with `added_by` `mcp` and
+  an `add` audit row of entity `job_postings` (the URL through `sanitizeUrl`, the description only counted); the title lists and
+  the maximum age do not apply, both stages do. `cut_reason` stores a `cut` override with it, in
+  the same transaction. `source_lifecycle.added_by_client_at` dates it; the Jobs row and the
+  posting say "Added by an AI client". A Workday, iCIMS, Pinpoint, Phenom, Jobvite or recipe URL
+  is a `client` posting, and a later collection of its board stores a second row.
 - **`markJobApplied(id, category, actor?, { date?, createNew? })`** takes a posting in any state or
   none, so one that closed, was cut or got its verdict after the list loaded can still be marked:
   that the user applied is a fact. It refuses a missing posting, one that has an application
@@ -1757,13 +1993,28 @@ to other adapters.
 registers no write tool, so a write tool name is unknown to it and a call writes nothing; a `read_write` key's session lists the write tools. The guarantee is
 code, not the connection: both scopes use the web's read-write Prisma client.
 
+**OAuth on MCP** (§7.2 "OAuth"): with no public URL the MCP listener answers
+`/mcp` alone, exactly as with keys only, and an access token is never looked at. With one, the
+issuer and resource come from the setting whatever the request's headers say; an access token works
+only for the current canonical resource, from a live grant, with that grant's scope; a revoked grant's
+tokens fail their next request; no token, code or hash reaches a log, a read or the audit log. A
+grant exists only by a consent that spent the live connect code, which only a page at loopback or a
+`WEB_HOSTS` name can make; codes go only to an allowlisted vendor or loopback redirect URI, and a bad
+client or redirect URI never redirects; a code is redeemed once with its PKCE verifier, and a second
+try revokes its grant; a refresh token works once, and a second use revokes its grant; a `read` grant
+reaches no write tool. A client metadata document is fetched only from a vendor URL on the allowlist,
+only from a globally reachable address that the connection is pinned to, with no redirect, 5 KB and
+5 s at most, and 30 fetches a minute; its `client_id` must be its URL and every redirect URI one DCR
+would take. A flood of made-up connection ids or of sign-ins never blocks a fixed vendor's client
+with a document stored in the last day.
+
 **Cross-service data invariant:** the schema is owned solely by Prisma; the worker
 reads/writes rows but issues **no DDL**. The worker's test fixture
 (`apps/worker/tests/fixtures/schema.sql`) is kept in sync with `schema.prisma` by a
 CI guard (`tools/check_schema_drift.mjs`, `make check-schema`; what it compares is in §13).
 
-**One worker per database under compose:** the `worker` and `schema` services start only
-under the compose profile `worker`; `web` and `autoheal` carry no profile. A root `.env`
+**One worker per database under compose:** the `worker` service starts only under the
+compose profile `worker`; `schema`, `web` and `autoheal` carry no profile. A root `.env`
 without `COMPOSE_PROFILES=worker` therefore starts no worker, so a host that runs the
 worker natively never gets a second one from `docker compose up`. Every service mounts
 `./db` as a directory.
@@ -1773,37 +2024,17 @@ worker natively never gets a second one from `docker compose up`. Every service 
 - **A cut is rescued by an override, not by re-evaluation:** `kept` over a `cut` verdict makes the posting's
   state `kept` ("The posting state" above). It is set
   through MCP `override_job` or the web's Rescue on a cut row ("Override writes"). The Activity intake funnel counts cuts by reason.
-- **A provider failure is not a verdict, and a dead provider circuit-breaks the
-  requirements stage.** A failed call is stored as a retryable `provider_error` with a closed
-  category, and the posting stays pending; a failed recheck keeps the result it rechecks, so
-  the posting still waits for triage (and is counted waiting), and stores only the category.
-  A posting whose last check failed is retried oldest attempt first on a later pass, in
-  turns with the new postings; the group that leads changes after every pass that made a call
-  (`app_settings` key `requirements_lead`), so under any call cap, 1 included, neither holds
-  the other back. **The third counted failure gives up** (#471): a failure counts one attempt
-  (`requirements_verdicts.failed_attempts`) only when it can be the posting's own
-  (`provider_error`, `requirements_error`, `timeout`; never an outage, a login or a quota
-  failure), at the stage's next answer in this pass or a later one (`failure_pending`). An
-  outage failure, a breaker trip, or the end of a pass in which no call answered voids it
-  first; a failure made under other requirements (`failure_candidate_hash`) is dropped and
-  the count starts again. The stage's own failure where no call is made counts at once. The
-  stage then stores a complete result of the deterministic gates alone, marked `given_up`,
-  backend `deterministic`, under the current candidate: no model checked the posting, the
-  sponsorship phrase floor does not run, and it goes to triage. Its reason carries the code
-  `requirements_given_up` before triage's. A complete result clears the count. Limits: at a
-  call cap of 1 no answer can follow a failure in its pass, so a posting that always fails
-  is never given up (it takes every other call); and an uncategorized failure of the
-  provider (an HTTP 5xx or 529, a CLI error no phrase matches) that an answer follows counts
-  like the posting's own ([STAGES](STAGES.md) section 3.8). A
-  **deterministic** gate (location, intern, contract) that disqualified the posting still
-  stands. One breaker rule stops a stage's calls for the rest of the pass, in both stages:
-  `_BREAKER_LIMIT` (five) consecutive failed calls, in the order they complete, whatever
-  succeeded earlier. A posting not called keeps what it has, with no attempt stored, and is
-  counted (`uncalled`; `stopped` is `breaker`, or `limit` when the call cap came first). **A backend that fails by answering blindly counts the
-  same as one that raises** — a non-dict, or a dict with no `requirements` object, is a
-  provider error ([STAGES](STAGES.md) section 3.6). `extract=None` (backend `none`) is **not** a provider
-  error — there is no provider, and the deterministic gates run alone. (PRINCIPLES
-  "the four kinds of uncertainty" — circuit break.)
+- **A provider failure is not a verdict, and a dead provider circuit-breaks triage.** A failed
+  call is stored as a retryable `provider_error` with a closed category, and the posting stays in
+  progress; the requirements cuts made by code stand. Which failures count as an attempt, and when
+  the third keeps the posting, is "Triage outcomes" above. `_BREAKER_LIMIT` (five) consecutive
+  failed calls stop the stage for the rest of the pass, whatever succeeded earlier; a posting not
+  called keeps its place, with no attempt stored. **An answer that leaves a question out, or
+  answers with something not offered, counts the same as a call that raises.** (PRINCIPLES
+  "the four kinds of uncertainty" — circuit break.) A posting the code checks raise on gets an
+  empty requirements result marked `given_up` and goes to triage, which judges it without the
+  questions that needed what raised; its reason carries `requirements_given_up`. It is checked again
+  on each pass it still waits.
 
 - **A hand-run pass moves the schedule.** The interval counts from the last counted pass, a
   hand `--once` included, so the daemon's next pass is an interval after it. A tick that
@@ -1828,21 +2059,24 @@ worker natively never gets a second one from `docker compose up`. Every service 
 deterministic gate; treat it as an *intention backed by the human in the loop*, not a
 guarantee:
 
-- **Hard-constraint checks** ([STAGES](STAGES.md) sections 3.7.2 and 3.7.3). Work
+- **Hard-constraint checks** ([STAGES](STAGES.md) sections 3.4.2 and 3.4.3). Work
   authorization is retrieve-then-classify (**D1**) and gated by hand
   (`make eval-requirements`: 0 false disqualifications over 21 labeled live rows,
   2026-07-28; [EVALUATION](EVALUATION.md) has the current corpus), and the note of a cut
-  says whether the model's labels or the phrase list made it; clearance is floored on JD evidence (`CLEARANCE_TOKENS`).
-  What stays unenforced is **recall**: a sponsorship or clearance bar phrased in none of
+  says whether the model's labels or code made it; clearance is floored on JD evidence (`CLEARANCE_TOKENS`).
+  Code decides a refusal or a bar on citizenship only when a whole sentence is one of a few
+  templates, and sends the model only the rest; a `sponsor` sentence with no visa wording near it is not retrieved.
+  A bar on citizenship ("US citizens only") is otherwise asked about in a question of its own and
+  cuts under the same check, with its own note.
+  What stays unenforced is **recall**: a sponsorship, citizenship or clearance bar phrased in none of
   the retrieved words is a miss that keeps the posting. A wrong discard carries its
   `disqualification_reason` and is rescued by an override.
-- **Minimum salary** ([STAGES](STAGES.md) section 3.7.6). Only a stated annual base pay range in
+- **Minimum salary** ([STAGES](STAGES.md) section 3.4.6). Only a stated annual base pay range in
   USD whose top is below the minimum cuts. Code compares the figures, and keeps the posting unless
   both ends are written in it, with no money above the top, no open upper end, no sign of another currency and no
-  wording of hourly, weekly, monthly or total pay beside the range. That the model reads pay type,
-  period and currency right is gated by hand
-  (`make eval-requirements` with a minimum set) and not measured yet.
-- **Location** (`location_verdict`, **D2**, [STAGES](STAGES.md) section 3.7.4) is gated
+  wording of hourly, weekly, monthly or total pay beside the range. That the model picks the base pay
+  among the ranges the text writes is gated by hand (`make eval-requirements` with a minimum set).
+- **Location** (`location_verdict`, **D2**, [STAGES](STAGES.md) section 3.4.4) is gated
   in CI by `test_location.py` (0 false discards over the 1,611 distinct live location
   strings, labelled by an independent oracle). What stays
   unenforced is the pinned *residual leak* (a city whose largest namesake is foreign,
@@ -1880,37 +2114,34 @@ what is a problem and writes one line per stage, with a warning flag, for the st
 problem is what the user has to act on: also a stage skipped for any reason but the missing
 confirmation, read from the last `ok` pass while a newer one runs and has not reached the stage.
 A failed board, a failed feed download and a stage's errors are a warning on their line. The requirements line
-gives how many postings were checked and cut (a check by the rules alone makes no call), the
-provider calls, how many it gave up on (`given_up`, absent from a record of before #471), and what
-held back the deferred ones (the call cap or the breaker). It counts
-that stage alone: a posting the same requirements cut at fetch is not in it, and the intake funnel
-counts both, but only of the postings its own passes stored. The fetch
+gives how many postings the rules alone checked and cut, and how many the checks failed on (`given_up`). It counts
+that stage alone: a posting the same requirements cut at fetch, or on an answer of triage's, is not in it, and the intake funnel
+counts all, but only of the postings its own passes stored. The fetch
 line gives the postings its lists closed, when there are any: no longer listed, and inactive. The closures
 line warns when more than half of its checks were inconclusive; a posting passed over behind a
 bot wall was not checked, so it is named and not counted there. It also gives the boards off the
 watchlist: listed, failed, and the postings closed as no longer listed. The strip's figures: new postings of 24 hours and
-7 days; "In progress", every posting in that state (`getStateCounts`), also one the
-requirements stage could not judge; and "Triage cost, 7d", the sum of `spent_usd` over the passes
+7 days; "In progress", every posting in that state (`getStateCounts`); and "Triage cost, 7d", the sum of `spent_usd` over the passes
 started in the last 7 days, added as decimals, so a retry's earlier cost counts. A pass
 killed during triage, or stopped there by an error, has no triage tally, so what it spent is missing from the sum. The
 tallies use the glossary's words: `cut` and `cut_by_reason` (per failed check) are the
 requirements gate's cuts at fetch and the requirements stage's, a feed has `cut`, triage has
-`kept` and `cut`, the dry run before confirmation `would_cut` and `would_cut_by_reason`
+`kept`, `cut` and `cut_by_reason` (the requirements its answers failed), the dry run before confirmation `would_cut` and `would_cut_by_reason`
 (`get_setup_status.wouldCut`, null when the latest pass has none), and the closure re-check's
 tally is `closures`;
-the requirements stage's tally (`counts_json`) and config (`config_json`) sit under
-`requirements`, as its checks do in `requirements_verdicts.result_json` (evaluator version
-`requirements-v2`; error category `provider_error` for a provider failure that names no
-cause, `requirements_error` for a failure of the stage's own code).
+the requirements stage's tally (`counts_json`) sits under `requirements`, as its checks do in
+`requirements_verdicts.result_json` (evaluator version `requirements-v5`); the config
+(`config_json`) holds the provider under `triage`: `backend`, `model`, `effort`, `limit`, `max_usd`.
 `apps/worker/tests/fixtures/pass-record-cases.json` holds one whole record per case (both
 stages ran, not confirmed, triage skipped): the worker's test runs a real pass and compares the whole
 row; the web's reads the same row into the stage lines and the intake funnel, then renames each
-key in turn and fails when nothing shown changes. Seven keys are exempt: the web does not read
+key in turn and fails when nothing shown changes. Nine keys are exempt: the web does not read
 them, and they are for a person who reads the row itself: `fetch`'s `cut` and `cut_by_reason`, a feed's `cut`,
-`requirements`' `checked` (the dry run), `cut_by_reason` and `would_cut_by_reason`, and `triage`'s
-`model`. Stored records are not
+`requirements`' `passed`, `given_up` (0 in every case), `cut_by_reason` and `would_cut_by_reason`, and `triage`'s
+`cut_by_reason` and `model`. Stored records are not
 rewritten and no reader knows the keys from before #320, #360 or #449: what such a record has under
-an old key is left out of the lines, never shown as 0.
+an old key is left out of the lines, never shown as 0. A requirements tally with no `checked` reads
+"recorded by an earlier version".
 
 **The pass problem line** (`needsAction`, beside `describePass`; read by `lib/page-problem.ts`).
 Every page shows one line above its content, with a link to Activity, when the user has to act:
@@ -1978,11 +2209,10 @@ changes it.
 | A profile confirmed while a pass fetches is judged by the catch-up pass, under the confirmed version, not by that pass | `apps/worker/tests/test_evaluate_once.py::test_confirming_during_fetch_waits_for_the_catch_up_pass` |
 | Confirming a profile version other than the stored one is refused | `apps/web/src/__tests__/setup.int.test.ts::confirming a profile version other than the stored one is refused (#469)` |
 | Before confirmation the pending postings get a dry run of the gate, not a cut | `apps/worker/tests/test_evaluate_once.py::test_before_confirmation_the_gate_is_previewed_not_applied` |
-| A requirements cut is the verdict `cut` with the profile version it ran under; a pass leaves the posting pending | `apps/worker/tests/test_requirements_pipeline.py::test_a_finished_requirements_cuts_and_leaves_a_pass_for_triage` |
+| A requirements cut is the verdict `cut` with the profile version it ran under; a pass leaves the posting pending | `apps/worker/tests/test_requirements_pipeline.py::test_a_cut_is_final_and_a_pass_leaves_the_posting_for_triage` |
 | Triage outcomes: a, b and c, a requirements cut and a closed posting, as one transition table | `apps/worker/tests/test_evaluation_model.py::test_transition_table` |
 | A requirements pass alone is never a verdict | `apps/worker/tests/test_evaluation_model.py::test_a_requirements_pass_alone_is_never_a_verdict` |
 | Triage that cannot run on a pass leaves its postings in progress, counted in the pass record | `apps/worker/tests/test_evaluate_once.py::test_a_pass_whose_triage_cannot_run_keeps_nothing_and_counts_the_wait` |
-| A pass on the provider `none` (tests only) still collects; triage is skipped and its postings wait | `apps/worker/tests/test_evaluate_once.py::test_a_pass_on_the_provider_none_still_collects_and_leaves_triage_waiting` |
 | A posting the caps never reach counts no triage attempt | `apps/worker/tests/test_evaluation_model.py::test_a_deferred_posting_counts_no_attempt` |
 | A failure at the tail of the triage queue counts no attempt and waits | `apps/worker/tests/test_evaluation_model.py::test_a_lone_failure_at_the_tail_counts_nothing_and_waits` |
 | A provider outage, before or after a verdict, counts no triage attempt; a breaker-long run of failures stops the stage and counts none | `apps/worker/tests/test_evaluation_model.py::test_a_failure_run_as_long_as_the_breaker_stops_the_stage_after_a_verdict` |
@@ -1996,31 +2226,17 @@ changes it.
 | Both stages take every pending posting, whatever its age; nothing ages out | `apps/worker/tests/test_evaluate_once.py::test_an_old_posting_is_evaluated_and_nothing_ages_out` |
 | The Activity strip counts the postings in progress, whatever they wait for | `apps/web/src/__tests__/activity.int.test.ts::the status strip counts the new postings and the ones in progress, whatever they wait for` |
 | The 7-day triage cost is the sum of the pass records, and a record with no amount adds none | `apps/web/src/__tests__/activity.int.test.ts::the 7-day triage cost is the sum of what the passes of those days recorded` |
-| Setup is not complete without triage | `apps/web/src/__tests__/setup.int.test.ts::setup is complete once the default provider, requirements, triage, a board, a posting and the confirmation exist; the AI client is optional` |
+| Setup is not complete without triage | `apps/web/src/__tests__/setup.int.test.ts::setup is complete once the provider, requirements, triage, a board, a posting and the confirmation exist; the AI client is optional` |
 | A profile edit re-queues no posting with a verdict | `apps/worker/tests/test_evaluate_once.py::test_editing_the_profile_requeues_nothing` |
-| A requirement edit checks a waiting posting again before triage, whatever it waits for; an edit to other fields costs no call | `apps/worker/tests/test_recheck_waiting.py::test_a_requirement_edit_rechecks_the_waiting_posting_before_triage` |
+| A requirement edit checks a waiting posting again before triage, whatever it waits for; an edit to other fields rechecks nothing | `apps/worker/tests/test_recheck_waiting.py::test_a_requirement_edit_rechecks_the_waiting_posting_before_triage` |
 | The candidate hash covers the requirements and nothing else, and ignores order | `apps/worker/tests/test_recheck_waiting.py::test_the_hash_changes_with_the_requirements_and_nothing_else` |
-| A failed recheck never reaches triage, keeps its result, is counted waiting and is retried | `apps/worker/tests/test_recheck_waiting.py::test_a_failed_recheck_never_reaches_triage_waits_and_is_retried` |
-| The third counted requirements failure gives up: the gates alone, `given_up`, then triage | `apps/worker/tests/test_recheck_waiting.py::test_the_third_counted_failure_gives_up_and_the_posting_goes_to_triage_unchecked` |
-| Only a requirements failure that can be the posting's own counts; an outage, a login or a quota failure never does | `apps/worker/tests/test_recheck_waiting.py::test_only_a_failure_that_can_be_the_postings_own_counts` |
-| A requirements failure alone in its pass never counts | `apps/worker/tests/test_recheck_waiting.py::test_a_failure_alone_in_its_pass_never_counts` |
-| A pass in which no requirements call answered counts no failure, then or later | `apps/worker/tests/test_recheck_waiting.py::test_a_pass_in_which_no_call_answered_counts_nothing` |
-| At a call cap of 1 new postings get every other call, whatever the failure | `apps/worker/tests/test_recheck_waiting.py::test_at_a_call_cap_of_1_new_postings_get_every_other_call` |
-| An outage before the next answer voids a waiting requirements failure | `apps/worker/tests/test_recheck_waiting.py::test_an_outage_before_the_next_answer_voids_a_waiting_failure` |
-| A failure waiting under other requirements is dropped and gives nothing up; the count starts again | `apps/worker/tests/test_recheck_waiting.py::test_a_failure_waiting_under_other_requirements_is_dropped_and_gives_nothing_up` |
-| The stage's own failure with no call counts at once | `apps/worker/tests/test_recheck_waiting.py::test_the_stages_own_failure_with_no_call_counts_at_once` |
-| With two workers a timeout that completes last counts at the next answer | `apps/worker/tests/test_recheck_waiting.py::test_with_two_workers_a_timeout_that_completes_last_counts_at_the_next_answer` |
-| The requirements failures that trip the breaker count nothing | `apps/worker/tests/test_recheck_waiting.py::test_the_run_that_trips_the_breaker_counts_nothing` |
-| Giving up never cuts on the sponsorship phrases | `apps/worker/tests/test_recheck_waiting.py::test_giving_up_never_cuts_on_the_sponsorship_phrases` |
-| A failed recheck under a call cap new postings use up is retried and given up | `apps/worker/tests/test_recheck_waiting.py::test_a_failed_recheck_under_a_cap_new_postings_use_up_is_retried_and_given_up` |
-| A posting given up by the requirements stage says so in its reason | `apps/web/src/lib/__tests__/posting-reason.test.ts::a posting no model checked the requirements of says so before the triage codes (#471)` |
-| Rechecks take the call cap before new postings; a free cut takes none | `apps/worker/tests/test_recheck_waiting.py::test_rechecks_take_the_call_cap_before_new_postings_and_a_free_cut_takes_none` |
+| A posting whose requirement checks failed says so in its reason | `apps/web/src/lib/__tests__/posting-reason.test.ts::a posting no model checked the requirements of says so before the triage codes (#471)` |
+| Rechecks of waiting postings come before new ones, and the waiting ones wait for theirs | `apps/worker/tests/test_recheck_waiting.py::test_rechecks_come_before_new_postings_and_the_waiting_ones_wait_for_theirs` |
 | A waiting posting whose result has no hash is checked once | `apps/worker/tests/test_recheck_waiting.py::test_a_waiting_posting_without_a_hash_is_checked_once` |
 | A completed result is not checked again while its posting is closed, applied or overridden | `apps/worker/tests/test_recheck_waiting.py::test_a_closed_applied_or_overridden_posting_is_left_alone` |
 | The candidate hash reaches neither MCP nor the web | `apps/web/src/__tests__/mcp.int.test.ts::the hash a requirements result stores of its candidate reaches neither MCP nor the web (#470)` |
 | A completed triage `kept` or `cut` is the verdict and touches nothing else | `apps/worker/tests/test_triage.py::test_run_triage_persists_verdicts_and_leaves_lifecycle_alone` |
-| A triage pack holds only the `choice` question that decides | `apps/worker/tests/test_triage.py::test_a_pack_holds_only_the_choice_question_that_decides` |
-| A broken committed pack fails the pass before any triage call and decides nothing | `apps/worker/tests/test_evaluate_once.py::test_a_broken_committed_pack_fails_the_pass_and_decides_nothing` |
+| The committed questions are the ones code reads, each a closed choice | `apps/worker/tests/test_triage.py::test_the_committed_questions_are_the_ones_code_reads` |
 | Without a target role triage runs no call and stores no attempt, and the postings wait | `apps/worker/tests/test_evaluate_once.py::test_a_pass_whose_triage_cannot_run_keeps_nothing_and_counts_the_wait` |
 | The preference question is sent the three preference lists by name, empty or not | `apps/worker/tests/test_profile.py::test_the_preference_question_reads_the_three_preference_lists_by_name_empty_or_not` |
 | An old profile snapshot's context or pack text reaches neither the Activity timeline nor MCP | `apps/web/src/__tests__/mcp.int.test.ts::an audited profile that held packs or a context shows as one line, never their text, on the web and MCP (#433)` |
@@ -2030,15 +2246,25 @@ changes it.
 | The timeline reads the audit log only | `apps/web/src/__tests__/audit-timeline.int.test.ts::only the audit log is read: an application or a status with no audit row has no line` |
 | A timeline page neither skips nor repeats a row | `apps/web/src/__tests__/audit-timeline.int.test.ts::pages neither skip nor repeat a row when many share one time and new ones are written between them` |
 | Stored triage answers reach neither MCP nor the web, whichever key holds them; the verdict and its reasons do | `apps/web/src/__tests__/mcp.int.test.ts::a stored triage result with answers that decided nothing reads as its verdict and reasons, on the web and MCP (#430)` |
-| Triage cuts only on a weak preference or required years above the maximum | `apps/worker/tests/test_triage.py::test_decide_cuts_only_on_weak_preference_or_years_above_the_maximum` |
-| The preference question states each rule: open to alone is not weak, not interested overrides, outside both lists is weak, the source is evidence | `apps/worker/tests/test_triage.py::test_the_preference_question_states_each_rule_of_what_is_cut` |
+| Triage's own cuts are a weak preference and required years above the maximum | `apps/worker/tests/test_triage.py::test_only_a_weak_preference_and_years_above_the_maximum_are_triages_own_cuts` |
+| A posting gets one call, with one question per fact its text and the candidate leave open | `apps/worker/tests/test_triage.py::test_a_posting_gets_one_question_per_fact_its_text_and_the_candidate_leave_open` |
+| The user's requirements are compared in code and never sent | `apps/worker/tests/test_triage.py::test_the_candidates_requirements_are_compared_in_code_and_never_sent` |
+| A fact the call settles joins the requirements result | `apps/worker/tests/test_triage.py::test_a_fact_the_call_settles_joins_the_requirements_result` |
+| A failed requirement cuts as the requirement, not as a triage reason | `apps/worker/tests/test_triage.py::test_a_failed_requirement_cuts_as_the_requirement_and_not_as_a_triage_reason` |
+| A posting takes experience in place of the degree: it keeps | `apps/worker/tests/test_requirements.py::test_a_sentence_that_takes_experience_for_the_degree_keeps` |
+| A language model's failure counts an attempt only when it can be the posting's own | `apps/worker/tests/test_triage.py::test_only_a_failure_that_can_be_the_postings_own_counts` |
+| A posting the checks raise on during triage stops no other posting and loses no charge | `apps/worker/tests/test_triage.py::test_a_posting_the_checks_raise_on_stops_no_other_and_loses_no_charge` |
+| A provider's error status is an outage, never the posting's attempt, but for a timeout and 400, 413 and 422 | `apps/worker/tests/test_triage.py::test_judge_extract_names_the_cause_of_a_provider_failure` |
+| A posting the code checks raise on goes to triage and is marked | `apps/worker/tests/test_requirements_pipeline.py::test_a_posting_the_checks_raise_on_goes_to_triage_and_is_marked` |
+| The user sets one provider, on a new install and for every question | `apps/web/src/components/__tests__/ProviderSettings.test.tsx::a new install picks one provider: no none, no provider per stage, and no key field until one needs it` |
+| One pass settles new postings with one provider and one call each | `apps/worker/tests/integration/test_pipeline_e2e.py::test_a_pass_settles_new_postings_with_one_provider_and_one_call_each` |
+| Each question states its rules of what counts | `apps/worker/tests/test_triage.py::test_a_question_states_each_rule_of_what_counts` |
 | The profile form says that work in neither target roles nor open to, or one main duty in not interested, can be cut | `apps/web/src/components/__tests__/CandidateProfileForm.test.tsx::the form says that work left out of both lists, or one main duty in Not interested, can be cut` |
-| Without a maximum the experience question is not asked, and the preference answer alone settles the posting | `apps/worker/tests/test_triage.py::test_without_a_maximum_one_question_is_asked_and_settles_the_posting` |
-| The experience question carries the highest degree, the rule for floors per degree and the maximum | `apps/worker/tests/test_triage.py::test_a_posting_with_a_floor_per_degree_is_asked_with_the_degree_the_rule_and_the_maximum` |
+| What the candidate does not require is not asked, the years without a maximum among it | `apps/worker/tests/test_triage.py::test_what_the_candidate_does_not_require_is_not_asked` |
+| The years question goes with the highest degree and the rule for floors per degree | `apps/worker/tests/test_triage.py::test_a_posting_with_a_floor_per_degree_is_asked_with_the_candidates_degree` |
 | An unset maximum and 0 are two values in the worker | `apps/worker/tests/test_profile.py::test_the_maximum_required_years_loads_as_stored_and_unset_is_not_zero` |
 | An unset maximum and 0 are two values in the web and MCP; null clears it | `apps/web/src/__tests__/candidate-profile.int.test.ts::the maximum required years is set, kept by other edits, 0 and unset apart, and cleared with null` |
-| A result is saved only while its posting is still in progress with no application | `apps/worker/tests/test_requirements_pipeline.py::test_requirements_result_is_not_saved_if_lifecycle_changes_during_provider_call` |
-| Concurrent requirements calls write on the calling thread | `apps/worker/tests/test_requirements_pipeline.py::test_requirements_saves_sample_clock_after_each_result_on_the_db_thread` |
+| A result is saved only while its posting is still in progress with no application | `apps/worker/tests/test_requirements_pipeline.py::test_a_result_is_not_saved_if_the_posting_was_settled_meanwhile` |
 | `now` is injected per run | (no test) |
 | The stub gate drops a title or age miss and cuts a requirements miss | `apps/worker/tests/test_pipeline.py::test_run_fetch_keep_predicate_classifies_stubs` |
 | A dropped stub costs no detail call | `apps/worker/tests/test_fetch_new.py::test_workday_stub_gate_skips_the_dropped_detail_call` |
@@ -2048,13 +2274,14 @@ changes it.
 | A smartrecruiters posting past the maximum age is dropped from the list, with no detail call | `apps/worker/tests/test_smartrecruiters.py::test_the_list_dates_a_posting_so_an_old_one_costs_no_detail_get` |
 | A stored smartrecruiters posting past the maximum age stays seen and still closes; a closed one is not asked for | `apps/worker/tests/test_smartrecruiters.py::test_a_stored_posting_the_age_limit_drops_stays_seen_and_still_closes` |
 | Oracle's posted date is the start of the posting, never its end | `apps/worker/tests/test_oracle.py::test_the_posted_date_is_the_start_never_the_end` |
+| An Oracle list is whole only when its ids add up to the total every page stated; only a whole one counts absence | `apps/worker/tests/test_oracle.py::test_a_posting_gone_from_whole_lists_closes_and_a_short_list_closes_nothing` |
+| An Oracle posting from the feed and from the board is one row | `apps/worker/tests/test_oracle.py::test_a_posting_the_feed_stored_is_the_same_row_from_the_board` |
 | Workable's posted date is the publication, not the draft | `apps/worker/tests/test_workable.py::test_the_posted_date_is_the_publication_not_the_draft` |
 | A board whose postings carry no posted date says so, a recipe board by its recipe | `apps/web/src/__tests__/watchlist.int.test.ts::a board says whether its postings can carry a posted date, a recipe board by its recipe (#557)` |
 | A posting with no date is stored with `posted_at` NULL | `apps/worker/tests/test_db.py::test_upsert_stores_no_posted_at_when_the_source_gives_none` |
 | A placeholder date in a recipe's detail does not age out a fresh posting | `apps/worker/tests/test_custom.py::test_a_placeholder_detail_date_does_not_drop_a_fresh_posting` |
 | Board text that is not a date is read as no date | `apps/worker/tests/test_fetch.py::test_every_reader_stores_a_real_date_or_none` |
-| With no requirement the requirements stage makes no model call | `apps/worker/tests/test_run.py::test_run_once_empty_candidate_skips_requirements` |
-| Provider calls are capped per pass, errors retried oldest first after fresh work | `apps/worker/tests/test_requirements_pipeline.py::test_provider_cap_counts_failures_and_errors_retry_oldest_first` |
+| With no requirement set there is no candidate to check | `apps/worker/tests/test_run.py::test_a_profile_with_no_requirement_has_no_candidate` |
 | Only a 404 or 410 closes a per-listing posting | `apps/worker/tests/test_pipeline.py::test_run_expire_closes_gone_listings_at_the_source` |
 | The closure re-check asks the kept postings first, then those in progress, never a cut one | `apps/worker/tests/test_pipeline.py::test_run_expire_asks_the_kept_postings_first_and_never_a_cut_one` |
 | A phenom position closes only on the API's own 404 | `apps/worker/tests/test_phenom.py::test_fetch_one_says_nothing_about_a_position_it_could_not_read` |
@@ -2203,6 +2430,8 @@ changes it.
 | The recipe check measures a `detail` block on the saved detail responses | `apps/worker/tests/test_check_recipe.py::test_a_detail_block_is_measured_on_the_saved_detail_responses` |
 | The Sources tab adds a board that did not pass its check only with "Add anyway" | `apps/web/src/components/__tests__/SourcesTab.test.tsx::is not added, says why, and is added only with "Add anyway"` |
 | Leaving the Sources page during a check adds nothing | `apps/web/src/components/__tests__/SourcesTab.test.tsx::leaving the page stops the check, and nothing is added` |
+| The Sources tab adds several boards one check at a time and reports every line | `apps/web/src/components/__tests__/SourcesTab.test.tsx::checks and adds one line after another, and reports every line` |
+| The Sources tab's several-board add stops when no worker takes a check | `apps/web/src/components/__tests__/SourcesTab.test.tsx::a check no worker took leaves the remaining lines not checked, and in the list` |
 | MCP `add_anyway` works only after a refused or unanswered check of that board | `apps/web/src/__tests__/mcp-write.int.test.ts::add_anyway with no recent refusal of that board runs the check first (#558)` |
 | A guessed Phenom board is stored only after a passing check, whoever calls | `apps/web/src/__tests__/watchlist.int.test.ts::an add without one is refused: none, a refused one, one of another board, an old one, or one a refusal followed` |
 | A removed board is put back with its recipe | `apps/web/src/__tests__/watchlist.int.test.ts::restores it as it was, recipe included, and audits the add` |
@@ -2279,6 +2508,54 @@ changes it.
 | "Set me up" and "Fill in my profile" ask for every profile field | `apps/web/src/lib/__tests__/mcp-templates.test.ts::both profile texts ask for every profile field, the fill-in text by its name in the form (#555)` |
 | The fill-in text guesses nothing and saves only after the user agrees | `apps/web/src/lib/__tests__/mcp-templates.test.ts::the fill-in text guesses nothing, says what a title word drops, and saves only once the user agrees (#555)` |
 | A pasted block adds one entry per line to a preference list | `apps/web/src/components/__tests__/CandidateProfileForm.test.tsx::a pasted block adds one entry per line to each preference list, commas and all (#555)` |
+| With no public URL nothing new answers, and /mcp answers as before | `apps/web/src/__tests__/mcp-oauth.int.test.ts::nothing new answers: every other path is the old 404, and /mcp answers as before` |
+| A path no public URL could open costs no database read; an unreadable public URL on /mcp is none | `apps/web/src/__tests__/mcp-oauth.int.test.ts::a path no public URL could open costs no database read; on /mcp an unreadable public URL is none` |
+| The `Bearer` scheme is read in any case, for keys and tokens | `apps/web/src/__tests__/mcp-oauth.int.test.ts::the Bearer scheme is read in any case, for a token and for a key (RFC 6750)` |
+| The Settings check runs only from loopback or a `WEB_HOSTS` name | `apps/web/src/__tests__/mcp-oauth.int.test.ts::runs only from a page at loopback or a WEB_HOSTS name` |
+| The public URL is an https origin or prefix on 443 on a DNS name, in one canonical form | `apps/web/src/__tests__/mcp-oauth.int.test.ts::is an https origin or a path prefix on 443, kept in one canonical form` |
+| The public URL is set only from loopback or a `WEB_HOSTS` name, and audited | `apps/web/src/__tests__/mcp-oauth.int.test.ts::is set and cleared only from loopback or a WEB_HOSTS name, audited, and refused when malformed` |
+| The OAuth documents sit at the path-inserted paths and name the setting, whatever the request's Host | `apps/web/src/__tests__/mcp-oauth.int.test.ts::serves the two documents at the path-inserted paths only, from the setting whatever the request says` |
+| A spec-following client finds both documents, at the path-inserted URLs only | `apps/web/src/__tests__/mcp-oauth.int.test.ts::the SDK client finds both documents from the challenge, asking nothing at the root when there is a prefix` |
+| With a public URL, /mcp challenges with `resource_metadata` and `scope`, never `503` | `apps/web/src/__tests__/mcp-oauth.int.test.ts::/mcp challenges a missing or wrong credential, with no key anywhere too, and a key still works on both paths` |
+| An access token works only as itself, and only for the current resource | `apps/web/src/__tests__/mcp-oauth.int.test.ts::only the token itself works: not its hash, another case, or a token of the moment the public URL changes` |
+| An access token carries its grant's scope | `apps/web/src/__tests__/mcp-oauth.int.test.ts::a live token of a live grant for this resource works, with its scope, when no key exists at all` |
+| No token or hash reaches a log; a failed lookup is a fixed 500 | `apps/web/src/__tests__/mcp-oauth.int.test.ts::a token that cannot be checked is a 500 with the fixed text; no log line holds the token or its hash` |
+| A revoked grant's tokens fail their next request; grants are listed by client and host | `apps/web/src/__tests__/mcp-oauth.int.test.ts::are listed with the client name and redirect host, marked when for another public URL, and revoked with their tokens` |
+| The Settings check proves each tunnel route and follows no redirect | `apps/web/src/__tests__/mcp-oauth.int.test.ts::names what fails: another app at the root, a 404, a redirect, a non-JSON or oversized answer, no answer` |
+| A spec-following client connects end to end through DCR, a connect code, PKCE and refresh, in both URL forms | `apps/web/src/__tests__/mcp-oauth-server.int.test.ts::connects end to end: challenge, discovery, DCR, consent with a connect code, PKCE exchange, MCP calls, refresh` |
+| With no public URL every authorization server path is the old 404 | `apps/web/src/__tests__/mcp-oauth-server.int.test.ts::every authorization server path is the old 404, whatever is in the database` |
+| A connect code is made only from loopback or a `WEB_HOSTS` name, stored hashed, one live | `apps/web/src/__tests__/mcp-oauth-server.int.test.ts::are made only from loopback or a WEB_HOSTS name, shown once, stored hashed, and a new one burns the old` |
+| A wrong connect code burns nothing and tells nothing; 60 wrong codes a minute bound guessing | `apps/web/src/__tests__/mcp-oauth-server.int.test.ts::no code live and a wrong code are one answer; wrong codes burn nothing; past 60 a minute no code is checked` |
+| Junk at `/token` never blocks a valid refresh | `apps/web/src/__tests__/mcp-oauth-server.int.test.ts::refuses other grant types, bodies and repeated parameters; counts only failures, so junk never blocks a valid refresh` |
+| A refresh token retried within 30 s keeps working | `apps/web/src/__tests__/mcp-oauth-server.int.test.ts::within 30 s of its rotation, the same refresh token by the same client is rotated again: a retry or a race keeps working` |
+| A loopback client's errors before consent are an error page, not a redirect | `apps/web/src/__tests__/mcp-oauth-server.int.test.ts::a loopback client gets an error page, not a redirect, for an error before consent; the decision still goes back` |
+| DCR takes the vendors' callback paths and loopback redirect URIs only | `apps/web/src/__tests__/mcp-oauth-server.int.test.ts::takes the vendors of the matrix and loopback only` |
+| A bad client or redirect URI at `/authorize` is an error page, never a redirect | `apps/web/src/__tests__/mcp-oauth-server.int.test.ts::a bad client_id or redirect_uri is an error page, never a redirect` |
+| The consent page forbids framing and scripts and escapes the client name | `apps/web/src/__tests__/mcp-oauth-server.int.test.ts::the consent page forbids framing and scripts, escapes the client name, and preselects the asked scope` |
+| A code is spent by its first try; a wrong verifier, client or redirect URI is `invalid_grant` | `apps/web/src/__tests__/mcp-oauth-server.int.test.ts::a wrong verifier, another redirect_uri, another client or an expired code is invalid_grant, and the code is spent` |
+| A code used twice revokes its grant | `apps/web/src/__tests__/mcp-oauth-server.int.test.ts::a code used twice revokes its grant and the tokens it minted` |
+| A rotated refresh token used again revokes the grant | `apps/web/src/__tests__/mcp-oauth-server.int.test.ts::a rotated refresh token used again after 30 s revokes the whole grant` |
+| A `resource` other than this server is `invalid_target` | `apps/web/src/__tests__/mcp-oauth-server.int.test.ts::a resource other than this server is invalid_target, on the code and on refresh` |
+| A `read` grant reaches no write tool, and a refresh never widens it | `apps/web/src/__tests__/mcp-oauth-server.int.test.ts::a read grant cannot write: no write tool listed, a write call refused, a refresh asking for more still read` |
+| No log line holds a token, code or secret | `apps/web/src/__tests__/mcp-oauth-server.int.test.ts::no log line holds a token, code, secret or connect code; a failure is a fixed 500` |
+| A client metadata document is fetched only from the vendors' URLs | `apps/web/src/__tests__/mcp-oauth-cimd.int.test.ts::any other URL client_id is the error page and is never fetched` |
+| The CIMD fetch refuses every address that is not globally reachable, in any notation | `apps/web/src/__tests__/mcp-oauth-cimd.int.test.ts::refuses every address that is not globally reachable, in any notation` |
+| The CIMD fetch resolves once and connects to the checked address (no DNS rebinding) | `apps/web/src/__tests__/mcp-oauth-cimd.int.test.ts::rebinding: the name is resolved once, and the connection goes to the address checked, not a later answer` |
+| The real CIMD fetch is TLS to the pinned address, naming the host | `apps/web/src/__tests__/mcp-oauth-cimd.int.test.ts::the real fetch connects to the pinned address, over TLS, naming the host, with no DNS lookup of its own` |
+| The CIMD fetch follows no redirect and takes `200` only | `apps/web/src/__tests__/mcp-oauth-cimd.int.test.ts::a resolver failure, a failed request and a status other than 200 are refusals; a redirect is never followed` |
+| The CIMD fetch reads at most 5 KB within 5 s | `apps/web/src/__tests__/mcp-oauth-cimd.int.test.ts::a body over 5 KB is refused: by its Content-Length unread, or as it streams in` |
+| A CIMD document's `client_id` is its URL exactly | `apps/web/src/__tests__/mcp-oauth-cimd.int.test.ts::client_id must be the URL exactly` |
+| A CIMD redirect URI must be in the document and on the DCR allowlist | `apps/web/src/__tests__/mcp-oauth-cimd.int.test.ts::a redirect URI not in the document is the error page; one in it but off the allowlist refuses the whole document` |
+| A CIMD document is kept 24 hours or its shorter `max-age`, never under a minute | `apps/web/src/__tests__/mcp-oauth-cimd.int.test.ts::the cache: kept until it expires, then fetched again; max-age shortens it; no-store keeps it a minute` |
+| A failed CIMD fetch changes no stored row; one read within a day stands in; grants keep working | `apps/web/src/__tests__/mcp-oauth-cimd.int.test.ts::a failed fetch leaves a stored document as it was; one read within a day stands in for an unreadable one; grants keep working` |
+| Made-up ChatGPT connection ids do not block the fixed vendor URLs | `apps/web/src/__tests__/mcp-oauth-cimd.int.test.ts::the review repro: 30 made-up ChatGPT connection ids do not shut out claude.ai` |
+| `max-age=0` cannot force a fetch per sign-in; a spent budget falls back on a stored document | `apps/web/src/__tests__/mcp-oauth-cimd.int.test.ts::the review repro: a document with max-age=0 is fetched once a minute, and a spent budget falls back on a stored document` |
+| A refused per-connection URL is not fetched again for 5 minutes, at most 1000 remembered | `apps/web/src/__tests__/mcp-oauth-cimd.int.test.ts::a refused per-connection URL is not fetched again for 5 minutes; at most 1000 are remembered` |
+| A CIMD fetch prunes and caps `oauth_clients` like a registration | `apps/web/src/__tests__/mcp-oauth-cimd.int.test.ts::a fetch prunes like a registration: a day-old grantless client goes, and at most 5000 rows stay` |
+| The CIMD fetch tries the checked addresses in order within one deadline | `apps/web/src/__tests__/mcp-oauth-cimd.int.test.ts::the checked addresses are tried in order: an IPv6 address that cannot connect falls through to the next, within one deadline` |
+| CIMD fetches are limited to 30 a minute | `apps/web/src/__tests__/mcp-oauth-cimd.int.test.ts::fetches are limited: 30 a minute, failed or not; a stored document needs none; one fetch per URL at a time` |
+| A spec-following client signs in by CIMD end to end, in both URL forms, and Connected clients lists it | `apps/web/src/__tests__/mcp-oauth-cimd.int.test.ts::signs in end to end with no registration, and Connected clients shows it` |
+| With no public URL a CIMD `client_id` fetches nothing | `apps/web/src/__tests__/mcp-oauth-cimd.int.test.ts::with no public URL, a CIMD client_id is the old 404 and nothing is fetched` |
 | A key made in the web has its scope on MCP and `/api/v1`, and no MCP tool concerns keys | `apps/web/src/__tests__/client-keys.int.test.ts::a key made in the web works with no .env key; a read key lists no write tool and may not write` |
 | A revoked key fails its next request | `apps/web/src/__tests__/client-keys.int.test.ts::a revoked key fails its next request on MCP and /api/v1, also for a client that is connected` |
 | The `.env` keys work beside stored ones, with no database read | `apps/web/src/__tests__/client-keys.int.test.ts::both .env keys work beside stored ones, need no database, and show as from .env with no way to revoke` |
@@ -2292,22 +2569,36 @@ changes it.
 | The fixture guard fails when it reads nothing from a side | `apps/worker/tests/test_schema_sync.py::test_the_guard_fails_when_it_reads_nothing` |
 | The fixture guard sees a one-line or unquoted table, and an index on one side only | `apps/worker/tests/test_schema_sync.py::test_the_guard_sees_a_one_line_unquoted_table_and_an_index_on_one_side` |
 | The worker issues no DDL | `apps/worker/tests/test_schema_sync.py::test_the_worker_issues_no_ddl` |
-| A provider failure stores a fixed category, never the exception text | `apps/worker/tests/test_requirements_pipeline.py::test_provider_exception_text_is_not_persisted` |
-| A blind response is a provider error, not a verdict | `apps/worker/tests/test_requirements.py::test_a_blind_response_is_a_provider_error_not_a_verdict` |
+| An answer that misses a question or picks what was not offered is a failure, not a verdict | `apps/worker/tests/test_triage.py::test_judge_extract_rejects_a_bad_reply` |
 | An authorization cut's note says whether the labels or the phrase list made it; the check key is the same | `apps/worker/tests/test_requirements.py::test_an_authorization_cut_says_whether_the_labels_or_the_phrase_list_made_it` |
-| A provider error never discards on the sponsorship phrase floor | `apps/worker/tests/test_requirements.py::test_a_provider_error_never_disqualifies_on_the_sponsorship_phrase_floor` |
-| Each failure kind of the requirements stage has one category and counts to the breaker | `apps/worker/tests/test_requirements_pipeline.py::test_each_failure_kind_has_one_word_and_counts_to_the_breaker` |
-| An exception in the stage's own check after a good answer is not the provider's failure | `apps/worker/tests/test_requirements_pipeline.py::test_an_exception_in_a_check_after_a_good_answer_is_the_stages_own` |
-| A provider that dies after a success is not called for every posting left; those keep their place with no attempt | `apps/worker/tests/test_requirements_pipeline.py::test_a_provider_that_dies_after_a_success_is_not_called_for_every_posting_left` |
-| With several workers failures are consecutive in completion order | `apps/worker/tests/test_requirements_pipeline.py::test_failures_are_consecutive_in_the_order_the_calls_complete` |
-| Postings that always fail stop no other | `apps/worker/tests/test_requirements_pipeline.py::test_postings_that_always_fail_stop_no_other_and_take_turns` |
-| A stored failure of any category is retried, one from before #442 included | `apps/worker/tests/test_requirements_pipeline.py::test_a_stored_failure_of_any_category_is_retried` |
+| A failure an earlier version stored is checked again | `apps/worker/tests/test_requirements_pipeline.py::test_a_failure_an_older_version_stored_is_checked_again` |
 | A dead triage provider trips the breaker | `apps/worker/tests/test_triage.py::test_run_triage_breaker_trips_on_a_dead_backend` |
+| MCP `add_posting` stores a board posting under its board key, in progress, added by a client and audited; the title lists and age do not apply | `apps/web/src/__tests__/mcp-write.int.test.ts::add_posting stores a board posting under its board key, in progress, added by a client and audited` |
+| MCP `add_posting` returns the stored posting with that key, its state and application, and writes nothing | `apps/web/src/__tests__/mcp-write.int.test.ts::add_posting answers with the stored board row, its state and application, and changes nothing` |
+| MCP `add_posting` meets a stored posting by its URL and title; another title is another posting | `apps/web/src/__tests__/mcp-write.int.test.ts::add_posting meets a stored posting by its URL when the URL carries no board key (a Workday row)` |
+| A URL on no board we read is a `client` posting, stored once | `apps/web/src/__tests__/mcp-write.int.test.ts::add_posting stores a URL on no board we read as a client posting that nothing closes, once` |
+| Every non-tracking query value names a `client` posting's page; a second title at one is refused | `apps/web/src/__tests__/mcp-write.int.test.ts::add_posting keeps every query value of a URL on no board we read: two postings, two rows (#570 review)` |
+| The audit of an added posting redacts the URL's secret values | `apps/web/src/__tests__/mcp-write.int.test.ts::add_posting audits the URL with its secret query values redacted, and keys none` |
+| A form the feed does not read still names the board the feed would | `apps/worker/tests/test_posting_url_cases.py::test_a_form_the_feed_does_not_read_names_the_same_board` |
+| MCP `add_posting` with `cut_reason` stores the human cut | `apps/web/src/__tests__/mcp-write.int.test.ts::add_posting with cut_reason stores the human cut with it` |
+| A read key does not list `add_posting`, and its call writes nothing | `apps/web/src/__tests__/mcp-write.int.test.ts::a read_write key lists the write tools; a read key lists none and its write call writes nothing` |
+| The web and the feed derive one key from a job URL | `apps/worker/tests/test_posting_url_cases.py::test_the_feed_derives_the_key_add_posting_stores` |
+| A later board list meets an added posting and changes only what it saw | `apps/worker/tests/test_added_posting.py::test_a_later_board_collection_meets_the_added_row_and_changes_only_what_it_saw` |
+| Closure reads an added board posting and never a `client` one | `apps/worker/tests/test_added_posting.py::test_closure_reads_an_added_board_posting_and_never_a_client_one` |
 | MCP sets and clears an override, and answers with the resulting state | `apps/web/src/__tests__/mcp-write.int.test.ts::override_job sets and clears through the action` |
 | MCP says that kept is not known to be closed, never that it is open | `apps/web/src/__tests__/mcp.int.test.ts::kept is described as not known to be closed, never as open, to both keys (#481)` |
 | A kept row says when it was last seen, after 7 days with no sighting and no conclusive check | `apps/web/src/components/__tests__/DiscoveredJobsTable.test.tsx::a kept posting neither seen nor conclusively checked in 7 days says when it was last seen` |
 | MCP `list_jobs` with no argument is the remaining set: kept, not closed, no application | `apps/web/src/__tests__/mcp.int.test.ts::list_jobs with no argument is the remaining set: kept, open, not applied, newest posted first` |
 | MCP `list_jobs` searches description text only when asked | `apps/web/src/__tests__/mcp.int.test.ts::list_jobs finds a word of the description only with search_descriptions, as literal text (#479)` |
+| A `list_jobs` row quotes what the posting says of pay, years and sponsorship and names what was not found | `apps/web/src/__tests__/mcp.int.test.ts::list_jobs quotes what a posting says of pay, years and sponsorship, and names what was not found (#595)` |
+| MCP `kept` is one row per title at a company, its other postings beside it with their ids | `apps/web/src/__tests__/mcp.int.test.ts::kept is one row for a title at a company, the newest, with the others beside it (#595)` |
+| `since_last_pass` lists what the newest `ok` pass stored or judged, or later | `apps/web/src/__tests__/mcp.int.test.ts::since_last_pass lists what the newest finished pass stored or judged, or later (#595)` |
+| Kept postings come with how to show them | `apps/web/src/__tests__/mcp.int.test.ts::kept postings come with how to show them, before the rows; an empty or a cut list does not (#595)` |
+| `stating` counts the postings it leaves out | `apps/web/src/__tests__/mcp.int.test.ts::stating keeps the postings whose text states a fact and counts the others (#595)` |
+| Every MCP write says what changed and how to undo it | `apps/web/src/__tests__/mcp-write.int.test.ts::every write answers with a sentence that says what changed and how to undo it (#595)` |
+| MCP `link_application` asks before it links two companies | `apps/web/src/__tests__/mcp-write.int.test.ts::link_application asks before it links two companies (#595)` |
+| A repeated override keeps its reason unless one is given | `apps/web/src/__tests__/mcp-write.int.test.ts::a repeated override keeps its reason unless one is given, and names the decision it replaced (#595)` |
+| MCP `list_sources` is paged, searched and counted by health | `apps/web/src/__tests__/mcp.int.test.ts::list_sources is paged, searched and counted by health (#595)` |
 | MCP returns exactly the named fields of a posting | `apps/web/src/__tests__/mcp.int.test.ts::a posting has exactly these fields in every tool that returns one (#480)` |
 | An unexpected MCP failure is logged on the server; the client gets the fixed message | `apps/web/src/__tests__/mcp.int.test.ts::a database failure reaches the caller as the fixed message, never driver text` |
 | The log of a refused database argument holds none of the call's values | `apps/web/src/__tests__/mcp.int.test.ts::the log of a refused database argument says what is wrong, without the values it was called with (#480)` |
@@ -2318,6 +2609,8 @@ changes it.
 | The demo's verdicts are those the requirements stage gives | `apps/worker/tests/test_demo_data.py::test_the_rules_that_need_no_model_agree` |
 | The demo seed leaves a database that holds data alone | `apps/web/src/__tests__/demo-seed.int.test.ts::a database that holds data is left alone` |
 | Compose starts the worker only under the profile `worker`, and mounts `./db` as a directory | `apps/worker/tests/test_compose.py::test_compose_starts_the_worker_only_under_its_profile` |
+| Compose starts web and the worker only after a schema push that exited 0 | `apps/worker/tests/test_compose.py::test_compose_starts_web_and_the_worker_only_after_a_schema_push_that_succeeded` |
+| Compose builds web, schema and worker from the checkout under local tags, run as `HOST_UID`/`HOST_GID` | `apps/worker/tests/test_compose.py::test_compose_builds_from_the_checkout_and_runs_as_the_host_user` |
 | The pass lock is keyed on the resolved database path | `apps/worker/tests/test_lock.py::test_the_lock_is_keyed_on_the_db_not_on_the_temp_dir` |
 | An old environment name starts the worker and changes no setting | `apps/worker/tests/test_runtime_settings_pass.py::test_an_old_environment_name_starts_the_worker_and_changes_no_setting` |
 | A removed flag, or an abbreviation of one, stops `--once` and the daemon before any pass | `apps/worker/tests/test_run.py::test_a_removed_flag_or_its_abbreviation_refuses_the_start` |
@@ -2347,10 +2640,9 @@ changes it.
 | Sponsorship: zero false disqualifications over the labeled corpus (`make eval-requirements`, manual) | (no test) |
 | Sponsorship: the model labels retrieved text and cannot supply it | `apps/worker/tests/test_requirements.py::test_hallucination_cannot_disqualify_because_the_model_supplies_no_text` |
 | A stored clearance is read by value in any casing, only `none` cuts, and any other text is refused | `apps/worker/tests/test_profile.py::test_a_stored_clearance_reads_and_cuts_as_it_did_when_it_was_free_text` |
-| Clearance discards only with a clearance token in the description or title | `apps/worker/tests/test_requirements.py::test_ungrounded_clearance_claim_keeps_the_posting` |
-| Minimum salary: a stated annual base range in USD whose top is below it cuts, with both numbers in the note | `apps/worker/tests/test_requirements.py::test_a_stated_range_below_the_minimum_cuts_with_both_numbers_in_the_note` |
-| Minimum salary: a range that reaches it passes, an equal maximum included | `apps/worker/tests/test_requirements.py::test_a_stated_range_that_reaches_the_minimum_passes` |
-| Minimum salary: no salary, hourly, total compensation, another currency or one figure keeps, with no entry | `apps/worker/tests/test_requirements.py::test_what_is_no_annual_base_range_in_usd_keeps_and_leaves_no_salary_entry` |
+| Clearance is asked about only with a clearance token in the description or title | `apps/worker/tests/test_triage.py::test_what_the_text_never_names_is_not_asked` |
+| Minimum salary: the range the model picks is compared in code; a top below the minimum cuts, one that reaches it passes | `apps/worker/tests/test_requirements.py::test_the_picked_salary_range_is_compared_in_code` |
+| Minimum salary: a range the text gives a reason to doubt keeps, with no entry | `apps/worker/tests/test_requirements.py::test_a_range_the_text_gives_a_reason_to_doubt_leaves_no_salary_entry` |
 | Minimum salary: money above the range's top, written anywhere in the posting, keeps it whatever the model read | `apps/worker/tests/test_salary.py::test_more_money_than_the_top_anywhere_in_the_text_keeps` |
 | Minimum salary: a plain range below it cuts beside funding, revenue and job IDs | `apps/worker/tests/test_salary.py::test_a_plain_range_below_the_minimum_is_cut` |
 | Minimum salary: an open upper end ("$95,000+", "or more", "and up") keeps | `apps/worker/tests/test_salary.py::test_an_open_upper_end_keeps` |
@@ -2358,12 +2650,18 @@ changes it.
 | Minimum salary: another currency in the text keeps | `apps/worker/tests/test_salary.py::test_a_foreign_currency_in_the_text_keeps` |
 | Minimum salary: a bare "$" at a place outside the US keeps, unless the line of the range says USD | `apps/worker/tests/test_salary.py::test_a_bare_dollar_sign_outside_the_us_keeps_and_a_named_usd_does_not` |
 | Minimum salary: hourly, weekly, monthly, OTE or total wording beside the range keeps | `apps/worker/tests/test_salary.py::test_other_pay_wording_in_the_ranges_sentence_keeps` |
-| Minimum salary: unset asks nothing about pay; set, it goes into the call the posting already gets | `apps/worker/tests/test_requirements.py::test_pay_is_asked_about_only_with_a_minimum_and_in_the_call_the_posting_already_gets` |
+| Minimum salary: the model chooses among the ranges the text writes | `apps/worker/tests/test_salary.py::test_the_ranges_a_model_may_choose_from_are_the_written_ones` |
 | Location: no US-eligible string in the corpus is discarded | `apps/worker/tests/test_location.py::test_no_us_eligible_string_is_ever_discarded` |
 | Location: a string with no evidence keeps the posting and leaves no `location` entry | `apps/worker/tests/test_requirements.py::test_an_unresolved_location_keeps_and_leaves_no_location_entry` |
 | Location: a cut's note names the country its first place is in | `apps/worker/tests/test_location.py::test_a_cut_names_the_country_the_first_place_is_in` |
 | Location: an entry present or absent makes no recheck and stops no triage | `apps/worker/tests/test_recheck_waiting.py::test_a_location_entry_present_or_absent_makes_no_recheck_and_stops_no_triage` |
 | Location: the residual leak set is pinned exactly | `apps/worker/tests/test_location.py::test_the_leak_set_is_pinned_exactly` |
+| Location: a US state entry keeps only postings in that state | `apps/worker/tests/test_location.py::test_a_state_entry_keeps_the_postings_in_that_state` |
+| Location: an entry is a country or a US state, as the worker reads it; a stored city still loads | `apps/worker/tests/test_profile.py::test_a_location_entry_is_a_country_or_a_us_state` |
+| Location: the web refuses every entry that is no country or US state, by name | `apps/web/src/lib/__tests__/candidate-profile.test.ts::every entry that is no country or US state is named, and nothing else (#569)` |
+| Location: Settings flags a stored city on load and saves other fields beside it | `apps/web/src/components/__tests__/CandidateProfileForm.test.tsx::a stored city is flagged on load and stays while other fields are saved (#569)` |
+| Location: a new city is refused by name, a stored one beside it is not | `apps/web/src/components/__tests__/CandidateProfileForm.test.tsx::a new city is refused by name; a stored one beside it is not (#569)` |
+| Location: the web validates against the worker's entries | `apps/worker/tests/test_location.py::test_the_web_validates_against_the_same_entries` |
 | A requested pass leaves the interval where it was and counts for the one-time rules | `apps/worker/tests/test_pass_requests.py::test_a_requested_pass_leaves_the_interval_where_it_was` |
 | A request older than 40 s is never run | `apps/worker/tests/test_pass_requests.py::test_a_request_older_than_40_s_or_from_ahead_of_the_clock_is_never_run` |
 | A repeat waits 15 minutes, except after a failure before any work or when a pass is due | `apps/worker/tests/test_pass_requests.py::test_a_repeat_waits_fifteen_minutes_except_twice` |
@@ -2373,6 +2671,9 @@ changes it.
 | A request is never run later, and a flood of them is one attempt | `apps/worker/tests/test_pass_requests.py::test_a_flood_of_requests_is_one_attempt` |
 | A request when a pass is due is the scheduled pass | `apps/worker/tests/test_pass_requests.py::test_a_request_when_a_pass_is_due_anyway_is_the_scheduled_pass` |
 | A tick skipped by a requested pass runs when it ends; the daily hour stays | `apps/worker/tests/test_pass_requests.py::test_a_tick_skipped_by_a_requested_pass_runs_once_it_is_over_and_keeps_the_hour` |
+| A skipped launch tick forces the `--run-now` pass only when the request started none | `apps/worker/tests/test_pass_requests.py::test_a_launch_tick_skipped_by_a_request_forces_its_run_now_pass_only_if_none_ran` |
+| A failed write of `started` is logged and the pass goes on | `apps/worker/tests/test_pass_requests.py::test_a_failed_started_answer_is_logged_and_the_pass_goes_on` |
+| A request the worker expired reads as no answer | `apps/web/src/__tests__/pass-requests.int.test.ts::a request the worker expired reads as no answer, not as a pass its log explains` |
 | No MCP tool starts a pass | `apps/web/src/__tests__/pass-requests.int.test.ts::no MCP tool starts a pass` |
 | One row per pass, written under the pass lock; a killed pass is abandoned | `apps/worker/tests/test_pass_records.py::test_a_pass_records_itself_only_under_the_lock_and_abandons_a_dead_pass` |
 | A provider backend that fails every call still finishes `ok` | `apps/worker/tests/test_pass_records.py::test_a_pass_with_a_failing_provider_backend_records_ok_with_errors_counted` |
@@ -2387,18 +2688,18 @@ changes it.
 | `make doctor` says when a stored provider has no key | `apps/worker/tests/test_doctor.py::test_the_settings_row_says_when_a_needed_key_is_missing` |
 | `make doctor` names a missing browser extra while browser sources are on | `apps/worker/tests/test_doctor.py::test_the_browser_extra_row_names_what_is_missing` |
 | A container worker is told to use the browser image, not pip | `apps/worker/tests/test_doctor.py::test_a_container_worker_is_told_to_use_the_browser_image` |
-| A metered stage with no cap is warned about and recorded every pass | `apps/worker/tests/test_runtime_settings_pass.py::test_a_metered_stage_without_a_cap_warns_every_pass_and_is_recorded` |
+| A metered provider with no cap is warned about and recorded every pass | `apps/worker/tests/test_runtime_settings_pass.py::test_a_metered_provider_without_a_cap_warns_every_pass_and_is_recorded` |
 | On a confirmed profile, no provider, or an invalid setting, fails the pass `settings_invalid` before any fetch | `apps/worker/tests/test_runtime_settings_pass.py::test_no_or_an_invalid_provider_fails_the_pass_before_any_fetch_or_call` |
 | Before the confirmation a pass fetches without a provider | `apps/worker/tests/test_runtime_settings_pass.py::test_a_pass_before_the_confirmation_fetches_without_a_provider` |
 | Before the confirmation a malformed stored value still fails the pass | `apps/worker/tests/test_runtime_settings_pass.py::test_before_the_confirmation_a_malformed_stored_value_still_fails_the_pass` |
 | A failure recorded for want of a provider holds no pass back before the confirmation | `apps/worker/tests/test_runtime_settings_pass.py::test_a_failure_recorded_for_want_of_a_provider_holds_no_pass_back_before_the_confirmation` |
 | A profile the pass cannot read fails it `profile_invalid`; the daemon logs it and stays up, a hand `--once` exits non-zero | `apps/worker/tests/test_runtime_settings_pass.py::test_a_malformed_profile_fails_the_pass_and_the_daemon_stays_up` |
-| The confirmation is refused without a default provider | `apps/web/src/__tests__/setup.int.test.ts::setup is complete once the default provider, requirements, triage, a board, a posting and the confirmation exist; the AI client is optional` |
+| The confirmation is refused without a provider | `apps/web/src/__tests__/setup.int.test.ts::setup is complete once the provider, requirements, triage, a board, a posting and the confirmation exist; the AI client is optional` |
 | A stored key reaches only the base URL it was stored for | `apps/worker/tests/test_settings.py::test_a_key_stored_for_another_base_url_is_not_sent` |
 | A stored provider key appears in no pass record or audit row | `apps/worker/tests/test_runtime_settings_pass.py::test_a_stored_key_appears_in_no_pass_or_audit_row` |
 | A stored provider key appears in no web read, MCP read or audit row | `apps/web/src/__tests__/provider-settings.int.test.ts::a stored key appears in no web read, MCP read or audit row` |
 | Only one web file queries the key table, and it never reads a value | `apps/web/src/__tests__/provider-actions.test.ts::only provider-actions.ts queries runtime_secrets, and never reads a value` |
-| Changing a provider's base URL clears its key in the same write | `apps/web/src/__tests__/provider-settings.int.test.ts::changing a provider base URL clears its key in the same write; keeping the URL keeps it` |
+| Changing the provider's base URL clears its key in the same write | `apps/web/src/__tests__/provider-settings.int.test.ts::changing the provider base URL clears its key in the same write; keeping the URL keeps it` |
 | The web refuses what a pass would fail on, naming the same setting | `apps/worker/tests/test_settings.py::test_a_row_the_web_refuses_fails_the_pass_naming_the_same_setting` |
 | The source form refuses what a pass would fail on, naming the same setting | `apps/worker/tests/test_settings.py::test_a_source_row_the_web_refuses_fails_the_pass_naming_the_same_setting` |
 | MCP `set_source_settings` changes only the given settings, audited as `mcp` | `apps/web/src/__tests__/mcp-write.int.test.ts::set_source_settings changes the given settings only, and is audited as mcp (#554)` |
@@ -2407,7 +2708,7 @@ changes it.
 | The hourly tick re-reads the stored interval: a change needs no restart | `apps/worker/tests/test_run.py::test_the_hourly_tick_reads_the_stored_interval_at_every_firing` |
 | Browser sources on without Playwright are reported in the output and the pass record | `apps/worker/tests/test_run.py::test_browser_sources_on_without_playwright_are_reported` |
 | No module under the worker names `config.yaml` | `apps/worker/tests/test_run.py::test_nothing_in_the_worker_names_config_yaml` |
-| Test connection: one call per stage, ok or a closed category, never a key | `apps/worker/tests/test_provider_check.py::test_the_api_check_goes_through_the_requirements_adapter_with_the_stored_key` |
+| Test connection: one call, ok or a closed category, never a key | `apps/worker/tests/test_provider_check.py::test_the_api_check_goes_through_the_adapter_with_the_stored_key` |
 | The Activity strip reads the pass record, not posting times | `apps/web/src/__tests__/activity.int.test.ts::the status strip reads the latest pass record, not the newest posting` |
 | A failed pass newer than the last `ok` one is shown while a newer pass runs | `apps/web/src/__tests__/activity.int.test.ts::a failed pass newer than the last ok pass is reported while a newer pass runs` |
 | The overdue rule follows the longer of the stored interval and the last pass's | `apps/web/src/lib/__tests__/pass-record.test.ts::overdue follows the interval stored in Settings once it is the longer one` |
@@ -2419,7 +2720,7 @@ changes it.
 | A target role saved since ends the line about the triage skipped for want of one | `apps/web/src/lib/__tests__/pass-record.test.ts::a target role saved after the pass that skipped triage for want of one answers it` |
 | A failed read of the pass problem line does not break the page | `apps/web/src/__tests__/page-problem.int.test.ts::a read that fails shows no line and throws nothing` |
 | MCP `get_ats_overview` names a logged-out subscription as the page line does | `apps/web/src/__tests__/mcp.int.test.ts::get_ats_overview names a logged-out subscription as the line on every page does (#448)` |
-| The requirements line gives the number cut and names the call cap | `apps/web/src/lib/__tests__/pass-record.test.ts::a finished pass: when, how long, what it ran with, one line per stage` |
+| A finished pass reads as one line per stage | `apps/web/src/lib/__tests__/pass-record.test.ts::a finished pass: when, how long, what it ran with, one line per stage` |
 | The closures line warns once more than half of the checks were inconclusive | `apps/web/src/lib/__tests__/pass-record.test.ts::the closures line warns once more than half of the checks were inconclusive` |
 | A real pass writes the records the web's test reads, key for key | `apps/worker/tests/test_pass_record_cases.py::test_a_real_pass_writes_the_record_the_web_renders` |
 | A tally key renamed in the worker fails a web test, unless the web does not read the key | `apps/web/src/lib/__tests__/pass-record.test.ts::a tally key renamed in the worker changes what the web shows, except the keys it does not read (#449)` |
@@ -2454,16 +2755,14 @@ changes it.
   one `/api/v1` route exists for a script (onboard-board's add) and wraps the action the
   Sources tab and MCP call, so there is one write path; `GET /api/health` is an HTTP-status probe for the Docker
   healthcheck.
-- **The requirements stage extracts, code decides.** The requirements stage defaults to local
-  Ollama on the GPU, free and rate-limit-free, `qwen3.5:4b` (fits an 8 GB card,
-  `think:false` so reasoning models still return JSON). It only extracts JOB facts; CODE
-  applies the candidate's constraints, since a 4B model is unreliable at the pass/fail
-  judgment itself — and keeping the judgment code-side makes every backend behave alike.
+- **The model reads, code decides.** Triage's call answers closed questions about what the posting
+  states; CODE applies the candidate's constraints, so every provider behaves alike and no model
+  decides on a requirement. One provider answers everything, so the user sets one up once.
 - **Charts are hand-rolled SVG.** Heatmap and Sankey are written
   directly so they render exactly right on dark backgrounds without per-library
   theming, and there is no chart library. The Sankey palette is deliberately
   desaturated so flow geometry leads, not color.
-- **Fully dependency-injected worker.** Every external (board APIs, requirements-stage providers) is
+- **Fully dependency-injected worker.** Every external (board APIs, the provider) is
   injected, so the pytest suite runs anywhere with no network and no keys; real
   wiring lives only in `run.py`.
 - **UID/GID passthrough.** Containers run as the host user so bind-mount writes work
@@ -2491,8 +2790,7 @@ changes it.
 - **Concurrency safety:** WAL + `busy_timeout=5000` ms + the directory mount, as
   §6/§10 describe — safe under low write-contention, not a guarantee under sustained
   dual-write load.
-- **Performance:** the local requirements stage runs ~2 s/posting on an 8 GB
-  GPU; a hosted provider backend is one call per posting.
+- **Performance:** one provider call per posting; on a local 4B model with an 8 GB GPU, 1-2 s.
   Every page that reads the database (`/applications`, `/jobs`, `/sources`, `/activity`,
   `/settings`) is `force-dynamic` (no stale cache); the root page only redirects.
 - **Time zone:** the heatmap, the Jobs posted age and the Applications
@@ -2501,7 +2799,7 @@ changes it.
   "Correcting `date_applied`").
   A date the server stamps (marking a job applied) uses the container's zone; set `TZ`
   on the container if deploying in a different zone from where you live.
-- **Security:** the JOB text is marked as *data, not instructions* in the requirements stage
+- **Security:** the JOB text is marked as *data, not instructions* in the triage
   prompt (a posting can't inject directives); a provider key stored in the web
   lives in `runtime_secrets` (below), every other secret in the gitignored `.env`.
   Watchlist **slugs** are structurally validated at the one write boundary

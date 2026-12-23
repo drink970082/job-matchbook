@@ -8,9 +8,9 @@ from . import (_pacing, ashby, browser, custom, greenhouse, icims, jobvite, leve
                oracle, phenom, pinpoint, smartrecruiters, workable, workday)
 
 # source name -> adapter module. Per-BOARD adapters expose `fetch` (list a board);
-# per-LISTING adapters expose `fetch_one` (one job by id, for boards with no public
-# list endpoint). Some sources are feed-only (per-listing) and so stay out of
-# config.VALID_SOURCES — they can't be enumerated as a watchlist company.
+# per-LISTING adapters expose `fetch_one` (one job by id, for the feed and the re-check).
+# A source with `fetch_one` alone (jobvite) is feed-only and stays out of
+# config.VALID_SOURCES: it can't be enumerated as a watchlist company.
 ADAPTERS = {
     greenhouse.SOURCE: greenhouse,
     lever.SOURCE: lever,
@@ -46,8 +46,8 @@ REPORTS_COMPLETE_SOURCES = _sources(lambda c: c.reports_complete)  # takes `comp
 WALLED_BY_BROWSER_SOURCES = _sources(lambda c: c.walled_by_browser)  # takes `browser`
 UNDATED_SOURCES = _sources(lambda c: not c.posted_dates)
 
-# Sources fetched ONE job at a time (no public board-list endpoint), via
-# adapter.fetch_one. The feed's detail-fetch path routes these.
+# Sources that can fetch ONE job by id, via adapter.fetch_one: the feed's detail-fetch path
+# and run_expire's re-check route these.
 DETAIL_SOURCES = frozenset(s for s, m in ADAPTERS.items() if hasattr(m, "fetch_one"))
 
 

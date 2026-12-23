@@ -18,7 +18,7 @@ describe('JobDetailModal', () => {
         render(<JobDetailModal {...props} job={{ ...job, state: 'cut',
             reason: { by: 'requirements', codes: ['experience'], text: null } }} />)
         expect(screen.getByText('cut')).toBeInTheDocument()
-        expect(screen.getByText('Cut by the requirements stage: experience')).toBeInTheDocument()
+        expect(screen.getByText('Cut by your requirements: experience')).toBeInTheDocument()
     })
 
     // #441: a posting cut from its board's list has no text until it is rescued and fetched.
@@ -43,6 +43,15 @@ describe('JobDetailModal', () => {
         expect(screen.queryByText(/No description is stored/)).toBeNull()
     })
 
+    it('says a posting was added by an AI client, and that nothing closes one no source lists (#570)', () => {
+        const added = { ...job.source_lifecycle, added_by_client_at: '2026-12-22T10:00:00Z', source_read: false }
+        const { unmount } = render(<JobDetailModal {...props} job={{ ...job, source_lifecycle: added }} />)
+        expect(screen.getByText(/Added by an AI client 2026-12-22\. No source lists it, so it is never closed/)).toBeInTheDocument()
+        unmount()
+        render(<JobDetailModal {...props} job={{ ...job, source_lifecycle: { ...added, source_read: true } }} />)
+        expect(screen.getByText('Added by an AI client 2026-12-22')).toBeInTheDocument()
+    })
+
     it('shows confirmed source state and a failed retry', () => {
         render(<JobDetailModal {...props} job={{
             ...job,
@@ -52,7 +61,7 @@ describe('JobDetailModal', () => {
                 last_check_attempted_at: '2026-10-25T10:00:00Z',
                 last_checked_at: '2026-10-22T09:00:00Z',
                 last_check_outcome: 'inconclusive',
-                last_check_error_category: 'timeout',
+                last_check_error_category: 'timeout', added_by_client_at: null, source_read: true,
             },
         }} />)
         expect(screen.getByText('Available at source')).toBeInTheDocument()
@@ -68,7 +77,7 @@ describe('JobDetailModal', () => {
                 last_check_attempted_at: '2026-10-22T09:00:00Z',
                 last_checked_at: '2026-10-22T09:00:00Z',
                 last_check_outcome: 'inconclusive',
-                last_check_error_category: 'bot_wall',
+                last_check_error_category: 'bot_wall', added_by_client_at: null, source_read: true,
             },
         }} />)
         expect(screen.getByText(/^Not re-checked: blocked by a bot wall · Last conclusive check 2026-10-22/)).toBeInTheDocument()

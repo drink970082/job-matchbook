@@ -148,9 +148,6 @@ data before selecting it.
   showed JSON-LD `datePosted` on that one board, which would cost one request per posting per pass
   on an adapter that makes one request per board. iCIMS is not measured: its `*.icims.com` boards had no DNS address on 2026-12-21. Look for
   a date on its detail page, which the adapter already reads, once a host answers.
-- **Oracle has a public list after all:** `recruitingCEJobRequisitions` answers without auth when
-  asked with `expand=requisitionList` and `finder=findReqs;siteNumber=...` (one host, 2026-12-21),
-  `PostedDate` included. The adapter is feed-only because the list was taken to be empty.
 - **Feed coverage tail:** iCIMS and ByteDance feed listings need a `resolve_url` host
   router plus a per-listing `fetch_one`.
 - **SSRF residual shapes** (SPEC §11): browser-path redirect GET, DNS rebinding and
@@ -158,19 +155,17 @@ data before selecting it.
   TOCTOU-safe connect; the browser GET needs an intercept-before-connect mechanism
   Playwright does not expose for navigations.
 
-## Requirements stage work
+## Requirement checks
 
+- **A Canadian province code gives no location verdict:** `Vancouver, BC` or `Richmond, BC`
+  resolves no country, since 2-letter subdivision codes are left out of the index (`ON` alone is
+  ambiguous), so the posting keeps with no `location` entry under a US-state or country entry
+  alike. Reading `BC`, `QC` and the like only beside a Canadian city would cut them.
 - **Location gate: country aliases and regions.** `Russia`, `Turkey`/`Türkiye`, `Korea`
   and `Ivory Coast` resolve to no country (alias gaps in `_country_code`), and only North
   America / Americas are regions (`Europe`, `EMEA` name no members), so a user who lists
   one of those discards postings in it. Matters more since #206 removed the assumed US.
 
-- **Sponsorship sentence window on bullet lists:** `_sentences` splits only on `[.!?]`
-  after collapsing whitespace, so a period-free bullet block is one "sentence". On a
-  random 3,000 live descriptions the median longest-sentence share is 13% and 5% exceed
-  half the JD. The fix (split on line breaks too) changes every snippet, so it wants its
-  own branch, a settled corpus and a before/after gate run. Snippets are also spliced
-  into the prompt uncapped.
 - **Two foreign places outvote a lone US city:** with the USA allowed, `London; Manchester;
   Chicago` and `Sydney, New South Wales / Chicago` are cut, though `location_verdict` promises
   that a string naming several countries keeps when one is allowed. Tier B keeps only on the
@@ -178,6 +173,9 @@ data before selecting it.
 - **A location the gazetteer cannot read is checked by nothing** (1.9% of rows in the committed
   corpus): the posting keeps with no `location` entry. A free model fallback for those strings
   is unbuilt.
+- **A very long profile can push the preferences out of Ollama's window:** the prompt starts with the
+  profile, Ollama drops overflow from the front, and only the 48 KB limit stops it. The profiles
+  measured are about 1,500 characters; one of 10,000 or more may overflow.
 ## Web, docs and skills
 
 - **The edit form can forget the second of two lost saves:** when two saves in a row get no

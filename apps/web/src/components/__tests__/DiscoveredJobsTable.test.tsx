@@ -109,7 +109,7 @@ test('a cut row shows who cut it and why, and offers Rescue instead of Not inter
     cut(2, 'Tri', { by: 'triage', codes: ['preference_weak'], text: null }),
     cut(3, 'Hum', { by: 'human', codes: [], text: 'Not interested' }),
   ] })
-  expect(screen.getByText('Cut by the requirements stage: degree')).toBeInTheDocument()
+  expect(screen.getByText('Cut by your requirements: degree')).toBeInTheDocument()
   expect(screen.getByText('Cut by triage: preference_weak')).toBeInTheDocument()
   expect(screen.getByText('Cut by you: Not interested')).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: /^Not interested/ })).not.toBeInTheDocument()
@@ -163,4 +163,11 @@ test('each row shows the profile version its verdict was judged under', () => {
   renderTable()
   expect(screen.getByText('Judged under profile v2')).toBeInTheDocument()
   expect(screen.getAllByText(/Judged under profile/)).toHaveLength(1)
+})
+
+// #570: a posting an AI client added says so on its row; a collected one does not.
+test('a posting an AI client added says so', () => {
+  const added = { ...mockJobs[0], source_lifecycle: { ...mockJobs[0].source_lifecycle, added_by_client_at: '2026-12-22T10:00:00Z' } }
+  renderTable({ data: [added, mockJobs[1]] })
+  expect(screen.getAllByText('Added by an AI client')).toHaveLength(1)
 })

@@ -78,6 +78,17 @@ export function resolveBoardUrl(raw: string | null | undefined): ResolvedBoard |
         return site && !LOCALE.test(site) && site.toLowerCase() !== 'wday' && !site.includes('/')
             ? board('workday', `${labels[0]}/${labels[1]}/${site}`, true) : null
     }
+
+    // {pod}.fa[.{dc}].oraclecloud.com/hcmUI/CandidateExperience/{lang}/sites/{site}[/...] ->
+    // "host/site": the career site is the segment after `sites` (as resolve.py).
+    if (host.endsWith('.oraclecloud.com')) {
+        const labels = host.split('.')
+        const low = parts.map((p) => p.toLowerCase())
+        if (labels.length < 4 || !labels.every((l) => HOST_LABEL.test(l))
+            || low[0] !== 'hcmui' || low[1] !== 'candidateexperience' || !low.slice(2).includes('sites')) return null
+        const site = parts[low.indexOf('sites') + 1]
+        return site && board('oracle', site) ? board('oracle', `${host}/${site}`, true) : null
+    }
     return null
 }
 
@@ -135,7 +146,7 @@ export function maybePhenom(raw: string | null | undefined): (ResolvedBoard & { 
     const api = parts[0] === 'api' && parts[1] === 'pcsx'
     if (!api && !parts.includes('careers') && !labels.includes('careers')) return null
     // A known platform's own host is not a company's: its URL was refused for another reason.
-    if ([...GREENHOUSE_HOSTS, ...Object.keys(SLUG_FIRST_HOSTS), ...Object.keys(SUBDOMAIN_HOSTS), 'myworkdayjobs.com']
+    if ([...GREENHOUSE_HOSTS, ...Object.keys(SLUG_FIRST_HOSTS), ...Object.keys(SUBDOMAIN_HOSTS), 'myworkdayjobs.com', 'oraclecloud.com']
         .some((h) => host === h || host.endsWith(`.${h}`))) return null
     const param = (u.searchParams.get('domain') ?? '').trim().toLowerCase()
     const named = companyDomain(param) ? param : null
@@ -151,8 +162,9 @@ export function readAddress(url: string | null | undefined): (ResolvedBoard & { 
 }
 
 // A display name from a slug: "acme-robotics" -> "Acme Robotics"; workday uses the tenant,
-// phenom ("{host}/{domain}") the domain.
+// phenom ("{host}/{domain}") the domain, oracle ("{host}/{site}") the host's first label.
 export function nameFromSlug(slug: string, source = ''): string {
-    const base = source === 'phenom' ? slug.split('/')[1].split('.')[0] : slug.split('/')[0]
+    const base = source === 'phenom' ? slug.split('/')[1].split('.')[0]
+        : source === 'oracle' ? slug.split('.')[0] : slug.split('/')[0]
     return base.replace(/[-_.]+/g, ' ').trim().replace(/\b\w/g, (c) => c.toUpperCase())
 }
