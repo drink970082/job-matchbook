@@ -18,6 +18,7 @@ it('shows the stored feed, browser sources and interval, and saves only what was
         feeds_enabled: true, feed_categories: '["Software","Quant"]', browser_sources: false, pass_interval_hours: 6 } }) as any)
     render(<SourceSettings />)
     expect(await screen.findByLabelText('Simplify feed')).toBeChecked()
+    expect(screen.getByRole('link', { name: 'See the list on GitHub' })).toHaveAttribute('href', 'https://github.com/SimplifyJobs/New-Grad-Positions')
     expect(screen.getByText('Quant')).toBeInTheDocument()
     expect(screen.getByLabelText('Browser sources')).not.toBeChecked()
     expect(screen.getByLabelText('Run interval')).toHaveValue('6')

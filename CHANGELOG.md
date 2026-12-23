@@ -10,6 +10,7 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 - **Settings shows one section at a time (#604)**: inside it the sidebar lists the sections, with Back at the top. Each field has one
   short note and a "?" for the rest, all in one size; the text that lets an AI client set you up is open at the top of AI client.
   Edits not saved stay when you switch, and a profile section that holds some is marked.
+  The Simplify feed links to its list on GitHub.
 - **A narrow sidebar with each page's name under its icon** replaces the collapsible one. Activity is now **Runs** and has its
   place there; Sources is now **Companies**. The old addresses redirect.
 - **"Run now" is on every page**, at the end of the sidebar. What the web, MCP's texts and SETUP called a pass is a run; MCP field names stay.
