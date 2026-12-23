@@ -60,7 +60,7 @@ a dead provider circuit-breaks (section 3.8), a malformed stored profile fails t
 loudly, a provider error retries on a later pass.
 
 The deliberate exception: a *deterministic* check with independent evidence (the location
-gazetteer, the internship and contract title patterns, the closed wordings of a refusal of
+gazetteer, the internship and contract title patterns, the plain wordings of a refusal of
 sponsorship or a bar on citizenship, the closed list of refusal phrases) may cut on its own,
 because it cannot hallucinate.
 
@@ -79,7 +79,7 @@ and it holds on every backend, not only the small local default that forced it.
 | Is the degree required or preferred? | model | stated in the text |
 | Is the candidate's degree enough? | code | arithmetic over a rank table |
 | Which sentences mention sponsorship of a visa? | code | `sponsor` with visa wording within one sentence |
-| Does a sentence refuse in a closed wording ("is not eligible for visa sponsorship")? | code | a closed pattern that nothing in the sentence conditions |
+| Is a sentence a plain refusal ("This role is not eligible for visa sponsorship")? | code | a few wordings, with nothing in the sentence or a line above that may narrow it |
 | Does any other such sentence refuse sponsorship? | model | stance over prose |
 | Does any refusal cut this candidate? | code | policy over labels |
 | Is this location acceptable? | code | gazetteer lookup, no model |
@@ -275,7 +275,7 @@ stored settings only, never from a flag, `.env` or the environment.
   boundary rests on the CLI's documentation.
 - **`none`** (tests only: the web does not offer it, and a stored row naming it fails
   `settings_invalid`). No model call: `make_extractor` returns `None`. The deterministic gates,
-  the closed wordings and the authorization phrase floor (section 3.7.2) still run, so
+  the plain wordings and the authorization phrase floor (section 3.7.2) still run, so
   sponsorship recall is lower (section 5.2).
 
 A stored model overrides the default model of its backend.
@@ -375,22 +375,30 @@ profile's parser fails the pass on one.
    executive sponsor, a sponsored event or a plan sponsor, and no snippet is made. Snippets are
    never merged; overlapping windows may repeat a neighbour. The retrieval word is `sponsor`
    alone (section 5.2).
-2. **Code decides a closed wording** (`split_evidence`). A sentence that refuses in one of a few
-   wordings (`_REFUSES_SPONSORSHIP`: a negation at most seven words before `sponsor`, "sponsorship
-   is not available, offered or provided", "no visa sponsorship", "must be authorized to work
-   without sponsorship", and the bullet "Authorization to work ... without sponsorship") is a
-   refusal, and is not sent. It is left to the model when the sentence conditions it
-   (`_DECIDED_ELSEWHERE`: "if", "unless", "encourage", "welcome", "prefer", "may", "certain",
-   "some", "but", "however", nationals, a question), when a word between the negation and
-   `sponsor` says the candidate needs none ("do not require sponsorship"), on equal-opportunity
-   text, on another country's rule, and when either keep-direction veto below matches its window.
+2. **Code decides a plain refusal** (`split_evidence`, `_REFUSES_SPONSORSHIP`), and does not send
+   it. It decides these wordings only: the verb right after the negation ("we do not sponsor",
+   "unable to offer visa sponsorship", "will not be able to provide sponsorship"), "not eligible
+   for visa sponsorship", a sentence that starts "Visa sponsorship is not available" or "No visa
+   sponsorship", and "must be authorized to work ... without sponsorship" or the bullet
+   "Authorization to work ... without sponsorship" ending there ("now or in the future" may
+   follow). Everything that may narrow or soften it is the model's (`_DECIDED_ELSEWHERE`): a
+   hedge ("cannot always", "do not typically", "can't guarantee"), another verb ("never hesitate",
+   "do not charge"), a fee or cost, a condition, invitation, preference or contrast ("if",
+   "unless", "encourage", "prefer", "may", "though", "but", "or"), a named visa type or route (TN,
+   OPT, STEM, E-3, F-1, a transfer, a new H-1B, an extension), "for" anything but this role or
+   visa sponsorship ("for interns", "for remote contractors"), a bracketed scope, nationals,
+   equal-opportunity text, another country's rule, either keep-direction veto below on its window,
+   and a line above that may narrow it (`_line_scopes`): a line ending with ":" that is not a
+   heading of requirements, or a line or heading that names "except", "some", "certain",
+   "following" or "for ... roles". A wrong cut is the worse error, so any doubt goes to the model.
 3. **The model labels** each other numbered snippet `refuses`, `offers` or `neither`. It never
    supplies text, so hallucinated evidence cannot reach the decision; no quote check is
    needed.
 4. **Code decides** (`_check_authorization`):
    - Labels that are all in the vocabulary and match the count of snippets sent: any `offers`
      keeps (an offer and a refusal co-occur only when a posting says *whom* it can
-     sponsor); else a refusal code decided cuts, or any `refuses` label does unless every
+     sponsor), and so does an offer the offer pattern finds in a snippet sent, whatever its
+     label; else a refusal code decided cuts, or any `refuses` label does unless every
      refusing snippet is overruled by a keep-direction veto; else keep. The labels are matched
      to snippets by position, guarded by the count check. With nothing sent, a refusal code
      decided cuts.
@@ -404,7 +412,7 @@ profile's parser fails the pass on one.
      closed `NO_SPONSOR_PHRASES` substring list over the snippets sent, not the description.
      It can only add a cut, never veto a model pass.
    - The note says who cut: "no visa sponsorship offered" from the labels, "no visa
-     sponsorship offered (matched by phrase)" from code, a closed wording or the floor.
+     sponsorship offered (matched by phrase)" from code, a plain wording or the floor.
      Counting the second is the only watch on both; a row stored before #425 holds the first
      for every cut.
 
@@ -431,15 +439,17 @@ person who needs sponsorship and often never says `sponsor`:
    no full stop. A bare status in a list of optional items ("Nice to have", "Preferred
    qualifications") is skipped too: from such a heading to the next one that names requirements,
    only a sentence that says "must", "required" or "only" is retrieved.
-2. **Code decides a closed wording** (`_citizens_only_by_code`): a sentence that states a U.S.
-   status as a hard condition ("must be a U.S. citizen", "U.S. citizenship is required", "open
-   to U.S. citizens", "US citizens only", "requires U.S. citizenship"), or a line that starts
+2. **Code decides a plain bar** (`_citizens_only_by_code`): a sentence that states a U.S. status
+   as a hard condition ("must be a U.S. citizen", "U.S. citizenship is required", "open to U.S.
+   citizens", "US citizens only", "requires (an active) U.S. citizenship"), or a line that starts
    with the status ("US Citizen", "U.S. citizenship and an active clearance"), read with the
    sentence after it. Left to the model: a sentence with "if", "unless", "may", "certain", "some",
    a preference, a negation, "encourage", "consider", sponsorship, a visa, an authorization or a
-   permit; an "or" that adds anything but another U.S. status; and a status line that may be
-   the agency or the people a team serves ("immigration", "services", "customers"). Then nothing
-   about citizenship is sent, since one bar is enough.
+   permit; an "or" or "and" that adds anything but another U.S. status ("and foreign nationals");
+   a bracketed scope ("(for the cleared track only)"); law, services, experience, knowledge,
+   customers or users (the agency, a skill, or the people a team serves); and a line above that
+   may narrow it, as for a refusal. Then nothing about citizenship is sent, since one bar is
+   enough.
 3. **The model answers one question** over all the snippets, `citizens_only`, in a clause and a
    response key (`citizenship`) that exist only for a posting with such a sentence and no closed
    wording. It is one answer and not a
@@ -447,8 +457,8 @@ person who needs sponsorship and often never says `sponsor`:
    model returned one label for several snippets. The example answer in the header names the key
    too, since without it the local model never returned it, and shows `false`: a copied example
    must not cut.
-4. **Code decides** (`_limited_to_citizens`): a closed wording or a real `true` cuts. Anything
-   else keeps; with the provider `none` only a closed wording cuts, and only where no
+4. **Code decides** (`_limited_to_citizens`): a plain wording or a real `true` cuts. Anything
+   else keeps; with the provider `none` only a plain wording cuts, and only where no
    `sponsor` snippet was sent, since no label rules out an offer. A posting that may offer
    sponsorship is kept (`_may_offer_sponsorship`): an `offers` label, the offer pattern in a
    `sponsor` snippet sent, or a label count that does not match, which leaves it open.
@@ -897,22 +907,29 @@ Spend a redesign's budget on unanswered questions, not on re-running these.
   available for this position", kept by the offer pattern), "V isa" (a broken word, matched) and an
   export license "without sponsorship" (dropped) were about a visa. "Visa" the card network still
   passes the filter when it is near `sponsor`.
-- **Code decides the closed wordings; the model labels the rest** (section 3.7.2). On 135 public
+- **Code decides the plain wordings; the model labels the rest** (section 3.7.2). On 135 public
   postings drawn for `sponsor` or a status word, one draw of `qwen3.5:4b`, 2026-12-22, labels by one
   AI reader written before any run:
 
   | Profile | Refusals cut, before -> after | Wrong cuts (of 77 with no bar) |
   |---|---|---|
   | master's, needs sponsorship, no clearance | 15 -> 19 of 20 | 4 -> 0 |
-  | the sponsorship field alone | 9 -> 19 of 20 | 11 -> 0 |
+  | the sponsorship field alone | 9 -> 12 of 20 | 11 -> 0 |
 
-  On 54 more postings that name a U.S. status, the full profile: bars cut 21 -> 32 of 41, none of the
-  7 with no bar nor the 6 unclear. Code alone decides 18 of the 20 refusals and 45 of the 80 bars
+  On 54 more postings that name a U.S. status, the full profile: bars cut 21 -> 31 of 41, none of the
+  7 with no bar nor the 6 unclear. Code alone decides 8 of the 20 refusals and 34 of the 80 bars
   over both samples, and none of their 105 other postings. Both samples were read while the
   wordings were written, so they are not blind for the code; across the 26,853 postings code
-  decides 2,145 by 62 distinct refusal sentences and 354 by 109 bar sentences, and one reader
+  decides 920 by 19 distinct refusal sentences and 316 by 92 bar sentences, and one reader
   found none of those sentences wrong. A phrase list of another open-source project cut 17 of 20
   and 0 of 79 on the same 135.
+- **With the sponsorship field alone the local model misses plain refusals it reads with the
+  full profile** (12 against 19 of 20 above, the same sentences). A broader code rule that decided
+  18 of the 20 reached 19 on both profiles, but also cut hedges, offers and scoped refusals ("We
+  cannot always sponsor visas", "We never charge fees for visa sponsorship", "We do not sponsor TN
+  visas", "Except for the following roles: we cannot sponsor visas"), which a needs-sponsorship
+  profile can get. A wrong cut is the worse error, so the narrower rule ships and the gap is the
+  model's.
 - **One line, one sentence.** A list with no full stops read as one sentence let one item's "may",
   "but" or "including those sponsored by" leave a plain refusal in another to the model; 5 of the
   20 refusals were such. The local model also labelled "may but is not obligated to sponsor"
@@ -921,8 +938,8 @@ Spend a redesign's budget on unanswered questions, not on re-running these.
   "providing sponsorship" as an offer, since the negation is more than 14 characters before it.
   The model is asked, and missed it in every run.
 - **No other local model that fits an 8 GB card beside a desktop reads these better than
-  `qwen3.5:4b`** (2026-12-22, RTX 4060 with 2.6 GB in use, the code and prompt of section 3.7.2
-  frozen, Ollama defaults otherwise, one draw each; `qwen3.5:4b` two, with no flip):
+  `qwen3.5:4b`** (2026-12-22, RTX 4060 with 2.6 GB in use, the prompt frozen and the broader code
+  rule above, Ollama defaults otherwise, one draw each; `qwen3.5:4b` two, with no flip):
 
   | Model | Refusals cut, full / sponsorship alone | Wrong cuts | Bars cut, 135 / 54 | Unclear cut | Median s per call |
   |---|---|---|---|---|---|
@@ -1051,7 +1068,7 @@ Spend a redesign's budget on unanswered questions, not on re-running these.
 | List which degree levels a posting names | yes | works after the shape change |
 | Decide whether a named degree is a hard bar | marginal | 2-3 false per run, 4 prompt attempts |
 | Find the sentence about sponsorship | not needed | code does it exactly |
-| Classify one retrieved sentence's stance | yes | with 2 keep-direction vetoes, code deciding the closed wordings, and no sentence without visa wording (section 5.2) |
+| Classify one retrieved sentence's stance | yes | with 2 keep-direction vetoes, code deciding the plain wordings, and no sentence without visa wording (section 5.2) |
 | Decide whether a posting needs a clearance | no | 83% wrong without an evidence floor |
 
 Small models are fine at bounded extraction with a closed vocabulary, and unreliable the

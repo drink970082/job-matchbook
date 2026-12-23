@@ -158,7 +158,7 @@ def evaluate_requirements(posting: dict, *, extract=None, candidate: dict | None
     description = str(posting.get("description") or "")
     # CODE retrieves the sponsorship evidence before the call and hands it to the model
     # to LABEL. The model is never asked to find it — see `_check_authorization`. What code
-    # decides by a closed wording is not sent (`split_evidence`).
+    # decides by a plain wording is not sent (`split_evidence`).
     evidence = split_evidence(description)
     citizenship = evidence["citizenship"]
     checklist = candidate_block(candidate, evidence["asked"], citizenship)
@@ -429,7 +429,7 @@ _PREFERENCE_ONLY = re.compile(
 _SPONSORSHIP_LABELS = ("refuses", "offers", "neither")
 _NO_SPONSORSHIP_NOTE = "no visa sponsorship offered"
 _CITIZENS_ONLY_NOTE = "open to U.S. citizens or permanent residents only"
-# Every cut code makes by a closed wording says so: counting them is the watch on the wordings.
+# Every cut code makes by a plain wording says so: counting them is the watch on the wordings.
 _BY_PHRASE = " (matched by phrase)"
 # A `sponsor` sentence is about a visa only with such wording within one sentence of it (#576).
 # Without it the word is an executive sponsor, a sponsored event or a plan sponsor, and the
@@ -440,28 +440,37 @@ _VISA_CONTEXT = re.compile(
     r"|(?:eligib\w*|able|right|permitted|legally|lawfully)\s+to\s+work|green[\s-]?card|citizen"
     r"|permanent\s+residen|work\s+in\s+the\s+(?:u\.?s|united states))"
     r"|\b(?:OPT|CPT)\b")
-# A refusal code decides without the model (#576): closed wordings only. Each is read in the
-# centre sentence, which `_DECIDED_ELSEWHERE` must not touch: a condition, an invitation, a
-# preference, a scope or a contrast leaves it to the model. Between the negation and `sponsor`
-# no word may say the CANDIDATE needs none ("do not require sponsorship" invites).
-_NO_NEED = r"(?!\S*(?:requir|need|seek|look|want|ask|limit|only|just|necessar|worr))"
+# A refusal code decides without the model (#576), in a few plain wordings. Each is read in the
+# centre sentence, which `_DECIDED_ELSEWHERE` must not touch. The verb comes right after the
+# negation ("we do not sponsor", "unable to provide visa sponsorship"), so a hedge ("cannot
+# always", "do not typically", "can't guarantee") or another verb ("never hesitate", "do not
+# charge") is the model's. Anything that may narrow it (a named visa type, a "for <group>", a
+# contrast, a fee) is the model's too: a wrong cut is the worse error.
 _REFUSES_SPONSORSHIP = re.compile(
-    r"(?:\bnot\b|n't|\bunable to\b|\bcannot\b|\bnever\b)\s+(?:" + _NO_NEED + r"[\w/-]+\s+){0,7}?sponsor"
-    r"|\bno\s+(?:" + _NO_NEED + r"[\w/-]+\s+){0,2}?sponsorship\b(?!\s+(?:is\s+)?(?:required|needed|necessary))"
-    r"|sponsor\w*\s+(?:[\w/-]+\s+){0,4}?(?:is|are|will|can|shall)(?:\s+not|n't)\s+(?:be\s+)?"
-    r"(?:available|offered|provided|possible|supported|granted|considered|an option)\b"
-    r"|sponsor\w*\s+(?:[\w/-]+\s+){0,4}?(?:is|are)\s+unavailable"
-    r"|\bwon't\s+(?:be\s+)?(?:able\s+to\s+)?(?:offer|provide|support)\w*\s+(?:[\w/-]+\s+){0,2}?sponsor"
+    r"(?:\bnot\b|n't|\bunable to\b|\bcannot\b|\bnever\b)\s+(?:currently\s+)?(?:be\s+)?(?:able\s+to\s+)?"
+    r"(?:anticipate\s+)?(?:sponsor|(?:offer|provid|support)\w*\s+(?:(?:visa|immigration|work|employment)\s+)?"
+    r"(?:visa\s+)?sponsor)"
+    r"|\bnot\s+eligible\s+for\s+(?:(?:visa|immigration)\s+)?sponsorship"
+    r"|^\W*(?:please\s+note\s+(?:that\s+)?)?(?:unfortunately,?\s+)?(?:(?:visa|immigration|work\s+visa)\s+)?"
+    r"sponsorship\s+(?:is|will)\s+not\s+(?:be\s+)?(?:available|offered|provided)\b"
+    r"|^\W*(?:visa|immigration)\s+sponsorship\s+is\s+unavailable"
+    r"|^\W*no\s+(?:visa|immigration)\s+sponsorship\b"
     r"|\b(?:must|required to|need to|needs to|will need to)\s+(?:[\w/.,'-]+\s+){0,14}?without\s+"
-    r"(?:[\w/-]+\s+){0,7}?sponsor"
+    r"(?:[\w/-]+\s+){0,7}?sponsor\w*\W*$"
     # A requirement bullet: "Authorization to work in the U.S. without visa sponsorship".
     r"|^\W*(?:\w+\s+){0,2}?authori[sz](?:ation|ed)\s+to\s+work\s+(?:[\w/.,'-]+\s+){0,10}?without\s+"
-    r"(?:[\w/-]+\s+){0,7}?sponsor",
+    r"(?:[\w/-]+\s+){0,7}?sponsor\w*\W*$",
     re.IGNORECASE)
 _DECIDED_ELSEWHERE = re.compile(
-    r"\bif\b|\bunless\b|\bexcept|\bencourag|\bwelcome|\binvit|\bprefer|priorit|\bideal|\bmay\b"
+    r"\bif\b|\bunless\b|\bexcept|\bthough\b|\bencourag|\bwelcome|\binvit|\bprefer|priorit|\bideal|\bmay\b"
     r"|\bmight\b|\bcertain\b|\bsome\b|\bwhether\b|case[\s-]by[\s-]case|\bdepend|\bhowever\b|\bbut\b"
-    r"|\bnationals?\b|\bcitizens of\b|\bor\s+(?:we|you|they|otherwise)\b|\?",
+    r"|\bnationals?\b|\bcitizens of\b|\bor\b|\?|guarantee|charge|\bfees?\b|\bcosts?\b|hesitat|\bwait"
+    r"|\balways\b|typical|usual|general|necessar"
+    # A named visa type or route narrows it: TN, OPT, STEM, E-3, F-1, a transfer, a new H-1B.
+    r"|\bTN\b|\bOPT\b|\bCPT\b|\bSTEM\b|\bE-?3\b|\b[FJLO]-?1\b|transfer|\bnew\b|extension|program|abroad"
+    # "for <group>": only this role itself may follow "for".
+    r"|\bfor\s+(?!(?:this|the|these)\s+(?:specific\s+)?(?:role|position|posting|job|opening)s?\b"
+    r"|(?:(?:visa|immigration|employer|company|employment)\s+)?sponsorship\b)",
     re.IGNORECASE)
 
 # Rules used to retrieve and classify a bar on citizenship (#572). Only a named national
@@ -508,7 +517,7 @@ _REQUIRED_HEADING = re.compile(
     r"(?:requirements?|qualifications?|required|must[ -]haves?)", re.IGNORECASE)
 _STATED_AS_REQUIRED = re.compile(r"\bmust\b|\brequir|\bonly\b|restricted|limited to", re.IGNORECASE)
 # A bar on citizenship code decides without the model (#576): a U.S. status stated as a hard
-# condition, in closed wordings. Read in the centre sentence, which `_CITIZENSHIP_LEFT_OPEN`
+# condition, in plain wordings. Read in the centre sentence, which `_CITIZENSHIP_LEFT_OPEN`
 # must not touch, and only after `citizenship_snippets` found the sentence no bar by its words.
 _US_STATUS = (r"(?:u\.?s\.?a?\.?|united\s+states)[\s-]+(?:citizens?(?:hip)?|persons?|nationals?)\b"
               r"|(?:lawful\s+)?permanent\s+residen(?:ts?|cy)\s+of\s+the\s+(?:u\.?s\.?a?\.?|united\s+states)"
@@ -517,7 +526,7 @@ _CITIZENS_ONLY = re.compile(
     r"\b(?:must|shall)\s+(?:be|hold|have|possess|maintain)\s+(?:an?\s+)?(?:active\s+|current\s+)?(?:"
     + _US_STATUS + r")"
     r"|(?:" + _US_STATUS + r")\s+(?:is\s+|are\s+)?(?:required|mandatory|only)\b"
-    r"|\brequires?\s+(?:\w+\s+){0,2}?(?:" + _US_STATUS + r")"
+    r"|\brequires?\s+(?:(?:an?|active)\s+)?(?:" + _US_STATUS + r")"
     r"|\b(?:open|available|limited|restricted)\s+(?:only\s+)?to\s+(?:" + _US_STATUS + r")"
     r"|\bonly\s+(?:" + _US_STATUS + r")",
     re.IGNORECASE)
@@ -532,7 +541,14 @@ _CITIZENSHIP_LEFT_OPEN = re.compile(
     r"|\bconsider|\bsponsor|\bvisa|\bauthori[sz]|\bpermit\b",
     re.IGNORECASE)
 # What a line that starts with the status may also be: the agency, or the people a team serves.
-_STATUS_LINE_OTHER = re.compile(r"immigra|services|customers?\b|clients?\b|users?\b|\bserv", re.IGNORECASE)
+_STATUS_LINE_OTHER = re.compile(
+    r"immigra|services|customers?\b|clients?\b|users?\b|\bserv|\blaw\b|experience|knowledge", re.IGNORECASE)
+# "and" may add another U.S. status, never a person who is none ("and foreign nationals").
+_AND_ANOTHER = re.compile(
+    r"\band\s+(?:\w+\s+){0,2}?(?:foreign|non[\s-]?u\.?s|international|nationals?\b|visa|other\s+countr)",
+    re.IGNORECASE)
+# A scope in brackets on the line: "(for the cleared track only)".
+_BRACKET_SCOPE = re.compile(r"\([^)]*\b(?:for|only|if|when|track|team|program)\b[^)]*\)", re.IGNORECASE)
 # "or" may add another U.S. status, never another kind of person.
 _OR_ANOTHER = re.compile(
     r"\bor\b(?!\s+(?:an?\s+)?(?:(?:lawful\s+)?permanent|green|u\.?s|united|american|national|citizen))",
@@ -544,6 +560,29 @@ def _sentences(text) -> list[str]:
     for a in _ABBREVS:                    # mask the dots so they can't end a sentence
         t = t.replace(a, a.replace(".", "\0"))
     return [s.replace("\0", ".") for s in _SENTENCE_END.split(t) if s.strip()]
+
+# A list a sentence stands in that names only some roles: "Except for the following roles:".
+_SCOPE_WORDS = re.compile(
+    r"\bexcept|\bsome\b|\bcertain\b|following|\bfor\s+(?!this\b|the\s+role\b)[^:]*\b(?:roles?|positions?|teams?|tracks?)\b",
+    re.IGNORECASE)
+
+def _line_scopes(text) -> list[bool]:
+    """For each sentence of `_line_sentences(text)`: may a line above it narrow it to some roles?
+    True after a line ending with ":" that is not a heading of requirements ("Visa sponsorship:",
+    "Some positions:"), or when the line before it or the last such heading names a scope. Code
+    then leaves the sentence to the model."""
+    scopes, prev, heading = [], "", ""
+    for line in str(text or "").splitlines():
+        if not line.strip():
+            continue
+        head = prev.strip(" \t*#-\u2022\u00b7").rstrip()
+        scoped = ((head.endswith(":") and not _REQUIRED_HEADING.fullmatch(head.rstrip(": ")))
+                  or bool(_SCOPE_WORDS.search(prev) or _SCOPE_WORDS.search(heading)))
+        scopes += [scoped] * len(_sentences(line))
+        prev = line
+        if line.rstrip(" \t*").endswith(":"):
+            heading = line
+    return scopes
 
 def _line_sentences(text) -> list[str]:
     """`_sentences` per line: a line break ends a sentence too, since a list item often has no
@@ -567,58 +606,63 @@ def sponsorship_snippets(description) -> list[str]:
     deleting a posting the candidate can apply to. Per-sentence labels let "any `offers`
     keeps" see the offer. Repeating a neighbour costs a few hundred prompt chars.
     """
-    return [window for _, window in _sponsorship_hits(description)]
+    return [window for _, window, _ in _sponsorship_hits(description)]
 
-def _sponsorship_hits(description) -> list[tuple[str, str]]:
-    """(centre sentence, window) per retrieved `sponsor` sentence. Retrieved only with visa,
+def _sponsorship_hits(description) -> list[tuple[str, str, bool]]:
+    """(centre sentence, window, scoped by a line above) per retrieved `sponsor` sentence. Retrieved only with visa,
     immigration or work-authorization wording in the window (#576), or a plain offer, so an
     unrelated sense never reaches the model nor the phrase floor, and no offer is lost."""
-    sents = _line_sentences(description)
+    sents, scopes = _line_sentences(description), _line_scopes(description)
     hits = []
     for i, s in enumerate(sents):
         if not _SPONSOR.search(s):
             continue
         window = " ".join(sents[max(0, i - 1):i + 2])
         if _VISA_CONTEXT.search(window) or _offers_sponsorship(s.lower()):
-            hits.append((s, window))
+            hits.append((s, window, scopes[i]))
     return hits
 
-def _refused_by_code(sentence: str, window: str) -> bool:
-    """Is this sentence a refusal in a closed wording that nothing around it can soften? The
+_NOW_OR_LATER = re.compile(r"\b(?:now\s+or\s+in\s+the\s+future|(?:current|now)\s+or\s+future)\b\s*",
+                           re.IGNORECASE)
+
+def _refused_by_code(sentence: str, window: str, scoped: bool = False) -> bool:
+    """Is this sentence a plain refusal that nothing in it or above it can narrow? The
     two keep-direction vetoes read the window, as they do over a `refuses` label."""
-    sentence = sentence.replace("\u2019", "'")
-    return (bool(_REFUSES_SPONSORSHIP.search(sentence)) and not _DECIDED_ELSEWHERE.search(sentence)
+    # "now or in the future" is no alternative: it says the refusal lasts.
+    sentence = _NOW_OR_LATER.sub("", sentence.replace("\u2019", "'"))
+    return (not scoped and not _BRACKET_SCOPE.search(sentence) and bool(_REFUSES_SPONSORSHIP.search(sentence)) and not _DECIDED_ELSEWHERE.search(sentence)
             and not _EQUAL_OPPORTUNITY.search(sentence)
             and not (_OTHER_COUNTRY.search(sentence) and not _US.search(sentence))
             and not _not_really_a_refusal(window.lower().replace("\u2019", "'")))
 
-def _citizens_only_by_code(sentence: str, following: str = "") -> bool:
-    """Does this sentence state a U.S. status as a hard condition, in a closed wording? A line
+def _citizens_only_by_code(sentence: str, following: str = "", scoped: bool = False) -> bool:
+    """Does this sentence state a U.S. status as a hard condition, in a plain wording? A line
     that only starts with the status is read with the sentence after it, which may undo it."""
     sentence, following = sentence.replace("\u2019", "'"), following.replace("\u2019", "'")
-    if _CITIZENSHIP_LEFT_OPEN.search(sentence) or _OR_ANOTHER.search(sentence):
+    if (scoped or _CITIZENSHIP_LEFT_OPEN.search(sentence) or _OR_ANOTHER.search(sentence)
+            or _AND_ANOTHER.search(sentence) or _STATUS_LINE_OTHER.search(sentence)
+            or _BRACKET_SCOPE.search(sentence)):
         return False
     if _CITIZENS_ONLY.search(sentence):
         return True
-    return (bool(_STATUS_LINE.search(sentence)) and not _STATUS_LINE_OTHER.search(sentence)
-            and not _CITIZENSHIP_LEFT_OPEN.search(following))
+    return bool(_STATUS_LINE.search(sentence)) and not _CITIZENSHIP_LEFT_OPEN.search(following)
 
 def split_evidence(description) -> dict:
     """What code retrieved from `description`, and what of it code decides (#576).
 
-    `refused`: the sponsorship windows whose sentence refuses in a closed wording; `asked`: the
+    `refused`: the sponsorship windows whose sentence refuses in a plain wording; `asked`: the
     other sponsorship windows, which the model labels. `citizens_only`: a sentence states a U.S.
     status as a hard condition; then the model is asked nothing about citizenship
     (`citizenship` empty), since one bar is enough. Else `citizenship` holds the windows the
     model is asked about."""
     refused, asked = [], []
-    for sentence, window in _sponsorship_hits(description):
-        (refused if _refused_by_code(sentence, window) else asked).append(window)
+    for sentence, window, scoped in _sponsorship_hits(description):
+        (refused if _refused_by_code(sentence, window, scoped) else asked).append(window)
     hits = _citizenship_hits(description)
-    citizens_only = any(_citizens_only_by_code(sentence, window.partition(sentence)[2])
-                        for sentence, window in hits)
+    citizens_only = any(_citizens_only_by_code(sentence, window.partition(sentence)[2], scoped)
+                        for sentence, window, scoped in hits)
     return {"refused": refused, "asked": asked, "citizens_only": citizens_only,
-            "citizenship": [] if citizens_only else list(dict.fromkeys(w for _, w in hits))}
+            "citizenship": [] if citizens_only else list(dict.fromkeys(w for _, w, _ in hits))}
 
 def citizenship_snippets(description) -> list[str]:
     """Every sentence naming U.S. citizenship, permanent residence or a "U.S. person", with
@@ -627,10 +671,11 @@ def citizenship_snippets(description) -> list[str]:
     A line break ends a sentence here: the bar is often a bullet with no full stop, and as one
     sentence the whole list would share one bullet's "preferred". A bare "US citizenship" in a
     list of optional items is left out by code: the window may not reach the list's heading."""
-    return list(dict.fromkeys(window for _, window in _citizenship_hits(description)))
+    return list(dict.fromkeys(window for _, window, _ in _citizenship_hits(description)))
 
-def _citizenship_hits(description) -> list[tuple[str, str]]:
-    """(centre sentence, window) per retrieved citizenship sentence; see `citizenship_snippets`."""
+def _citizenship_hits(description) -> list[tuple[str, str, bool]]:
+    """(centre sentence, window, scoped by a line above) per retrieved citizenship sentence; see
+    `citizenship_snippets`."""
     sents, optional, in_optional = [], [], False
     for line in str(description or "").splitlines():
         head = line.strip(" \t*#-\u2022\u00b7:")
@@ -646,7 +691,8 @@ def _citizenship_hits(description) -> list[tuple[str, str]]:
         for s in _sentences(line):
             sents.append(s)
             optional.append(in_optional)
-    return [(s, " ".join(sents[max(0, i - 1):i + 2])) for i, s in enumerate(sents)
+    scopes = _line_scopes(description)
+    return [(s, " ".join(sents[max(0, i - 1):i + 2]), scopes[i]) for i, s in enumerate(sents)
             if _CITIZENSHIP.search(s) and not _no_citizenship_bar(s, "".join(sents[i + 1:i + 2]))
             and not (optional[i] and not _STATED_AS_REQUIRED.search(s))]
 
@@ -680,13 +726,13 @@ def _may_offer_sponsorship(entry: dict, evidence: dict) -> bool:
 
 def _limited_to_citizens(evidence: dict, entry: dict) -> tuple[bool, str]:
     """Does the posting take only U.S. citizens, permanent residents or U.S. persons, and who
-    said so: code (a closed wording, `split_evidence`) or the model?
+    said so: code (a plain wording, `split_evidence`) or the model?
 
     The model answers one question over all the snippets, since one bar is enough and nothing
     in them can outrank it; the local model gave one label for several. A person who needs
     sponsorship is none of the three ("U.S. person" adds refugees and asylees, who need none).
     Only a real `true` over retrieved text cuts, so no answer keeps; there is no phrase floor
-    beyond the closed wordings.
+    beyond the plain wordings.
     """
     if evidence.get("citizens_only"):
         return True, _CITIZENS_ONLY_NOTE + _BY_PHRASE
@@ -742,7 +788,7 @@ def _check_authorization(cand_auth, entry: dict | None = None,
     not match the snippet count means the model answered a different question, so the
     check is dropped.
 
-    Code decides a refusal in a closed wording (#576, `split_evidence`): such a snippet is not
+    Code decides a refusal in a plain wording (#576, `split_evidence`): such a snippet is not
     sent, and counts as a `refuses` label that no veto overrules, so an `offers` label on another
     snippet still keeps. The model labels the rest (`asked`).
 
@@ -774,7 +820,7 @@ def _check_authorization(cand_auth, entry: dict | None = None,
     if asked and labels and len(labels) == len(asked) and all(
             v in _SPONSORSHIP_LABELS for v in labels):
         pairs = list(zip(labels, asked))
-        if any(v == "offers" for v, _ in pairs):
+        if any(v == "offers" for v, _ in pairs) or any(_offers_sponsorship(s.lower()) for s in asked):
             return True, ""
         if refused:
             return False, _NO_SPONSORSHIP_NOTE + _BY_PHRASE

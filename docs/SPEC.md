@@ -2066,7 +2066,7 @@ guarantee:
   (`make eval-requirements`: 0 false disqualifications over 21 labeled live rows,
   2026-07-28; [EVALUATION](EVALUATION.md) has the current corpus), and the note of a cut
   says whether the model's labels or code made it; clearance is floored on JD evidence (`CLEARANCE_TOKENS`).
-  Code decides a refusal or a bar on citizenship in a closed wording and sends the model only the
+  Code decides a refusal or a bar on citizenship in a plain wording and sends the model only the
   rest; a `sponsor` sentence with no visa wording near it is not retrieved.
   A bar on citizenship ("US citizens only") is otherwise asked about in a question of its own and
   cuts under the same check, with its own note.
