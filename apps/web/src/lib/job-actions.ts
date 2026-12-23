@@ -308,7 +308,9 @@ export async function markJobApplied(id: number, category: string | undefined, a
             const posting = await tx.job_postings.findUnique({ where: { id } })
             if (!posting) return { success: false, error: 'Job posting not found' }
             if (posting.application_id != null) {
-                return { success: false, error: 'Job is not eligible to mark applied' }
+                const app = await tx.applications.findUnique({ where: { id: posting.application_id } })
+                return { success: false, error: `Already recorded: job ${id} has application #${posting.application_id}`
+                    + `${app ? ` (applied ${app.date_applied}, ${app.status})` : ''}. Nothing was changed.` }
             }
 
             // Category is a free-form user label chosen at apply time; keep whatever's
@@ -359,7 +361,9 @@ export async function setOverride(jobId: number, decision: string, reason: strin
         return await prisma.$transaction(async (tx) => {
             const job = await tx.job_postings.findUnique({ where: { id: jobId }, select: { override: true } })
             if (!job) throw new Refusal(`Job ${jobId} not found`)
-            return writeOverride(tx, jobId, job.override, { decision, reason: why, actor }, actor)
+            // The same decision again with no reason given keeps the one stored; '' removes it.
+            const kept = reason === undefined && job.override?.decision === decision ? job.override.reason : why
+            return writeOverride(tx, jobId, job.override, { decision, reason: kept, actor }, actor)
         })
     } catch (error) {
         return refused(error)
