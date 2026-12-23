@@ -742,7 +742,7 @@ def _requirements_labels(labels, description):
 
 
 def _sponsor_jd(sentence):
-    return f"About the role. {sentence} Apply now."
+    return f"About the role. {sentence} Join us."
 
 
 def test_snippets_are_the_sponsor_sentence_plus_one_neighbour_each_side():
@@ -1014,7 +1014,7 @@ def test_the_retrieved_snippets_are_numbered_into_the_prompt():
     requirements_engine.evaluate_requirements(posting, extract=_ollama(http), candidate=_NEEDS_VISA)
     prompt = http.calls[0][1]["json"]["prompt"]
     assert "sponsorship_labels" in prompt
-    assert "1. About the role. Visa sponsorship depends on the team. Apply now." in prompt
+    assert "1. About the role. Visa sponsorship depends on the team. Join us." in prompt
 
 
 def _corpus():
@@ -1499,7 +1499,7 @@ def test_a_miscounted_sponsorship_answer_drops_the_citizenship_bar():
     assert _citizenship(jd, True, ["neither"])["disqualified"] is False
     assert _citizenship(jd, True, ["neither", "neither"])["disqualified"] is True
     # The same holds for a bar code decides: an offer among the unread sentences is open.
-    coded = jd.replace("Applicants must hold U.S. Permanent Residency.", "US citizens only.")
+    coded = jd.replace("Applicants must hold U.S. Permanent Residency.", "We ship weekly.\nUS citizens only.")
     assert _citizenship(coded, None, ["neither"])["disqualified"] is False
     assert _citizenship(coded, None, ["neither", "neither"])["disqualified"] is True
 
@@ -1847,6 +1847,12 @@ def test_a_refusal_a_line_above_may_narrow_is_left_to_the_model(jd):
     "U.S. Citizenship\nOur team helps families through the naturalization process.",
     "Nice to have but not needed for the role, as listed below by our recruiting team\n- US Citizen",
     "Requirements\nUS Citizen\nPython",
+    # #576 fourth review
+    "Requirements\nMust be a U.S. citizen.\nWe also accept H-1B holders.",
+    "Requirements\nMust be a U.S. citizen.\nGreen card holders also qualify.",
+    "Requirements\nMust be a US Citizen or Green Card holder\nTN and H-1B holders also qualify.",
+    "Requirements\nMust be a U.S. person\nForeign nationals can be hired with an export license.",
+    "Cleared roles have these extra requirements. Must be a U.S. citizen.",
     "Government contract team\nMust be a U.S. citizen.\nPython",
     "Requirements\nMust be a U.S. citizen.\nExceptions are made for some roles.",
 ])
@@ -1879,3 +1885,22 @@ def test_no_sponsorship_required_or_needed_goes_to_the_model(text):
     evidence = requirements_engine.split_evidence(_sponsor_jd(text))
     assert evidence["refused"] == [] and len(evidence["asked"]) == 1
     assert _requirements_labels(["neither"], _sponsor_jd(text))["disqualified"] is False
+
+
+# #576 fourth review: a neighbour that opens a path or scopes the refusal.
+@pytest.mark.parametrize("text", [
+    "We do not sponsor visas. H-1B transfers are welcome.",
+    "We do not sponsor visas. TN visa holders may apply.",
+    "We do not sponsor visas. Candidates on OPT are welcome.",
+    "Legally authorized to work in the United States without company sponsorship.\n"
+    "We also sponsor H-1B transfers.",
+    "We are unable to sponsor visas.\nFor PhD candidates, we can.",
+    "This applies to contractors. We do not sponsor visas.",
+    "This applies to our internship program. We do not sponsor visas.",
+    "We do not sponsor visas. This applies to the Canadian entity.",
+])
+def test_a_refusal_beside_a_sentence_that_may_add_to_it_is_left_to_the_model(text):
+    evidence = requirements_engine.split_evidence(_sponsor_jd(text))
+    assert evidence["refused"] == [] and evidence["asked"]
+    labels = ["neither"] * len(evidence["asked"])
+    assert _requirements_labels(labels, _sponsor_jd(text))["disqualified"] is False

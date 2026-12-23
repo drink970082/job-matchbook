@@ -12,12 +12,12 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
   a sponsored event) is no longer sent to the model nor read by the phrase list, which now reads
   only the sentences sent. Code decides a refusal ("This role is not eligible for visa
   sponsorship") or a bar on citizenship ("Must be a U.S. citizen") only when the whole sentence is
-  one of a few templates with closed slots, and nothing beside it or on a label line above it may
-  narrow it; every other sentence goes to the model. A line break ends a
+  one of a few templates with closed slots, no sentence beside it says anything about
+  authorization or opens a path, and no label line above it may narrow it; every other sentence goes to the model. A line break ends a
   sentence, so one item of a list no longer conditions another. "May but is not obligated to
   sponsor" no longer cuts. A cut code made says "(matched by phrase)". On 135 public postings,
   `qwen3.5:4b`, one draw: refusals cut 15 to 19 of 20 and wrong cuts 4 to 0 of 77 (only the
-  sponsorship field set: 9 to 10, and 11 to 0); on 54 more, bars on citizenship cut 21 to 24 of
+  sponsorship field set: 9 to 9, and 11 to 0); on 54 more, bars on citizenship cut 21 to 22 of
   41, none of the 13 others. The default local model stays `qwen3.5:4b`: `qwen3.5:9b`, `qwen3:8b`
   and `gemma3:4b`, measured the same way, each cut wrongly or missed more refusals. New results
   carry `requirements-v4`; stored ones are not checked again.

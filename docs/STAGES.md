@@ -386,8 +386,13 @@ profile's parser fails the pass on one.
    in the future", "for this role"); there is no free gap. A company's own name is no slot: "Our
    London Office" or "The Intern Program" reads as one. A sentence that adds anything ("to
    interns", "during the probation period", "No visa sponsorship required") is the model's. So is
-   a sentence beside one that names except, exception, consider, "that said", however, unless,
-   only, some, certain or following; one under a label line ("Interns", "Visa sponsorship:", any
+   a sentence beside one (the sentence or line before or after it) that may narrow, undo or add
+   to it: any wording about authorization (visa wording, a U.S. status, "sponsor", H-1B, TN, OPT,
+   EAD, a transfer, a green card, a permanent resident, a foreign national, a holder, an export
+   license, a U.S. person: "H-1B transfers are welcome"), an opening (also, accept, qualify,
+   eligible, welcome, apply, "this applies"), a scope (requirements, extra, additional, a sentence
+   that opens "For <X>,"), or except, consider, "that said", however, unless, only, some, certain
+   or following. A heading of requirements alone is no such neighbour. So is one under a label line ("Interns", "Visa sponsorship:", any
    line of six words or fewer with no full stop that is not a heading of requirements); one under
    a line or colon heading that names a scope; and one whose window either keep-direction veto
    below reads. A wrong cut is the worse error, so any doubt goes to the model.
@@ -912,12 +917,12 @@ Spend a redesign's budget on unanswered questions, not on re-running these.
   | Profile | Refusals cut, before -> after | Wrong cuts (of 77 with no bar) |
   |---|---|---|
   | master's, needs sponsorship, no clearance | 15 -> 19 of 20 | 4 -> 0 |
-  | the sponsorship field alone | 9 -> 10 of 20 | 11 -> 0 |
+  | the sponsorship field alone | 9 -> 9 of 20 | 11 -> 0 |
 
-  On 54 more postings that name a U.S. status, the full profile: bars cut 21 -> 24 of 41, none of the
-  7 with no bar nor the 6 unclear. Code alone decides 6 of the 20 refusals and 9 of the 80 bars
+  On 54 more postings that name a U.S. status, the full profile: bars cut 21 -> 22 of 41, none of the
+  7 with no bar nor the 6 unclear. Code alone decides 5 of the 20 refusals and 5 of the 80 bars
   over both samples, and none of their 105 other postings. Across the 26,853 postings code decides
-  324 by 11 distinct refusal sentences and 133 by 21 bar sentences, and one reader found none of
+  133 by 6 distinct refusal sentences and 18 by 12 bar sentences, and one reader found none of
   those sentences wrong. A phrase list of another open-source project cut 17 of 20 and 0 of 79 on
   the same 135.
 - **A search anywhere in the sentence cuts what a needs-sponsorship profile can get.** Two rules
@@ -929,10 +934,11 @@ Spend a redesign's budget on unanswered questions, not on re-running these.
   every added exclusion left another. Two template slots cut wrongly too and are gone: a
   capitalised name as the subject ("Our London Office does not sponsor visas", "The Intern Program
   does not sponsor visas") and a status on a line alone ("US Citizen" in a list of accepted statuses,
-  "U.S. Citizenship" as a section title). A wrong cut is the worse error, so code decides only whole
+  "U.S. Citizenship" as a section title). So did reading only a word list in the sentences beside
+  it: "We do not sponsor visas. H-1B transfers are welcome." A wrong cut is the worse error, so code decides only whole
   sentences, and the recall the rules bought is the model's to win.
 - **With the sponsorship field alone the local model misses plain refusals it reads with the
-  full profile** (10 against 19 of 20 above, the same sentences).
+  full profile** (9 against 19 of 20 above, the same sentences).
 - **One line, one sentence.** A list with no full stops read as one sentence let one item's "may",
   "but" or "including those sponsored by" leave a plain refusal in another to the model; 5 of the
   20 refusals were such. The local model also labelled "may but is not obligated to sponsor"

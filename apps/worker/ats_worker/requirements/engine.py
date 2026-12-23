@@ -549,18 +549,32 @@ def _sentences(text) -> list[str]:
         t = t.replace(a, a.replace(".", "\0"))
     return [s.replace("\0", ".") for s in _SENTENCE_END.split(t) if s.strip()]
 
-# Words in the sentence before or after that may narrow or undo it: "Exceptions are made for
-# PhD hires", "That said, exceptional candidates can be considered".
+# What in the sentence before or after may narrow, undo or add to it, so that code leaves it to
+# the model: an exception ("That said, exceptional candidates can be considered"), any wording
+# about authorization ("H-1B transfers are welcome", "Green card holders also qualify"), an
+# opening ("also", "accept", "apply", "this applies"), a scope ("Cleared roles have these extra
+# requirements", "For PhD candidates, we can"). A heading of requirements alone is no neighbour.
 _NARROWING = re.compile(
     r"\bexcept|\bconsider|that\s+said|\bhowever\b|\bunless\b|\bonly\b|\bsome\b|\bcertain\b"
-    r"|following",
+    r"|following|\balso\b|\baccept|\bqualif|\beligib|\bwelcome|\bappl(?:y|ies)\b"
+    r"|\b(?:requirements?|extra|additional)\b|^\W*for\b[^,]*,"
+    r"|sponsor|h-?1-?b|\b(?:TN|OPT|CPT|EAD)\b|transfer|green[\s-]?card|permanent\s+residen"
+    r"|foreign\s+nationals?|\bholders?\b|export\s+licen|u\.?s\.?\s+persons?",
     re.IGNORECASE)
+
+def _narrows(neighbour: str) -> bool:
+    """May this neighbouring sentence or line narrow, undo or add to a template sentence?"""
+    if _REQUIRED_HEADING.fullmatch(neighbour.strip(_BULLET).rstrip(": ")):
+        return False
+    return bool(_NARROWING.search(neighbour) or _VISA_CONTEXT.search(neighbour)
+                or _CITIZENSHIP.search(neighbour))
+
 _BULLET = " \t*#-\u2022\u00b7>"
 
 def _narrowed(text) -> list[bool]:
     """For each sentence of `_line_sentences(text)`: may something around it narrow it to some
     roles, so that code must leave it to the model? True when the sentence before or after it
-    names an exception (`_NARROWING`), or the line above it is a label ("Interns", "Visa
+    may narrow, undo or add to it (`_narrows`), or the line above it is a label ("Interns", "Visa
     sponsorship:", a line of six words or fewer with no full stop) and not a heading of
     requirements, or the line above or the last colon heading names a scope."""
     marks, prev, heading = [], "", ""
@@ -570,13 +584,13 @@ def _narrowed(text) -> list[bool]:
         head = prev.strip(_BULLET).rstrip()
         label = (bool(head) and not _REQUIRED_HEADING.fullmatch(head.rstrip(": "))
                  and (head.endswith(":") or (len(head.split()) <= 6 and head[-1] not in ".!?")))
-        scoped = label or bool(_NARROWING.search(prev) or _NARROWING.search(heading))
+        scoped = label or _narrows(prev) or _narrows(heading)
         marks += [scoped] * len(_sentences(line))
         prev = line
         if line.rstrip(" \t*").endswith(":"):
             heading = line
     sents = _line_sentences(text)
-    return [m or bool(_NARROWING.search(" ".join(sents[max(0, i - 1):i] + sents[i + 1:i + 2])))
+    return [m or any(_narrows(n) for n in sents[max(0, i - 1):i] + sents[i + 1:i + 2])
             for i, m in enumerate(marks)]
 
 def _line_sentences(text) -> list[str]:
