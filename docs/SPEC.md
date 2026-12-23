@@ -1072,10 +1072,11 @@ through Prisma and writes only through Server Actions.
   authorization, clearance and the work (`lib/posting-facts.ts`: patterns, read on each call, stored nowhere, used by no
   verdict); `facts_not_found` names the others, and means that no such sentence was found, not that the posting does not say it.
   A fact has at most two quotes, a refusal and a stated pay first, and says how many more there are; a sentence on work
-  authorization or clearance is quoted whole, so that no "not" is cut away.
-  On 70 stored postings not used to write the patterns (2026-12-23, a model's blind labels; all name a visa, a
-  sponsor, citizenship or a clearance), a quote was found wherever one was labelled for pay (46), years (32) and degree (54), for
-  work authorization in 21 of 22 and for a clearance in 12 of 15.
+  authorization or clearance is quoted whole, with the unfinished
+  line before it when that one holds a "not". Only the first 100,000 characters are read.
+  On 90 stored postings (2026-12-23, a model's blind labels; all name a visa, a sponsor, citizenship or a clearance), a
+  quote was found where one was labelled for pay in 52 of 54, years in 45 of 48, degree in 73 of 73, work authorization
+  in 34 of 34 and clearance in 16 of 18.
   `get_job` adds the rest, its `state` and `profile_version` among it (`reason`: §9
   "The posting state"); `job_url` is the apply URL, redacted. Neither returns the stored `verdict` or `verdict_at`, and none of the web's
   display summaries. `list_jobs` takes one `state` (default `kept`, the remaining set: not known to be closed;

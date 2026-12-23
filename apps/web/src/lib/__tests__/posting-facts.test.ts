@@ -63,6 +63,45 @@ test.each([
     [`We are not, ${'given our size, '.repeat(15)}able to sponsor visas.`, `We are not, ${'given our size, '.repeat(15)}able to sponsor visas.`],
 ])('a quote keeps its "no": %j', (text, quoted) => { expect(of('work_authorization', text)).toEqual([quoted]) })
 
+test.each([
+    ['We do not provide\nH-1B visa sponsorship.', 'We do not provide H-1B visa sponsorship.'],
+    ['We do not offer:\n- Visa sponsorship\n- Relocation', 'We do not offer: - Visa sponsorship'],
+    ['We do not offer:\n- Relocation\n- Visa sponsorship', 'We do not offer: - Visa sponsorship'],
+    ['What we cannot offer\nVisa sponsorship', 'What we cannot offer Visa sponsorship'],
+])('a "no" on the line before comes along: %j', (text, quoted) => { expect(of('work_authorization', text)).toEqual([quoted]) })
+
+test('a refusal in a sentence past the longest one read keeps its "not"', () => {
+    const [q] = of('work_authorization', `${'word '.repeat(114)}and we do not under any circumstances offer visa sponsorship ${'word '.repeat(20)}`)
+    expect(q).toMatch(/do not under any.*visa sponsorship/)
+})
+
+test.each([
+    'We are looking for someone with 5+ years of experience in Go.', 'We are hiring a developer with 3+ years of Python',
+    'Every candidate needs 5+ years of experience', 'You have been in the industry for more than 5 years',
+    '24 months of experience in the job offered',
+])('years asked in a sentence about us or you are quoted: %s', (text) => { expect(of('years', text)).toEqual([text]) })
+
+test.each(['$150,000 per year', '$150,000/yr', 'US$120,000 a year', 'Zone A: $131,300 (min) $193,000 (max)', 'Salary: $150,000+', '$45/hour'])(
+    'a lone figure with a period is pay: %s', (text) => { expect(of('pay', text)).toEqual([text]) })
+test.each([
+    'Full-time, 40 hours per week, competitive compensation.', 'Our customer base of 50,000 companies trusts us.', 'A knowledge base with 30,000 articles',
+])('a figure beside a pay word is not yet pay: %s', (text) => { expect(of('pay', text)).toEqual([]) })
+
+test.each(['Employer sponsorship is not available for this role.', 'We do not offer company sponsorship.', 'Applicants who need to be sponsored will not be considered'])(
+    'a refusal without the word visa is quoted: %s', (text) => { expect(of('work_authorization', text)).toEqual([text]) })
+test('Visa the company is no visa', () => {
+    expect(of('work_authorization', 'Visa is a world leader in digital payments.\nVisa requires three days in the office.\nMust be authorized to work in the US.'))
+        .toEqual(['Must be authorized to work in the US.'])
+})
+
+test.each(['Keep p99 latency under 50 ms and scale it.', 'Work with BA and QA teams.', 'Rotate the camera 360 degrees.'])(
+    'no degree: %s', (text) => { expect(of('degree', text)).toEqual([]) })
+
+test.each([
+    ['You will build APIs for merchants.\nOther duties may be assigned.\nBenefits include medical, dental and vision insurance.', 'You will build APIs for merchants.'],
+    ['In this role you will build payment APIs.\nWe have offices in many places all over the world.', 'In this role you will build payment APIs.'],
+])('the work is no benefit: %j', (text, quoted) => { expect(of('work', text)).toEqual([quoted]) })
+
 test('at most two quotes a fact, the deciding ones first, and the rest are counted', () => {
     expect(of('work_authorization', 'Must be authorized to work in the US.\nGreen card holders are checked at hire.\nWe do not offer visa sponsorship.'))
         .toEqual(['Must be authorized to work in the US.', 'We do not offer visa sponsorship.', '(1 more in the description)'])
@@ -80,7 +119,7 @@ test('the duties are the work, not the team or the company', () => {
 })
 
 // add_posting stores up to 100,000 characters, and the read is synchronous in the web process.
-test.each(['sponsor ', '<br', '5 years ', '$120,000 ', '<', 'x\n', '111 '])('hostile text %j is read in bounded time', (unit) => {
+test.each(['sponsor ', '<br', '5 years ', '$120,000 ', '<', 'x\n', '111 ', '1. ', '- no\n'])('hostile text %j is read in bounded time', (unit) => {
     const start = performance.now()
     postingFacts(unit.repeat(100_000 / unit.length))
     expect(performance.now() - start).toBeLessThan(1000)

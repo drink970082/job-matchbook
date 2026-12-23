@@ -9,7 +9,7 @@ export type PostingFacts = Record<Fact, string[]>
 
 // A person can add a posting with any text (add_posting), and this runs in the web process: the
 // text is cut once into sentences of at most MAX_SENTENCE, so every pattern reads a short string.
-const MAX_TEXT = 60_000
+const MAX_TEXT = 100_000
 const MAX_SENTENCE = 600
 const QUOTE_CHARS = 180
 const MOST = 2
@@ -39,8 +39,9 @@ function sentencesOf(text: string): string[] {
         const push = (end: number) => {
             for (let s = line.slice(start, end).trim(); s; ) {
                 const cut = s.length <= MAX_SENTENCE ? s.length : Math.max(s.lastIndexOf(' ', MAX_SENTENCE), MAX_SENTENCE / 2)
-                out.push(s.slice(0, cut).trim())
-                s = s.slice(cut).trim()
+                const rest = s.slice(cut).trim()
+                out.push(s.slice(0, cut).trim() + (rest ? '...' : ''))
+                s = rest && `...${rest}`
             }
             start = end
         }
@@ -54,11 +55,22 @@ function sentencesOf(text: string): string[] {
 
 // The quote for a match in sentence `i`. A question, a label or a heading takes its answer along
 // ("Do you sponsor visas? No."); `whole` keeps the sentence uncut, where a "not" may stand far off.
+const NEGATION = /\b(?:not?|cannot|never|unable|without|neither|nor)\b|n't\b/i
+const BULLET = /^[-*\u2022\u00b7\u25cf]/
+// The line that governs sentence `i` with a negation: the unfinished one before it, or the "...:" its list hangs on.
+function negatedBefore(all: string[], i: number) {
+    let n = i - 1
+    if (BULLET.test(all[i])) while (n >= 0 && n > i - 10 && BULLET.test(all[n])) n--
+    const line = all[n] ?? ''
+    return NEGATION.test(line) && (/(?::|\.\.\.)$/.test(line) || !/[.!?;]$/.test(line)) ? line : ''
+}
+
 function quote(all: string[], i: number, at: number, whole: boolean) {
     let text = all[i]
     if (i + 1 < all.length && (/[?:]$/.test(text) || (text.length < 45 && /^(?:yes|no|not|none|available|unavailable|required|n\/a)\b/i.test(all[i + 1])))) text += ` ${all[i + 1]}`
     const chars = Array.from(text)
-    if (whole || chars.length <= QUOTE_CHARS) return text
+    if (whole) return `${negatedBefore(all, i)} ${text}`.trim()
+    if (chars.length <= QUOTE_CHARS) return text
     const from = Math.max(0, Math.min(Array.from(text.slice(0, at)).length - 60, chars.length - QUOTE_CHARS))
     const to = Math.min(chars.length, from + QUOTE_CHARS)
     return `${from > 0 ? '...' : ''}${chars.slice(from, to).join('').trim()}${to < chars.length ? '...' : ''}`
@@ -85,24 +97,30 @@ const DASH = '\\s?(?:-|to|and|[\\u2010-\\u2015])\\s?'
 const AMOUNT = '\\d{1,3}(?:[,. ]\\d{3})+(?:[.,]\\d\\d)?(?!\\d)|\\d{1,6}(?:\\.\\d{1,2})?(?![\\d,])'
 const MONEY = new RegExp(`(${CURRENCY})?\\s?\\$?\\s?(${AMOUNT})\\s?([kK]\\b)?(?:\\s?${CURRENCY})?`
     + `(?:${DASH}(?:${CURRENCY})?\\s?\\$?\\s?(${AMOUNT})\\s?([kK]\\b)?)?(\\s?${CURRENCY})?`, 'g')
-const PAY_WORDS = /\bsalar(?:y|ies)\b|\bbase (?:pay|compensation|range)|\bpay (?:range|rate|scale|band|transparency)|\bcompensation\b|\bwages?\b|\bOTE\b|\bhiring range|\bpay:|\brange for this|\bannual(?:ized)? (?:pay|base)|\bbase\b/i
+const PAY_WORDS = /\bsalar(?:y|ies)\b|\bbase (?:pay|compensation|range)|\bpay (?:range|rate|scale|band|transparency)|\bcompensation\b|\bwages?\b|\bOTE\b|\bhiring range|\bpay:|\brange for this|\bannual(?:ized)? (?:pay|base)/i
+const PAY_JUST_BEFORE = /(?:\bsalar(?:y|ies)|\bpay|\bcompensation|\bwages?|\brange)\b[^.]{0,30}$/i
+const A_YEAR = /^\s?(?:(?:per|a|an|each|\/)\s?(?:year|yr|annum)\b|annual|\((?:min|max))/i
+const AN_HOUR = /^\s?(?:(?:per|an|\/)\s?(?:hour|hr)\b|hourly)/i
 const NOT_PAY = /\b(?:raised|funding|revenue|assets|valuation|budget|customers|savings?|save|deals?|contracts?|spend)\b/i
-const BIG = /^(?:\+(?!\s)|\s?(?:billion|million|trillion|bn|mm|[MBT])\b)/i
+const BIG = /^(?:\s?(?:billion|million|trillion|bn|mm|[MBT])\b)/i
 
 const readPay: Reader = (s, before) => {
     if (!/\d/.test(s)) return null
     const says = PAY_WORDS.test(s) || (before.length < 80 && PAY_WORDS.test(before))
     for (const m of s.matchAll(MONEY)) {
         const [, currency, low, lowK, high, highK, after] = m
-        if (/^401 ?k/i.test(m[0].trim()) || BIG.test(s.slice(m.index! + m[0].length))) continue
+        const rest = s.slice(m.index! + m[0].trimEnd().length)
+        const paid = Boolean(currency || after) || m[0].includes('$')
+        if (/^401 ?k/i.test(m[0].trim()) || BIG.test(rest) || (!paid && rest.startsWith('+'))) continue
         const value = (raw: string) => Number(raw.replace(/[.,]\d\d$/, '').replace(/[,. ](?=\d{3})/g, ''))
         const amount = value(low) * (lowK || (highK && value(low) < 1000) ? 1000 : 1)
-        const paid = Boolean(currency || after) || m[0].includes('$')
+        // A figure with no currency is pay only right behind a word that says so.
+        const named = paid ? says : PAY_JUST_BEFORE.test(s.slice(0, m.index!)) || (says && !PAY_WORDS.test(s))
         const near = s.slice(m.index!, m.index! + m[0].length + 40)
-        const enough = /\bhour|\/ ?hr\b|\bper hr\b/i.test(s) || (/\bpay (?:range|rate)\b/i.test(s) && high) ? amount >= 10 && amount < 500 : false
+        const hourly = AN_HOUR.test(rest) || (paid && (/\bhourly\b|\bper hour\b/i.test(`${before} ${s}`) || (/\bpay (?:range|rate)\b/i.test(s) && high !== undefined)))
         const period = /month/i.test(near) ? amount >= 1000 : /week/i.test(near) ? amount >= 300 : false
-        const ok = (amount >= 20_000 && (says || (paid && high !== undefined && !NOT_PAY.test(s))))
-            || (enough && (paid || says)) || (period && says)
+        const ok = (amount >= 20_000 && (named || (paid && (high !== undefined || A_YEAR.test(rest)) && !NOT_PAY.test(s))))
+            || (hourly && amount >= 10 && amount < 500) || (period && paid && says)
         if (ok) return { at: m.index!, weight: (says ? 2 : 0) + (high ? 1 : 0) }
     }
     return null
@@ -110,9 +128,11 @@ const readPay: Reader = (s, before) => {
 
 const NUMBER = '(?:\\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten)'
 const YEARS = new RegExp(`(?<![\\d,.$])\\b${NUMBER}(?:\\s?\\(\\d{1,2}\\))?\\s?\\+?(?:${DASH}${NUMBER}(?:\\s?\\(\\d{1,2}\\))?\\s?\\+?)?`
-    + '(?:\\s(?:or more|plus|full))?[\\s-]?(?:years?|yrs?|YOE)\\b|\\byears of experience:?\\s?\\d{1,2}\\+?', 'gi')
+    + '(?:\\s(?:or more|plus|full))?[\\s-]?(?:years?|yrs?|YOE)\\b|\\b\\d{1,2}\\+? months(?='? (?:of )?(?:\\w+ ){0,2}experience)|\\byears of experience:?\\s?\\d{1,2}\\+?', 'gi')
 const YEARS_USED = /^'?\s(?:of (?!age|employment|service)|in\b|with\b|as\b|\w+ing\b|exp\b|[A-Z])/
-const COMPANY_YEARS = /\b(?:we(?:'ve| have| are)|has been|have been|founded|company|firm|history|for (?:over|more than|nearly|the past)|over the (?:last|past)|every|first|next|course of|their)\b[^.]{0,30}$/i
+const NOT_ASKED = /\b(?:every|first|next|past|last|course of|their) $/i
+const COMPANY_YEARS = /\b(?:we(?:'ve| have)|our \w+ (?:has|have)|founded|history|has been|have been|for (?:over|more than|nearly))\b[^.]{0,40}$/i
+const ASKS = /\b(?:you|you've|your|candidates?|applicants?|someone|looking for|seeking|hiring|need|needs|requires?|required|must|minimum)\b/i
 const NOT_WORKED = /vacation|\bPTO\b|accru|anniversar|years? ago|background check|sabbatical/i
 
 const readYears: Reader = (s) => {
@@ -121,29 +141,32 @@ const readYears: Reader = (s) => {
     if (none >= 0) return { at: none, weight: 1 }
     for (const m of s.matchAll(YEARS)) {
         if (!/\d/.test(m[0]) && /year (?:program|term|rotation)|-year/i.test(s.slice(m.index!, m.index! + m[0].length + 12))) continue
-        const past = COMPANY_YEARS.test(s.slice(Math.max(0, m.index! - 60), m.index!))
-        if (!past && (/experience|track record|\bYOE\b/i.test(s) || YEARS_USED.test(s.slice(m.index! + m[0].length)))) return { at: m.index!, weight: 1 }
+        const ahead = s.slice(Math.max(0, m.index! - 60), m.index!)
+        if (NOT_ASKED.test(ahead) || (COMPANY_YEARS.test(ahead) && !ASKS.test(ahead))) continue
+        if (/experience|track record|\bYOE\b|\byou(?:'ve| have) (?:been|worked|spent)\b/i.test(s) || YEARS_USED.test(s.slice(m.index! + m[0].length))) return { at: m.index!, weight: 1 }
     }
     return null
 }
 
-const DEGREE = /\bbachelor|\bmaster's\b|\bmasters?\b(?= (?:degree|or|in (?!data)|of (?:science|arts|engineering)))|\bph\.?\s?d\b|\bdoctora|\b(?:B\.?Sc?|B\.?A|M\.?Sc?|B\.?Eng|M\.?Eng)\b\.?(?=\s?(?:\/|,|\+|or\b|in\b|from\b|degree|and\b|preferred|required))|\bdiploma\b|(?<!\b(?:high|higher|some|certain|varying|great|large|strong|any|the) )\bdegrees?\b(?! (?:of\b|to which))/i
+const DEGREE = /\bbachelor|\bmaster's\b|\bmasters?\b(?= (?:degree|or|in (?!data)|of (?:science|arts|engineering)))|\bph\.?\s?d\b|\bdoctora|\bdiploma\b|(?<!\b(?:high|higher|some|certain|varying|great|large|strong|any|the) |\d\s?)\bdegrees?\b(?! (?:of\b|to which))/i
+const DEGREE_LETTERS = /\b(?:B\.?S[cC]?|B\.?A|M\.?S[cC]?|B\.?Eng|M\.?Eng)\b\.?(?=\s?(?:\/|,|\+|in\b|from\b|degree|preferred|required|(?:or|and)\s(?:an?\s)?(?:[BM]\.?[SAE]|Ph|higher|above|equivalent|advanced|related|master|graduate)))/
 const readDegree: Reader = (s) => {
-    const at = s.search(DEGREE)
+    const word = s.search(DEGREE)
+    const at = word < 0 ? s.search(DEGREE_LETTERS) : word
     return at < 0 ? null : { at, weight: 1 }
 }
 
 const EQUAL_OPPORTUNITY = /regardless of|without regard|on the basis of|discriminat|protected (?:by|status|class|characteristic|veteran)|national origin|marital|gender identity|know your rights|right to work poster/i
-const VISA = /\bvisas?\b|\bH-?1B\b|\bimmigration (?:sponsor|support|case)/i
-const SPONSOR = /\bsponsor(?:ship|ing)?\b/i
-const OTHER_SPONSOR = /sponsor(?:ed|s)? (?:ads|products|brands|sports|shopping|benefits|events?|by|of)\b|(?:company|employer|training|conference|event|executive)[- ]sponsor/i
+// "Visa" with a capital is also the company: it counts beside a word of immigration only.
+const VISA = /\bvisas?\b|\bV(?:isa|ISA)s?\b(?= (?:[Ss]ponsor|[Ss]tatus|[Ss]upport|[Hh]older|[Tt]ransfer|[Rr]equirement|[Rr]estrict|[Aa]pplic|[Tt]ype|[Cc]ategor|or\b))|\b(?:[Ww]ork|[Ss]tudent|[Ee]mployment|[Ii]mmigration) Visas?\b|\bH-?1B\b|\b[Ii]mmigration (?:sponsor|support|case)/
+const SPONSOR = /\bsponsor(?:ship|ing)?\b|\b(?:be|being|been) sponsored\b/i
+const OTHER_SPONSOR = /sponsor(?:ed|s)? (?:ads|products|brands|sports|shopping|benefits|events?|of)\b|(?:company|employer)[- ]sponsored|(?:training|conference|event|executive)[- ]sponsor/i
 const STATUS = /\bcitizenship\b|\b(?:U\.?S\.?|United States|American|EU|UK|Canadian|an?|be) citizens?\b|\bcitizens? (?:or|only|and permanent)\b|\bgreen card|\bpermanent resident|\bU\.?S\.? persons?\b|\b(?:authori[sz]ed|eligible|permitted|authori[sz]ation|right|eligibility) to work\b|\bwork (?:authori[sz]ation|permit)/i
-const NEGATION = /\b(?:not?|cannot|never|unable|without|neither|nor)\b|n't\b/i
 
-const readAuthorization: Reader = (s) => {
+const readAuthorization: Reader = (s, before) => {
     const visa = VISA.test(s)
     const sponsor = SPONSOR.test(s) && (visa || !OTHER_SPONSOR.test(s))
-    if (sponsor || visa) return { at: 0, weight: NEGATION.test(s) ? 3 : 2 }
+    if (sponsor || visa) return { at: 0, weight: NEGATION.test(s) || (NEGATION.test(before) && !/[.!?;]$/.test(before)) ? 3 : 2 }
     if (!STATUS.test(s) || (EQUAL_OPPORTUNITY.test(s) && !/\bmust (?:be|have)\b/i.test(s))) return null
     return { at: 0, weight: /\bmust\b|requir|only/i.test(s) ? 2 : 1 }
 }
@@ -154,13 +177,13 @@ const readClearance: Reader = (s) => {
     return at < 0 || /customs|clearance sale/i.test(s) ? null : { at, weight: /requir|must|active/i.test(s) ? 2 : 1 }
 }
 
-const DUTIES = /\b(?:what you(?:'ll| will) (?:do|be doing|work on|own)|(?:key |job |your |core |primary )*(?:responsibilities|duties)|your (?:role|impact)|day[- ]to[- ]day|in this role)\b/i
+const DUTIES = /\b(?:what you(?:'ll| will) (?:do|be doing|work on|own)|(?:key |job |your |core |primary )*(?:responsibilities|duties)|your (?:role|impact)|day[- ]to[- ]day)\b|\bin this role\W*$/i
 const ABOUT = /\b(?:the role|about the (?:role|job|position)|job (?:summary|description)|position summary|role (?:overview|summary))\b/i
 const INLINE = /\b(?:in this role,? you|you(?: will|'ll) (?:be|work|build|design|develop|help|own)|as an? [A-Z][\w /&:,()-]{3,90}(?:,? you| at )|(?:is|are) (?:looking for|seeking|hiring) an?\b|responsible for)/i
 
 function work(all: string[]): string[] {
     for (const heading of [DUTIES, ABOUT]) {
-        const i = all.findIndex((s) => s.length < 60 && heading.test(s))
+        const i = all.findIndex((s) => s.length < 60 && !/[.!;]$|\bother duties/i.test(s) && heading.test(s))
         const next = i < 0 ? -1 : all.findIndex((s, n) => n > i && n < i + 6 && s.length > 40 && !EQUAL_OPPORTUNITY.test(s) && !/equal opportunity/i.test(s))
         if (next >= 0) return [quote(all, next, 0, false)]
     }
