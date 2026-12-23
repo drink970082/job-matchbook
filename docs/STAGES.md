@@ -929,13 +929,18 @@ set (104 postings nobody had tuned on, questions frozen before) decides:
   its verdict moved on 10 postings between three draws, against 3. On the requirements corpus: no wrong
   cut in 3 draws, 31 of 37 bars (32 for `gpt-5.6-luna`), 10 of 11 on salary. One call at a time both
   took about 7 s; many at once, `gpt-5.6-luna` slowed to a minute and more.
+- **A person settled 12 of the 25 disputed answers** (three of them on the 104; the table's figures
+  stand). JEV, one draw each: of 7 postings to cut on a requirement or years it cut 6, two of those on
+  years alone; of 4 preference keeps it cut 2, both Android roles for a backend profile that does not
+  rule them out. Missed on both of those two: "may not be able to ... support future H-1B sponsorship",
+  which the person reads as a refusal.
 
 ---
 
 ## 6. Open questions
 
-Open: how accurate `claude-code` is (section 5.9); the `claude-code` flags (section 4.5); a person's labels for the postings the two
-labelling models disagree on.
+Open: how accurate `claude-code` is (section 5.9); the `claude-code` flags (section 4.5); whether a hedged
+refusal ("may not be able to support sponsorship") should cut (section 5.9).
 Take one up only when changing that capability; a model change needs a new
 scoped question and representative evidence, not a repeat of an old passing run.
 [PROGRESS](PROGRESS.md) and [EVALUATION](EVALUATION.md) govern selection and acceptance.
