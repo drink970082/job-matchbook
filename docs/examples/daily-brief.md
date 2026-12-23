@@ -59,9 +59,12 @@ ChatGPT Scheduled Task; the times are an example, pick your own.
       posting that became kept after the previous run (triaged later, or rescued by the
       operator) or was collected with an older posted date is missed. Overlap the window
       by a few days, or read the whole remaining set now and then. With no posted_since,
-      list_jobs pages the whole remaining set, which can be hundreds of postings. Follow
+      list_jobs pages the whole remaining set, which can be hundreds of postings. For a brief
+      after each pass, since_last_pass: true lists only what that pass first stored or judged. Follow
       page 0, 1, 2 ... until has_more is false, and report when paging stopped early.
       The order is newest posted first; the product never orders by fit.
+    - A row is one title at one company, its newest posting; repeats are the others, often
+      another place or team. Where same_text is false, read that posting's own description.
     - Each row carries facts (short quotes of the posting on pay, years, degree, work
       authorization, clearance and the work), facts_not_found (no such sentence was found, which
       is not proof of absence) and reason {by, codes, text}: why it is kept (by triage, or a

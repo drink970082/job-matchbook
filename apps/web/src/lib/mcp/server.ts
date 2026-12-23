@@ -5,7 +5,7 @@ import packageJson from '../../../package.json'
 import { prisma } from '@/lib/db'
 import { bearerOf, keyScope, type Scope } from '@/lib/api-v1'
 import { noteAiClient } from '@/lib/client-keys'
-import { getJobPosting, getJobPostings, getStateCounts } from '@/lib/job-actions'
+import { getJobPosting, getJobPostings, getKeptByTitle, getStateCounts, lastPassStart } from '@/lib/job-actions'
 import { POSTING_STATES } from '@/lib/posting-state.mjs'
 import { getApplication, getApplicationHistory, getApplications } from '@/lib/application-actions'
 import { getLinkSuggestions } from '@/lib/link-actions'
@@ -16,6 +16,7 @@ import { getWatchlist } from '@/lib/watchlist-actions'
 import { getActivityStatus } from '@/lib/activity-actions'
 import { describePass, loginProblem } from '@/lib/pass-record'
 import { loggedOutBackends } from '@/lib/quota'
+import { FACTS } from '@/lib/posting-facts'
 import { chars, hasText, postingRow, postingView, url } from '@/lib/mcp/posting-view'
 import { ToolInputError, data, run } from '@/lib/mcp/result'
 import { sourceSettingsView } from '@/lib/mcp/source-settings-view'
@@ -142,7 +143,7 @@ function addReadTools(server: McpServer, writes: boolean) {
             'how many remain, and that newest first is not a recommendation; then per posting its title, company, place, ' +
             'date (posted_at, else "first seen" created_at) and link, pay, years asked and sponsorship from facts, what the work is, ' +
             'one line on what fits or does not fit their profile (read get_candidate_profile first), and one on what to check before applying. ' +
-            'What was not found in most of them is said once for the list, not on each. One line for the same title at one company. Do not guess why a posting was kept. End with two or three things they can say next, ' +
+            'What was not found in most of them is said once for the list, not on each. One line for the same title at one company, with its places from repeats. When many remain, offer since_last_pass or a narrower search. Do not guess why a posting was kept. End with two or three things they can say next, ' +
             `such as narrowing by place or role${writes ? ', "not that one" (override_job cut) or "I applied to that one" (mark_job_applied)' : ''}. ` +
             'Each row: facts (short quotes of the posting, at most two each: pay, years, degree, work_authorization, clearance, work) and facts_not_found: ' +
             'no such sentence was found, which is not proof that the posting does not say it, so say "not found", and read ' +
@@ -151,7 +152,9 @@ function addReadTools(server: McpServer, writes: boolean) {
             'what the failed requirements found ("located in India; requires a PhD"), or null); last_seen_at (when its source last listed it) and ' +
             'last_checked_at (when a check of its own page last gave a clear answer, or when its source had stopped listing it and it was closed): ' +
             'check the job_url before recommending one with neither recently; has_description (false: none is stored, so facts are empty). ' +
-            'get_job has the rest of a row.',
+            'A kept row stands for one title at one company, its newest posting; repeats are the others (id, location, job_url, dates), often another ' +
+            'place or team: same_text false means that its description differs, so the facts of the row may not hold for it; more_repeats holds the ids of any past ten (get_job). ' +
+            'total counts postings, titles the rows to page. get_job has the rest of a row.',
         inputSchema: {
             state: z.enum(POSTING_STATES).default('kept').describe('One posting state; kept is the remaining set.'),
             search: z.string().max(MAX_SEARCH_CHARS).optional()
@@ -161,15 +164,33 @@ function addReadTools(server: McpServer, writes: boolean) {
                     'meaning or another spelling, so a posting without the word is not thereby ruled out.'),
             posted_since: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional()
                 .describe('YYYY-MM-DD: postings posted on or after this date; one with no posted date counts from the day it was first stored.'),
+            since_last_pass: z.boolean().default(false)
+                .describe('True: only postings first stored or judged by the newest finished pass, or later. The short list to go through each day.'),
+            stating: z.array(z.enum(FACTS)).max(FACTS.length).optional()
+                .describe('Kept only: postings in which each of these facts was found, for example ["pay"]. not_stating counts those ' +
+                    'left out: tell the operator, since a posting that says nothing of its pay may still be a good one.'),
             page: z.number().int().min(0).max(Math.floor(MAX_OFFSET / MAX_PAGE_SIZE)).default(0)
                 .describe('Zero-based page.'),
             limit: z.number().int().min(1).max(MAX_PAGE_SIZE).default(DEFAULT_PAGE_SIZE).describe('Page size, at most 100.'),
         },
         annotations: READ_ONLY,
-    }, ({ state, search, search_descriptions, posted_since, page, limit }) => run(async () => {
-        const { data: rows, total } = await getJobPostings({ state, search,
-            searchScope: search_descriptions ? 'all_text' : 'metadata', postedSince: posted_since, page, size: limit })
-        return { state, items: rows.map(postingRow), total, page, limit, has_more: (page + 1) * limit < total }
+    }, ({ state, search, search_descriptions, posted_since, since_last_pass, stating, page, limit }) => run(async () => {
+        if (stating?.length && state !== 'kept') throw new ToolInputError('stating works with state kept only')
+        const newSince = since_last_pass ? await lastPassStart() : undefined
+        if (newSince === null) throw new ToolInputError('no pass has finished yet, so nothing is new since one')
+        const filter = { search, searchScope: search_descriptions ? 'all_text' as const : 'metadata' as const,
+            postedSince: posted_since, newSince, page, size: limit }
+        const since = newSince ? { since: newSince } : {}
+        if (state === 'kept') {
+            const { data, total, titles, notStating } = await getKeptByTitle(filter, stating)
+            return { state, ...since, ...(stating?.length ? { not_stating: notStating } : {}), items: data.map(({ posting, repeats, more_repeats }) => ({
+                ...postingRow(posting),
+                ...(repeats.length ? { repeats: repeats.map((r) => ({ ...r, job_url: url(r.job_url) })) } : {}),
+                ...(more_repeats.length ? { more_repeats } : {}),
+            })), total, titles, page, limit, has_more: (page + 1) * limit < titles }
+        }
+        const { data: rows, total } = await getJobPostings({ ...filter, state })
+        return { state, ...since, items: rows.map(postingRow), total, page, limit, has_more: (page + 1) * limit < total }
     }))
 
     server.registerTool('get_job', {

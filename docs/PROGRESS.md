@@ -14,8 +14,8 @@ These references reserve unfinished work; they do not claim the branches are cur
 executing or establish merge readiness. Inspect actual refs/worktrees and coordinate
 before changing them. No older research authorization schedules new provider calls.
 
-- [#595](https://github.com/drink970082/job-matchbook/issues/595), `feat/mcp-answers`: `facts` in `list_jobs` and how to
-  answer. Left after it: grouped repeats and filters, write answers that can be read back, paging of the long lists.
+- [#595](https://github.com/drink970082/job-matchbook/issues/595), `feat/mcp-group-filter`: kept postings
+  grouped by title, and the filters `since_last_pass` and `stating`. Left after it: write answers that can be read back, paging of the long lists.
 
 ## Do next — the pick order
 

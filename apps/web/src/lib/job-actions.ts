@@ -1,5 +1,6 @@
 'use server'
 
+import { FACTS, postingFacts } from '@/lib/posting-facts'
 import { prisma } from '@/lib/db'
 import { Prisma } from '@prisma/client'
 import { type Actor } from '@/lib/constants'
@@ -22,13 +23,14 @@ export interface JobPostingsFilter {
     state?: PostingState
     search?: string
     searchScope?: JobSearchScope
+    newSince?: string // an ISO instant: first stored or judged at or after it
     postedSince?: string // YYYY-MM-DD, the viewer's local cutoff date (inclusive), on POSTED_DAY_SQL
     page?: number
     size?: number
 }
 
 const JOB_SEARCH_SCOPES: readonly JobSearchScope[] = ['metadata', 'all_text']
-const JOB_FILTER_KEYS = new Set(['state', 'search', 'searchScope', 'postedSince', 'page', 'size'])
+const JOB_FILTER_KEYS = new Set(['state', 'search', 'searchScope', 'postedSince', 'newSince', 'page', 'size'])
 const MAX_JOB_SEARCH_CHARS = 200
 
 function validateJobPostingsFilter(filter: unknown): asserts filter is JobPostingsFilter {
@@ -44,6 +46,9 @@ function validateJobPostingsFilter(filter: unknown): asserts filter is JobPostin
     }
     if (value.postedSince !== undefined && (typeof value.postedSince !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value.postedSince))) {
         throw new Error('postedSince must be a YYYY-MM-DD date')
+    }
+    if (value.newSince !== undefined && (typeof value.newSince !== 'string' || !/^\d{4}-\d{2}-\d{2}T/.test(value.newSince))) {
+        throw new Error('newSince must be an ISO instant')
     }
     if (value.searchScope !== undefined && (typeof value.searchScope !== 'string' || !JOB_SEARCH_SCOPES.includes(value.searchScope as JobSearchScope))) {
         throw new Error('Search scope must be metadata or all_text')
@@ -105,6 +110,7 @@ function jobsWhereSql(filter: JobPostingsFilter): Prisma.Sql {
     const state = filter.state ?? 'kept'
     const clauses: Prisma.Sql[] = [Prisma.sql`(${Prisma.raw(STATE_SQL)}) = ${state}`]
     if (filter.postedSince) clauses.push(Prisma.sql`${Prisma.raw(POSTED_DAY_SQL)} >= ${filter.postedSince}`)
+    if (filter.newSince) clauses.push(Prisma.sql`(p.created_at >= ${filter.newSince} OR p.verdict_at >= ${filter.newSince})`)
     if (search) {
         const pattern = likeLiteral(search)
         const bodyClause = searchScope === 'all_text'
@@ -191,6 +197,73 @@ export async function getJobPostings(params: JobPostingsFilter = {}) {
     // A posting that matches an unlinked application (#241): shown, never linked.
     const open = rows.some((r) => r.application_id == null) ? await unlinkedApplications(prisma) : []
     return { data: rows.map((row) => inventoryRow(row, open)), total: Number(countRows[0]?.total ?? 0) }
+}
+
+const SAME_TITLE_SQL = 'lower(trim(p.company_name)), lower(trim(p.job_title))'
+const MAX_REPEATS = 10
+export type Repeat = { id: number; location: string | null; job_url: string; posted_at: string | null; created_at: string; same_text: boolean }
+
+// The remaining set as a person reads it (#595): one row for a title at a company, the newest,
+// with the other postings of that title beside it. They are often other places or teams, so none
+// is dropped: each keeps its id, and `same_text` says whether its description is the same.
+// `total` counts postings, `titles` the rows. `stating` keeps only the postings whose text
+// states each of those facts (lib/posting-facts.ts); `notStating` counts the ones left out.
+export async function getKeptByTitle(params: Omit<JobPostingsFilter, 'state'> = {}, stating: readonly (typeof FACTS)[number][] = []) {
+    // A Server Action's arguments come from outside: checked, whatever the type says.
+    if (!(stating instanceof Array) || stating.some((fact) => !FACTS.includes(fact))) throw new Error('Unsupported fact')
+    const page = Math.max(0, Math.floor(params.page ?? 0))
+    const size = Math.min(100, Math.max(1, Math.floor(params.size ?? 25)))
+    let where = jobsWhereSql({ ...params, state: 'kept' })
+    let notStating = 0
+    if (stating.length) {
+        const texts = await prisma.$queryRaw<Array<{ id: number | bigint; description: string | null }>>(Prisma.sql`
+            SELECT p.id, p.description ${Prisma.raw(FROM_SQL)} WHERE ${where}`)
+        const ids: number[] = []
+        for (const [i, { id, description }] of texts.entries()) {
+            // The read is synchronous: let the web answer others in between.
+            if (i % 100 === 99) await new Promise((resolve) => setImmediate(resolve))
+            const facts = postingFacts(description)
+            if (stating.every((fact) => facts[fact].length)) ids.push(Number(id))
+        }
+        notStating = texts.length - ids.length
+        where = Prisma.sql`${where} AND p.id IN (SELECT value FROM json_each(${JSON.stringify(ids)}))`
+    }
+    const order = `${POSTED_DAY_SQL} DESC, p.id DESC`
+    const numbered = Prisma.sql`
+        SELECT p.id, FIRST_VALUE(p.id) OVER (PARTITION BY ${Prisma.raw(SAME_TITLE_SQL)} ORDER BY ${Prisma.raw(order)}) AS head
+        ${Prisma.raw(FROM_SQL)} WHERE ${where}`
+    const [rows, [counts]] = await Promise.all([
+        prisma.$queryRaw<RawInventoryPosting[]>(Prisma.sql`
+            WITH n AS (${numbered})
+            SELECT ${Prisma.raw(INVENTORY_SELECT_SQL)} ${Prisma.raw(FROM_SQL)}
+            WHERE p.id IN (SELECT head FROM n)
+            ORDER BY ${Prisma.raw(order)} LIMIT ${size} OFFSET ${page * size}`),
+        prisma.$queryRaw<Array<{ total: number | bigint; titles: number | bigint }>>(Prisma.sql`
+            WITH n AS (${numbered}) SELECT COUNT(*) AS total, COUNT(DISTINCT head) AS titles FROM n`),
+    ])
+    const repeats = rows.length ? await prisma.$queryRaw<Array<Omit<Repeat, 'same_text'> & { head: number | bigint; same_text: number | bigint }>>(Prisma.sql`
+        WITH n AS (${numbered})
+        SELECT n.head, p.id, p.location, p.job_url, p.posted_at, p.created_at, p.description IS h.description AS same_text
+        FROM n JOIN job_postings p ON p.id=n.id JOIN job_postings h ON h.id=n.head
+        WHERE n.id<>n.head AND n.head IN (${Prisma.join(rows.map((r) => r.id))})
+        ORDER BY ${Prisma.raw(order)}`) : []
+    const open = rows.length ? await unlinkedApplications(prisma) : []
+    return {
+        data: rows.map((row) => {
+            const others = repeats.filter((r) => Number(r.head) === Number(row.id))
+            return {
+                posting: inventoryRow(row, open), more_repeats: others.slice(MAX_REPEATS).map((r) => Number(r.id)),
+                repeats: others.slice(0, MAX_REPEATS).map(({ head, ...r }): Repeat => ({ ...r, id: Number(r.id), same_text: Boolean(Number(r.same_text)) })),
+            }
+        }),
+        total: Number(counts?.total ?? 0), titles: Number(counts?.titles ?? 0), notStating,
+    }
+}
+
+// When the newest pass that finished well started: what it stored or judged carries that instant or a later one.
+export async function lastPassStart(): Promise<string | null> {
+    const pass = await prisma.pass_records.findFirst({ where: { status: 'ok' }, orderBy: { id: 'desc' }, select: { started_at: true } })
+    return pass?.started_at ?? null
 }
 
 // One posting by id, in a state or in none (an application), or null.

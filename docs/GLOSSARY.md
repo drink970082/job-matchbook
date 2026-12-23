@@ -9,6 +9,8 @@ it, or list it under "Not yet renamed" with the issue that will.
 - **source**: where postings come from. A watchlist board or a feed. A posting an AI client
   added (`add_posting`) from a URL on no board we read has the source `client`: no source lists
   it, so nothing closes it. One whose URL names its board has that board's source.
+- **repeat**: another kept posting of the same title at the same company. Often another place or team, so it is
+  shown beside the newest one, never dropped.
 - **watchlist**: the boards the user chose. One board per row.
 - **board**: one company's job listing on one platform.
 - **adapter**: the code that reads one platform.
