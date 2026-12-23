@@ -28,7 +28,7 @@ jobs:
         run: |
           mkdir -p _site/images
           cp -r site/. _site/
-          cp docs/images/jobs-cut.png docs/images/jobs-kept.png docs/images/activity.png _site/images/
+          cp docs/images/jobs-cut.png docs/images/jobs-cut-dark.png docs/images/activity.png docs/images/activity-dark.png _site/images/
           cp docs/images/logo.svg _site/assets/
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
 

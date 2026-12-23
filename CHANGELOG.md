@@ -14,7 +14,8 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
   its form and table side by side on a narrow screen.
 - **A logo and a landing page.** The logo (`docs/images/logo.svg`: one match left between two cut
   rows) is the web's favicon and app icon. `site/` is a one-page landing page that GitHub Pages
-  publishes from `main` (workflow Pages); `site/assets/social-preview.png` is the repo's social image.
+  publishes from `main` (workflow Pages), with Archivo served from the page itself; `site/assets/social-preview.png`
+  is the repo's social image. `record-demo.mjs` takes each screenshot in the light and the dark theme.
 - SETUP Path D says how to connect claude.ai: your own HTTPS address and the existing key.
 - **CI installs the product on a clean runner** (job Install): `make demo` and `make up`, each checked
   from outside by `tools/install_smoke.sh`, MCP queries included.

@@ -2616,7 +2616,8 @@ native worker, the providers and MCP. The deployment topology is §6.
   `tools/install_smoke.sh`: the pages, the worker, and MCP `initialize`, `tools/list` and
   `list_jobs` on the demo. No key, board or model is involved.
 - **Pages** (`.github/workflows/pages.yml`): a push to `main` that touches `site/` or `docs/images/`
-  publishes the landing page, `site/` plus the logo and three screenshots from `docs/images/`, to
+  publishes the landing page, `site/` plus the logo and two screenshots (each in the light and the dark
+  theme) from `docs/images/`, to
   `drink970082.github.io/job-matchbook`.
 - **Schema-drift guard:** `tools/check_schema_drift.mjs` fails if
   `apps/worker/tests/fixtures/schema.sql` and `apps/web/prisma/schema.prisma` differ in the

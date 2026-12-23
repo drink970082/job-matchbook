@@ -24,22 +24,26 @@ async function mcp(name, args) {
 
 const browser = await chromium.launch()
 
-// Screenshots first: the recording changes the data.
-const shots = await browser.newPage({ viewport: { width: 1280, height: 800 } })
+// Screenshots first: the recording changes the data. Each in the light and the dark theme; the
+// landing page (site/) shows the one that matches the reader's.
 const listed = async (page, state) => {
     await page.goto(`${WEB}/jobs`)
     await chooseState(page, state)
     await page.getByText(/Showing 1/).waitFor()
     await page.waitForTimeout(600)
 }
-await listed(shots, 'cut')
-await shots.screenshot({ path: path.join(out, 'jobs-cut.png') })
-await listed(shots, 'kept')
-await shots.screenshot({ path: path.join(out, 'jobs-kept.png') })
-await shots.goto(`${WEB}/activity`)
-await shots.waitForTimeout(600)
-await shots.screenshot({ path: path.join(out, 'activity.png'), fullPage: true })
-await shots.close()
+for (const colorScheme of ['light', 'dark']) {
+    const shots = await browser.newPage({ viewport: { width: 1280, height: 800 }, colorScheme })
+    const name = (base) => path.join(out, colorScheme === 'dark' ? `${base}-dark.png` : `${base}.png`)
+    await listed(shots, 'cut')
+    await shots.screenshot({ path: name('jobs-cut') })
+    await listed(shots, 'kept')
+    await shots.screenshot({ path: name('jobs-kept') })
+    await shots.goto(`${WEB}/activity`)
+    await shots.waitForTimeout(600)
+    await shots.screenshot({ path: name('activity'), fullPage: true })
+    await shots.close()
+}
 
 const context = await browser.newContext({ viewport: size, recordVideo: { dir: mkdtempSync(path.join(os.tmpdir(), 'demo-video-')), size } })
 const page = await context.newPage()
