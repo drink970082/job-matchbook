@@ -16,12 +16,12 @@ x-web: &web
     - data:/data
 
 services:
-  # Runs as root to hand the new volume to the user the other two run as.
+  # The web image carries the Prisma CLI. Runs as root to hand the new volume to the user the
+  # other two run as.
   schema:
     build:
       context: ./apps/web
-      target: schema
-    image: matchbook-demo-schema:local
+    image: matchbook-demo-web:local
     user: "0:0"
     entrypoint: ["sh", "-c", "prisma db push --skip-generate && chown -R 1000:1000 /data"]
     environment:
