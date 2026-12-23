@@ -677,15 +677,14 @@ def test_a_listing_labelled_no_sponsorship_is_stored_and_reaches_the_requirement
 
     seen: list = []
 
-    def requirements_fn(posting):
+    def requirements_fn(posting, *, candidate):
         seen.append(posting["external_id"])
         return {"requirements": {"authorization": {"pass": False, "note": "no sponsorship"}},
                 "disqualified": True, "disqualification_reason": "no sponsorship"}
 
     pipeline.run_requirements(
-        conn, now=NOW, requirements_fn=requirements_fn, extract=object(),
-        candidate={"work_authorization": "needs visa sponsorship"},
-        backend="codex", model="gpt-5.6-luna", effort="medium")
+        conn, now=NOW, requirements_fn=requirements_fn,
+        candidate={"work_authorization": "needs visa sponsorship"})
     assert seen == ["aaaa-1111"]
     row = conn.execute(
         "SELECT p.verdict, s.result_json FROM job_postings p "

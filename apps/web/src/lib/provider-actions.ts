@@ -3,7 +3,7 @@
 import { prisma } from '@/lib/db'
 import { latestPass, workerInContainer } from '@/lib/latest-pass'
 import {
-    keyBaseUrls, OPENROUTER_BASE_URL, PROVIDER_COLUMNS, type ProviderRow, validateProviderRow,
+    OPENROUTER_BASE_URL, PROVIDER_COLUMNS, providerKey, type ProviderRow, validateProviderRow,
 } from '@/lib/provider-settings'
 
 // --- AI provider settings (#253): the web is the only writer ---------------------------
@@ -32,8 +32,7 @@ export async function getProviderSettings() {
         settings: row as ProviderRow | null,
         keys: keys.map(({ name, updated_at }) => ({ name, updated_at })),
         lastPass: pass ? {
-            started_at: pass.startedAt,
-            requirements: pass.config.requirements ?? null, triage: pass.config.triage ?? null,
+            started_at: pass.startedAt, triage: pass.config.triage ?? null,
         } : null,
         container: workerInContainer(pass),
     }
@@ -44,26 +43,21 @@ export async function getProviderSettings() {
 export async function saveProviderSettings(input: Record<string, unknown>) {
     try {
         const row = validateProviderRow(input)
-        const bound = keyBaseUrls(row)
+        const key = providerKey(row)
         const data = await prisma.$transaction(async (tx) => {
             const before = await tx.runtime_settings.findUnique({ where: { id: 1 }, select: SELECT })
-            const keysCleared: string[] = []
             if (before && PROVIDER_COLUMNS.every((c) => (before as Record<string, unknown>)[c] === row[c])) {
-                return { unchanged: true, keysCleared }
+                return { unchanged: true, keyCleared: false }
             }
             const at = now()
             await tx.runtime_settings.upsert({ where: { id: 1 }, create: { id: 1, ...row, updated_at: at } as any,
                 update: { ...row, updated_at: at } as any })
             await tx.audit_log.create({ data: { at, actor: 'web', action: before ? 'update' : 'add',
                 entity: 'runtime_settings', entity_id: 1, payload: JSON.stringify(before ? { before, after: row } : row) } })
-            for (const [name, url] of Object.entries(bound)) {
-                const { count } = await tx.runtime_secrets.deleteMany({ where: { name, NOT: { base_url: url } } })
-                if (count) {
-                    keysCleared.push(name)
-                    await tx.audit_log.create({ data: keyAudit(at, 'remove', { name, reason: 'base_url_changed' }) })
-                }
-            }
-            return { unchanged: false, keysCleared }
+            const { count } = key
+                ? await tx.runtime_secrets.deleteMany({ where: { name: key.name, NOT: { base_url: key.url } } }) : { count: 0 }
+            if (count) await tx.audit_log.create({ data: keyAudit(at, 'remove', { name: key!.name, reason: 'base_url_changed' }) })
+            return { unchanged: false, keyCleared: count > 0 }
         })
         return { success: true, data }
     } catch (error: any) {
@@ -78,7 +72,8 @@ export async function setProviderKey(name: KeyName, value: string) {
     const key = typeof value === 'string' ? value.trim() : ''
     if (!key || /\s/.test(key) || key.length > 4096) return { success: false, error: 'A key is one line with no spaces' }
     const row = await prisma.runtime_settings.findUnique({ where: { id: 1 }, select: SELECT })
-    const url = name === 'openrouter' ? OPENROUTER_BASE_URL : (row ? keyBaseUrls(row as ProviderRow).api : undefined)
+    const stored = row && providerKey(row)
+    const url = name === 'openrouter' ? OPENROUTER_BASE_URL : stored?.name === 'api' ? stored.url : null
     if (!url) return { success: false, error: 'Save an api provider (not at OpenRouter) first: its key is bound to its base URL' }
     const at = now()
     await prisma.$transaction(async (tx) => {
@@ -99,27 +94,26 @@ export async function clearProviderKey(name: KeyName) {
     return { success: true }
 }
 
-// "Test connection": the web never holds a key, so the worker makes the calls. A request
+// "Test connection": the web never holds a key, so the worker makes the call. A request
 // is one row; the worker daemon answers it within seconds (polls.answer_connection_tests).
 export async function requestConnectionTest() {
     const { id } = await prisma.connection_tests.create({ data: { requested_at: now() }, select: { id: true } })
     return { id }
 }
 
-export type CheckResult = { stage: string; backend: string | null; model: string | null; ok: boolean; category: string | null; setting: string | null }
+export type CheckResult = { backend: string | null; model: string | null; ok: boolean; category: string | null; setting: string | null }
 
 export async function getConnectionTest(id: number) {
     const row = Number.isInteger(id) ? await prisma.connection_tests.findUnique({ where: { id },
         select: { requested_at: true, finished_at: true, result_json: true } }) : null
-    // The worker sets finished_at when it claims the row, before its provider calls: only a
+    // The worker sets finished_at when it claims the row, before its provider call: only a
     // result finishes the test. The caller decides when a claimed row has waited too long.
-    if (typeof row?.result_json !== 'string') return { finished: false, claimed: !!row?.finished_at, results: null }
+    if (typeof row?.result_json !== 'string') return { finished: false, claimed: !!row?.finished_at, result: null }
     let parsed: unknown
-    try { parsed = JSON.parse(row.result_json) } catch { parsed = [] }
+    try { parsed = JSON.parse(row.result_json) } catch { parsed = null }
     const str = (v: unknown) => (typeof v === 'string' ? v : null)
-    const results: CheckResult[] = (Array.isArray(parsed) ? parsed : []).map((r: any) => ({
-        stage: String(r?.stage ?? ''), backend: str(r?.backend), model: str(r?.model), ok: r?.ok === true,
-        category: str(r?.category), setting: str(r?.setting),
-    }))
-    return { finished: true, claimed: true, results }
+    const r = parsed as any
+    const result: CheckResult = { backend: str(r?.backend), model: str(r?.model), ok: r?.ok === true,
+        category: str(r?.category), setting: str(r?.setting) }
+    return { finished: true, claimed: true, result }
 }

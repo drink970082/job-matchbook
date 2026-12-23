@@ -185,14 +185,14 @@ def test_claude_code_extract_removes_every_tool():
     # tool set (file reads in the working directory need no approval, the operator's
     # allow rules apply) and connects the MCP servers it finds in config.
     runner = _fake_runner(stdout=json.dumps({"result": '{"requirements": {}}'}))
-    backends_requirements.make_claude_code_extract("sonnet", runner=runner)("p", {})
+    backends_requirements.make_claude_code_extract("sonnet", effort="low", runner=runner)("p", {})
     cmd = runner.calls[0]["cmd"]
     assert cmd[cmd.index("--tools") + 1] == ""
     assert "--strict-mcp-config" in cmd and "--mcp-config" not in cmd
     assert cmd[cmd.index("--disallowedTools") + 1] == "mcp__*"
     # Parity with codex's --ephemeral: the JD is not saved as a session transcript.
     assert "--no-session-persistence" in cmd
-    assert cmd[cmd.index("--model") + 1] == "sonnet"
+    assert cmd[cmd.index("--model") + 1] == "sonnet" and cmd[cmd.index("--effort") + 1] == "low"
 
 
 _NO_TOKENS = {"usage": {"output_tokens": 0}}
@@ -205,7 +205,9 @@ _NO_TOKENS = {"usage": {"output_tokens": 0}}
     ({"api_error_status": 401, "result": "x"}, "provider_auth", False),
     ({"api_error_status": 403, "result": "x"}, "provider_auth", True),
     ({"api_error_status": 429, "result": "x"}, "quota_exhausted", False),
-    ({"api_error_status": 500, "result": "please log in", **_NO_TOKENS}, None, False),
+    ({"api_error_status": 500, "result": "please log in", **_NO_TOKENS}, "provider_unreachable", False),
+    ({"api_error_status": 529, "result": "x"}, "provider_unreachable", False),
+    ({"api_error_status": 400, "result": "x"}, None, False),
     ({"result": "OAuth token revoked", **_NO_TOKENS}, "provider_auth", False),
     # Text the model can have written is never read for a cause.
     ({"result": "not logged in", "usage": {"output_tokens": 3}}, None, False),
@@ -223,3 +225,14 @@ def test_a_failed_claude_call_names_its_cause(stdout, category, forbidden):
     with pytest.raises(ModelResponseError) as exc:
         extract("p", {})
     assert (exc.value.category, exc.value.forbidden) == (category, forbidden)
+
+
+def test_ollama_holds_the_reply_to_the_schema_and_repeats_itself():
+    # Under plain `format: "json"` the default local model left out questions (STAGES section 5.9).
+    http = _FakeHttp(({"response": '{"degree": "none"}'}, 200))
+    schema = {"type": "object", "properties": {"degree": {"enum": ["none", "phd"]}}}
+    extract = backends_requirements.make_ollama_extract(http=http, ollama_host="http://h:11434", model="m")
+    assert extract("the prompt", schema) == {"degree": "none"}
+    sent = http.calls[0]["json"]
+    assert sent["format"] == schema and sent["think"] is False
+    assert (sent["options"]["temperature"], sent["options"]["seed"]) == (0.0, 0)

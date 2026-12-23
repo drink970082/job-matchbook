@@ -161,7 +161,7 @@ def pass_interval(conn) -> int:
     not at every hourly tick."""
     try:
         hours = settings_mod.resolve(
-            db.get_runtime_settings(conn), requirements=False, triage=False).pass_interval_hours
+            db.get_runtime_settings(conn), provider_required=False).pass_interval_hours
         _last_schedule_problem[0] = None
         return hours
     except settings_mod.SettingsInvalid as exc:

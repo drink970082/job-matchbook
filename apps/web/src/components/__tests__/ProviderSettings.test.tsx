@@ -12,61 +12,144 @@ jest.mock('@/lib/provider-actions', () => ({
     clearProviderKey: jest.fn(), requestConnectionTest: jest.fn(), getConnectionTest: jest.fn(),
 }))
 
-const NULL_ROW = Object.fromEntries(['provider', 'requirements', 'triage'].flatMap((p) =>
-    ['backend', 'base_url', 'model', 'effort'].map((f) => [`${p}_${f}`, null])))
-const STORED = { ...NULL_ROW, requirements_call_cap: null, requirements_workers: null, triage_limit: 50, triage_spend_cap_usd: null,
-    provider_backend: 'api', provider_model: 'm-1', provider_base_url: 'https://llm.example/v1', triage_backend: 'openrouter-native' }
+const STORED = { provider_backend: 'api', provider_model: 'm-1', provider_base_url: 'https://llm.example/v1', provider_effort: null,
+    triage_limit: 50, triage_spend_cap_usd: null }
 const loaded = (over: object = {}) => ({ settings: null, keys: [], lastPass: null, container: false, ...over })
 const options = (label: string) => Array.from((screen.getByLabelText(label) as HTMLSelectElement).options).map((o) => o.value)
 
 beforeEach(() => {
     jest.clearAllMocks()
-    jest.mocked(saveProviderSettings).mockResolvedValue({ success: true, data: { unchanged: false, keysCleared: [] } } as any)
+    jest.mocked(saveProviderSettings).mockResolvedValue({ success: true, data: { unchanged: false, keyCleared: false } } as any)
     jest.mocked(setProviderKey).mockResolvedValue({ success: true })
     jest.mocked(clearProviderKey).mockResolvedValue({ success: true })
 })
 
-it('a new install starts from the initial caps and offers no none and no off', async () => {
+it('a new install picks one provider: no none, no provider per stage, and no key field until one needs it', async () => {
     jest.mocked(getProviderSettings).mockResolvedValue(loaded() as any)
     render(<ProviderSettings />)
-    expect(await screen.findByLabelText('Requirements stage call cap')).toHaveValue(40)
-    expect(screen.getByLabelText('Triage limit (postings per pass)')).toHaveValue(300)
-    expect(options('Default provider')).toEqual(['', 'ollama', 'codex', 'claude-code', 'api'])
-    expect(options('Requirements stage provider')).toEqual(['', 'ollama', 'codex', 'claude-code', 'api'])
-    expect(options('Triage stage provider')).toEqual(['', 'ollama', 'codex', 'claude-code', 'api', 'openrouter-native'])
-    // Without a default provider the save is refused before it reaches the server.
+    expect(await screen.findByLabelText('Postings read per pass')).toHaveValue(300)
+    expect(options('Provider')).toEqual(['', 'openrouter', 'api', 'codex', 'claude-code', 'ollama'])
+    expect(screen.getAllByRole('combobox')).toHaveLength(1)
+    expect(screen.queryByRole('group', { name: /key$/ })).toBeNull()
+    // Without a provider the save is refused before it reaches the server.
     fireEvent.click(screen.getByRole('button', { name: 'Save AI provider' }))
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/^provider:/)))
     expect(saveProviderSettings).not.toHaveBeenCalled()
 })
 
-it('a stage with no provider of its own uses the default; a cleared cap saves no cap; the spend cap follows openrouter-native', async () => {
+it('the key field and the spend cap follow the chosen provider; a cleared limit saves no limit', async () => {
     jest.mocked(getProviderSettings).mockResolvedValue(loaded() as any)
     render(<ProviderSettings />)
-    fireEvent.change(await screen.findByLabelText('Default provider'), { target: { value: 'codex' } })
-    expect(screen.getByText(/Requirements stage: codex gpt-5.6-luna/)).toBeInTheDocument()
-    expect(screen.getByText(/Triage stage: codex gpt-5.6-luna/)).toHaveTextContent('unvalidated')
-    expect(screen.queryByLabelText('Triage spend cap (USD per pass)')).toBeNull()
-    fireEvent.change(screen.getByLabelText('Requirements stage call cap'), { target: { value: '' } })
-    fireEvent.change(screen.getByLabelText('Triage stage provider'), { target: { value: 'openrouter-native' } })
-    expect(screen.getByLabelText('Triage spend cap (USD per pass)')).toHaveValue(0.1)
+    fireEvent.change(await screen.findByLabelText('Provider'), { target: { value: 'codex' } })
+    expect(screen.queryByRole('group', { name: /key$/ })).toBeNull()
+    expect(screen.queryByLabelText('Spend cap (USD per pass)')).toBeNull()
+    expect(screen.queryByRole('link')).toBeNull()       // measured: nothing to warn of
+    fireEvent.change(screen.getByLabelText('Provider'), { target: { value: 'openrouter' } })
+    expect(screen.getByRole('group', { name: 'openrouter key' })).toBeInTheDocument()
+    expect(screen.getByLabelText('Spend cap (USD per pass)')).toHaveValue(0.1)
+    fireEvent.change(screen.getByLabelText('Postings read per pass'), { target: { value: '' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save AI provider' }))
     await waitFor(() => expect(saveProviderSettings).toHaveBeenCalledWith(expect.objectContaining({
-        provider_backend: 'codex', requirements_backend: '', triage_backend: 'openrouter-native',
-        requirements_call_cap: '', triage_limit: '300', triage_spend_cap_usd: '0.1' })))
+        provider_backend: 'openrouter-native', triage_limit: '', triage_spend_cap_usd: '0.1' })))
 })
 
-it('a stored row is shown as stored: no initial caps, the key status only, an unvalidated label linking to EVALUATION', async () => {
+it('OpenRouter and the CLIs let the user pick a model, or type one, and the CLIs an effort', async () => {
+    jest.mocked(getProviderSettings).mockResolvedValue(loaded() as any)
+    render(<ProviderSettings />)
+    const provider = await screen.findByLabelText('Provider')
+    const pick = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } })
+    const saved = async (row: object) => {
+        fireEvent.click(screen.getByRole('button', { name: 'Save AI provider' }))
+        await waitFor(() => expect(saveProviderSettings).toHaveBeenLastCalledWith(expect.objectContaining(row)))
+    }
+    fireEvent.change(provider, { target: { value: 'openrouter' } })
+    expect(screen.getByLabelText('Model')).toHaveValue('typesafe/jev-1.13')
+    expect(screen.queryByLabelText('Effort')).toBeNull()
+    pick('Model', 'openai/gpt-6-luna')
+    // Another model there reports no cost to cap, and keeps the same key.
+    expect(screen.queryByLabelText('Spend cap (USD per pass)')).toBeNull()
+    expect(screen.getByRole('group', { name: 'openrouter key' })).toBeInTheDocument()
+    await saved({ provider_backend: 'api', provider_model: 'openai/gpt-6-luna', provider_base_url: 'https://openrouter.ai/api/v1', triage_spend_cap_usd: '' })
+})
+
+it('a CLI takes a listed or a typed model and its own efforts; another provider starts afresh', async () => {
+    jest.mocked(getProviderSettings).mockResolvedValue(loaded({ settings: { ...STORED, provider_backend: 'claude-code',
+        provider_model: 'my-model', provider_base_url: null, provider_effort: 'high' } }) as any)
+    render(<ProviderSettings />)
+    // A stored model outside the list is shown as typed.
+    expect(await screen.findByLabelText('Model name')).toHaveValue('my-model')
+    expect(screen.getByLabelText('Effort')).toHaveValue('high')
+    expect(options('Effort')).not.toContain('none')
+    fireEvent.change(screen.getByLabelText('Provider'), { target: { value: 'codex' } })
+    expect([screen.getByLabelText('Model'), screen.getByLabelText('Effort')].map((x) => (x as HTMLSelectElement).value)).toEqual(['', ''])
+    expect(options('Effort')).toContain('none')
+    fireEvent.change(screen.getByLabelText('Model'), { target: { value: 'other' } })
+    fireEvent.change(screen.getByLabelText('Model name'), { target: { value: 'gpt-7' } })
+    fireEvent.change(screen.getByLabelText('Effort'), { target: { value: 'low' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save AI provider' }))
+    await waitFor(() => expect(saveProviderSettings).toHaveBeenCalledWith(expect.objectContaining({
+        provider_backend: 'codex', provider_model: 'gpt-7', provider_effort: 'low', provider_base_url: '' })))
+})
+
+it('JEV typed under api at the OpenRouter URL is saved as JEV, with its spend cap', async () => {
+    jest.mocked(getProviderSettings).mockResolvedValue(loaded({ settings: { ...STORED, provider_backend: 'api',
+        provider_model: 'm', provider_base_url: 'https://llm.example/v1', triage_spend_cap_usd: null } }) as any)
+    render(<ProviderSettings />)
+    fireEvent.change(await screen.findByLabelText('Model'), { target: { value: 'typesafe/jev-1.13' } })
+    fireEvent.change(screen.getByLabelText('Base URL'), { target: { value: 'https://openrouter.ai/api/v1' } })
+    expect(screen.getByLabelText('Spend cap (USD per pass)')).toHaveValue(0.1)
+    fireEvent.click(screen.getByRole('button', { name: 'Save AI provider' }))
+    await waitFor(() => expect(saveProviderSettings).toHaveBeenCalledWith(expect.objectContaining({
+        provider_backend: 'openrouter-native', provider_model: '' })))
+})
+
+it('a stored api row that names JEV at the OpenRouter URL loads as JEV with the initial spend cap', async () => {
+    jest.mocked(getProviderSettings).mockResolvedValue(loaded({ settings: { ...STORED, provider_backend: 'api',
+        provider_model: 'typesafe/jev-1.13', provider_base_url: 'https://openrouter.ai/api/v1', triage_spend_cap_usd: null } }) as any)
+    render(<ProviderSettings />)
+    expect(await screen.findByLabelText('Model')).toHaveValue('typesafe/jev-1.13')
+    expect(screen.getByLabelText('Spend cap (USD per pass)')).toHaveValue(0.1)
+})
+
+it('a typed model name can be cleared and pass through a listed one while it is edited', async () => {
+    jest.mocked(getProviderSettings).mockResolvedValue(loaded({ settings: { ...STORED, provider_backend: 'codex',
+        provider_model: 'gpt-7', provider_base_url: null, triage_spend_cap_usd: null } }) as any)
+    render(<ProviderSettings />)
+    for (const value of ['', 'gpt-6-luna', 'gpt-6-luna-x']) {
+        fireEvent.change(await screen.findByLabelText('Model name'), { target: { value } })
+        expect(screen.getByLabelText('Model name')).toHaveValue(value)
+    }
+    fireEvent.change(screen.getByLabelText('Model name'), { target: { value: '' } })
+    expect(screen.getByLabelText('Model name')).toHaveAttribute('placeholder', 'empty: gpt-5.6-luna (default)')
+})
+
+it('a stored JEV with no spend cap keeps none after a look at another model', async () => {
+    jest.mocked(getProviderSettings).mockResolvedValue(loaded({ settings: { ...STORED, provider_backend: 'openrouter-native',
+        provider_model: null, provider_base_url: null, provider_effort: null, triage_spend_cap_usd: null } }) as any)
+    render(<ProviderSettings />)
+    fireEvent.change(await screen.findByLabelText('Model'), { target: { value: 'openai/gpt-6-luna' } })
+    fireEvent.change(screen.getByLabelText('Model'), { target: { value: 'typesafe/jev-1.13' } })
+    expect(screen.getByLabelText('Spend cap (USD per pass)')).toHaveValue(null)
+})
+
+it('the local default model is marked not recommended, linking to EVALUATION', async () => {
+    jest.mocked(getProviderSettings).mockResolvedValue(loaded() as any)
+    render(<ProviderSettings />)
+    fireEvent.change(await screen.findByLabelText('Provider'), { target: { value: 'ollama' } })
+    expect(screen.getByRole('link', { name: 'not recommended' })).toHaveAttribute('href', expect.stringContaining('docs/EVALUATION.md'))
+})
+
+it('a stored row is shown as stored: its own limit, the key status only, an unvalidated label', async () => {
     jest.mocked(getProviderSettings).mockResolvedValue(loaded({ settings: STORED,
         keys: [{ name: 'api', updated_at: '2026-12-01T10:00:00.000Z' }] }) as any)
     render(<ProviderSettings />)
-    expect(await screen.findByLabelText('Requirements stage call cap')).toHaveValue(null)
-    expect(screen.getByLabelText('Triage limit (postings per pass)')).toHaveValue(50)
+    expect(await screen.findByLabelText('Postings read per pass')).toHaveValue(50)
     const api = screen.getByRole('group', { name: 'api key' })
     expect(within(api).getByText(/set 2026-12-01/)).toBeInTheDocument()
+    expect(within(api).getByText('Sent only to https://llm.example/v1.')).toBeInTheDocument()
     expect(within(api).getByLabelText('New api key')).toHaveValue('')
-    expect(within(screen.getByRole('group', { name: 'openrouter key' })).getByText('not set')).toBeInTheDocument()
-    expect(screen.getAllByRole('link', { name: 'unvalidated' })[0]).toHaveAttribute('href', expect.stringContaining('docs/EVALUATION.md'))
+    expect(screen.queryByRole('group', { name: 'openrouter key' })).toBeNull()
+    expect(screen.getByRole('link', { name: 'unvalidated' })).toBeInTheDocument()
 })
 
 it('a key is written, never read back: set sends the typed value once, then the field empties', async () => {
@@ -85,10 +168,10 @@ it('a key is written, never read back: set sends the typed value once, then the 
 
 it('a container worker is not offered the subscription CLIs', async () => {
     jest.mocked(getProviderSettings).mockResolvedValue(loaded({ settings: STORED, container: true, lastPass: { started_at: 'x',
-        requirements: { backend: 'api', model: 'm-1' }, triage: { backend: 'openrouter-native' } } }) as any)
+        triage: { backend: 'api', model: 'm-1' } } }) as any)
     render(<ProviderSettings />)
-    await screen.findByLabelText('Default provider')
-    expect(options('Default provider')).toEqual(['', 'ollama', 'api'])
+    await screen.findByLabelText('Provider')
+    expect(options('Provider')).toEqual(['', 'openrouter', 'api', 'ollama'])
     expect(screen.getByText(/http:\/\/host\.docker\.internal:11434/)).toBeInTheDocument()
 })
 
@@ -96,23 +179,21 @@ it('a saved subscription CLI stays for a container worker, marked', async () => 
     jest.mocked(getProviderSettings).mockResolvedValue(loaded({ settings: { ...STORED, provider_backend: 'codex' },
         container: true }) as any)
     render(<ProviderSettings />)
-    const select = await screen.findByLabelText('Default provider')
-    expect(options('Default provider')).toEqual(['', 'ollama', 'codex', 'api'])
+    const select = await screen.findByLabelText('Provider')
+    expect(options('Provider')).toEqual(['', 'openrouter', 'api', 'codex', 'ollama'])
     expect(within(select).getByRole('option', { name: 'codex (native deploy only)' })).toBeInTheDocument()
-    expect(options('Requirements stage provider')).toEqual(['', 'ollama', 'api'])
 })
 
-it('test connection asks the worker and shows each stage, a wrong key as provider_auth', async () => {
+it('test connection asks the worker and shows its answer, a wrong key as provider_auth', async () => {
     jest.useFakeTimers()
     try {
         jest.mocked(getProviderSettings).mockResolvedValue(loaded({ settings: STORED }) as any)
         jest.mocked(requestConnectionTest).mockResolvedValue({ id: 3 })
-        jest.mocked(getConnectionTest).mockResolvedValueOnce({ finished: false, claimed: false, results: null })
-            // Claimed, the provider calls still running: not a lost result.
-            .mockResolvedValueOnce({ finished: false, claimed: true, results: null })
-            .mockResolvedValueOnce({ finished: true, claimed: true, results: [
-                { stage: 'requirements', backend: 'api', model: 'm-1', ok: false, category: 'provider_auth', setting: null },
-                { stage: 'triage', backend: 'openrouter-native', model: null, ok: true, category: null, setting: null }] })
+        jest.mocked(getConnectionTest).mockResolvedValueOnce({ finished: false, claimed: false, result: null })
+            // Claimed, the provider call still running: not a lost result.
+            .mockResolvedValueOnce({ finished: false, claimed: true, result: null })
+            .mockResolvedValueOnce({ finished: true, claimed: true, result:
+                { backend: 'api', model: 'm-1', ok: false, category: 'provider_auth', setting: null } })
         render(<ProviderSettings />)
         fireEvent.click(await screen.findByRole('button', { name: 'Test connection' }))
         await act(async () => { await jest.advanceTimersByTimeAsync(4000) })
@@ -120,8 +201,7 @@ it('test connection asks the worker and shows each stage, a wrong key as provide
         expect(screen.getByRole('button', { name: 'Testing...' })).toBeDisabled()
         expect(screen.queryByText(/recorded no result/)).toBeNull()
         await act(async () => { await jest.advanceTimersByTimeAsync(2000) })
-        expect(await screen.findByText(/requirements: api m-1: provider_auth/)).toBeInTheDocument()
-        expect(screen.getByText(/triage: openrouter-native: ok/)).toBeInTheDocument()
+        expect(await screen.findByText('api m-1: provider_auth')).toBeInTheDocument()
         expect(getConnectionTest).toHaveBeenCalledWith(3)
     } finally {
         jest.useRealTimers()
@@ -137,7 +217,7 @@ it.each([
     try {
         jest.mocked(getProviderSettings).mockResolvedValue(loaded({ settings: STORED, container }) as any)
         jest.mocked(requestConnectionTest).mockResolvedValue({ id: 3 })
-        jest.mocked(getConnectionTest).mockResolvedValue({ finished: false, claimed, results: null })
+        jest.mocked(getConnectionTest).mockResolvedValue({ finished: false, claimed, result: null })
         render(<ProviderSettings />)
         fireEvent.click(await screen.findByRole('button', { name: 'Test connection' }))
         await act(async () => { await jest.advanceTimersByTimeAsync(118_000) })

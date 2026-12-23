@@ -7,6 +7,38 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **One AI provider, one model call per posting (#593)**: the requirements stage is rules alone
+  and free. Triage makes the only model call: it reads what the rules leave open (degree,
+  sponsorship and citizenship, clearance, salary, years) together with the preferences, and code
+  still decides every requirement. Settings asks for one provider, JEV (`openrouter-native`) or a
+  language model, instead of a default one and one per stage; the call cap and the workers are gone,
+  and the triage limit and spend cap sit under "Advanced". OpenRouter,
+  `codex` and `claude-code` each offer a list of models and take any other by name; `claude-code` takes
+  an effort too. The setup checklist asks for
+  requirements and preferences in one step. On 104 postings nobody had tuned on, JEV and
+  `gpt-5.6-luna` cut nothing wrongly on a requirement in three draws; JEV costs about USD 0.12 per
+  1000 postings, against 1.07 for the two providers before. The default local model, `qwen3.5:4b`,
+  cuts postings it should keep and is labelled not recommended (STAGES section 5.9). New results
+  carry `requirements-v5`; stored verdicts stay.
+  **Upgrading**: **the default provider becomes the only one, also for triage, and the verdicts it
+  gives are final**, so choose before the worker runs again:
+  1. Note the provider triage uses now (Settings, AI provider). Stop the stack
+     (`docker compose stop`, and a native worker) and back up `db/`.
+  2. Get this version. From a clone: `git pull`, then `docker compose build`; a native worker also
+     `(cd apps/web && npm ci)` and `python3 -m pip install -r requirements.txt` in `apps/worker`.
+     From a release: download its `docker-compose.yml` over the old one (SETUP).
+  3. The push refuses until you accept it: it deletes for good the settings of the provider per
+     stage, the call cap and the workers, and the columns `failed_attempts`, `failure_pending` and
+     `failure_candidate_hash` of `requirements_verdicts`. Run
+     `docker compose run --rm schema --accept-data-loss` (native: `npx prisma db push
+     --accept-data-loss` in `apps/web`). A database from before v2.0.0, or with a table
+     `watched_companies` or `worker_runs`, goes through its own steps first (SETUP, "Upgrading").
+  4. Start the web alone, `docker compose up -d web`. In Settings, AI provider, choose the provider
+     and check the limits under "Advanced": without the call cap, the triage limit is the only cap on
+     a metered provider other than `openrouter-native`. Stored keys stay.
+  5. `docker compose up -d`, or start the native worker.
+  A pass fails `settings_invalid` when no default provider was stored, or when a spend cap is
+  stored with one other than `openrouter-native`.
 - **OAuth sign-in verified live (#421)**: claude.ai and ChatGPT sign in by their vendor's client
   metadata document and the Gemini app by registration, and all three refresh their tokens on their
   own; SETUP states the Gemini app's one-app-per-hostname limit.

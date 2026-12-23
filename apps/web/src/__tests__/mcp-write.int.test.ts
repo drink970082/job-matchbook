@@ -468,13 +468,13 @@ async function withWorker<T>(reason: (row: { source: string; slug: string }) => 
 }
 
 test('set_source_settings changes the given settings only, and is audited as mcp (#554)', async () => {
-    await prisma.runtime_settings.create({ data: { id: 1, provider_backend: 'api', requirements_call_cap: 7, feeds_enabled: true,
+    await prisma.runtime_settings.create({ data: { id: 1, provider_backend: 'api', triage_limit: 7, feeds_enabled: true,
         feed_categories: '["Quant"]', browser_sources: false, pass_interval_hours: 6, updated_at: 'x' } })
     const set = await write('set_source_settings', { pass_interval_hours: 12 })
     expect(set.data).toEqual({ unchanged: false, operator_steps: [], source_settings: {
         feeds_enabled: true, feed_categories: ['Quant'], browser_sources: false, pass_interval_hours: 12 } })
     expect(await prisma.runtime_settings.findUnique({ where: { id: 1 } })).toMatchObject({ provider_backend: 'api',
-        requirements_call_cap: 7, feeds_enabled: true, feed_categories: '["Quant"]', browser_sources: false, pass_interval_hours: 12 })
+        triage_limit: 7, feeds_enabled: true, feed_categories: '["Quant"]', browser_sources: false, pass_interval_hours: 12 })
     const audits = await prisma.audit_log.findMany()
     expect(audits).toMatchObject([{ actor: 'mcp', action: 'update', entity: 'runtime_settings', entity_id: 1 }])
     expect(audits[0].payload).not.toContain('provider_backend')

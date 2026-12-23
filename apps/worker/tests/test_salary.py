@@ -1,12 +1,11 @@
 """The minimum-salary check against the posting's own text (#491): what a wrong or a right
-extraction may still cut. The synthetic cases are shared with tools/requirements_eval.py."""
+answer may still cut. The synthetic cases are shared with tools/requirements_eval.py."""
 import json
 from pathlib import Path
 
 import pytest
 
 from ats_worker.requirements import salary
-from ats_worker.requirements.engine import evaluate_requirements
 from ats_worker.requirements.location import names_a_place_outside_the_us
 
 LINES = (Path(__file__).parent / "fixtures" / "salary_cases.jsonl").read_text().splitlines()
@@ -15,13 +14,8 @@ AT = 160000   # the one minimum every case is made for
 
 
 def _cut(text, low=80000, top=95000, minimum=100000, location="Remote, US", title="Engineer"):
-    answer = {"minimum": low, "maximum": top, "period": "year", "currency": "USD", "pay": "base"}
-    out = evaluate_requirements(
-        {"job_title": title, "company_name": "X", "location": location, "description": text},
-        candidate={"min_base_salary": minimum},
-        extract=lambda _p, _s: {"requirements": {"salary": answer}})
-    assert ("salary" in out["requirements"]) or not out["disqualified"]
-    return out["disqualified"]
+    checked = salary.check_salary(low, top, minimum, f"{text}\n{title}", location)
+    return checked is not None and not checked[0]
 
 
 @pytest.mark.parametrize("case", CASES, ids=lambda c: f"{c['id']} {c['note']}")
@@ -29,12 +23,14 @@ def test_each_synthetic_case_does_what_its_kind_says(case):
     kind, top = case["id"][:-2], case["facts"]["salary_top"]
     at = dict(minimum=AT, location=case["location"], title=case["title"])
     if kind == "cut":
-        low = min(v for v, _ in salary._figures(case["excerpt"]) if v >= 15000)
-        assert top < AT and _cut(case["excerpt"], low, top, **at) is True
+        # A table with no "-" between its columns offers no range: a miss, never a wrong cut.
+        cuts = [_cut(case["excerpt"], *r, **at) for r in salary.written_ranges(case["excerpt"])]
+        assert top < AT and any(cuts) is (case["id"] != "cut04")
     else:
         assert top is None or top >= AT
         # A model that answers `misread` cuts only where the code has nothing to hold against it.
-        assert _cut(case["excerpt"], *case["misread"], **at) is (kind == "model")
+        if tuple(case["misread"]) in salary.written_ranges(case["excerpt"]):
+            assert _cut(case["excerpt"], *case["misread"], **at) is (kind == "model")
         assert case["text_guard"] is (kind == "keep")
 
 
@@ -186,3 +182,18 @@ def test_a_figure_too_small_for_a_year_keeps():
 @pytest.mark.parametrize("run", ["9" * 400, "9" * 5000, "1," + ",".join(["999"] * 3000), "$" + "9" * 400 + "k"], ids=["400", "5000", "grouped", "dollar-k"])
 def test_an_endless_run_of_digits_is_no_figure_and_raises_nothing(run):
     assert _cut(f"{RANGE}. {run}") is True
+
+
+@pytest.mark.parametrize("text,ranges", [
+    ("Salary: $80,000 - $95,000", [(80000, 95000)]), ("80k-95k USD", [(80000, 95000)]),
+    ("Remote: $80,000 to $95,000. SF: $100,000 to $125,000", [(80000, 95000), (100000, 125000)]),
+    ("$80,000 - $95,000, again $80,000 - $95,000", [(80000, 95000)]),
+    ("Pay: $38 - $45 per hour", []), ("Up to $95,000", []), ("Founded 2015 - 2020", []),
+    ("We raised $20,000,000 - $30,000,000", []), ("", [])])
+def test_the_ranges_a_model_may_choose_from_are_the_written_ones(text, ranges):
+    assert salary.written_ranges(text) == ranges
+
+
+def test_the_number_of_ranges_to_choose_from_is_bounded():
+    text = "\n".join(f"Level {n}: ${n + 50},000 - ${n + 60},000" for n in range(40))
+    assert len(salary.written_ranges(text)) == salary.MAX_RANGES

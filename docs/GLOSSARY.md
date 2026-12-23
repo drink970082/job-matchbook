@@ -37,24 +37,22 @@ it, or list it under "Not yet renamed" with the issue that will.
   both kinds of row as context.
 - **requirement**: a fact the candidate cannot change: location, work authorization and
   sponsorship, degree, clearance, years of experience; or a limit the user sets: the minimum
-  salary. The requirements stage checks all but the years: the triage stage cuts on those.
+  salary. Code compares each with what the posting states; what needs reading is read in triage's call.
 - **preference**: what the candidate wants: target roles, what they are open to, what they
   are not interested in.
-- **requirements stage**: cuts a stored posting that fails a requirement. Facts are
-  extracted from the posting text; code decides.
-- **triage stage**: a keep or cut judgment against the preferences and the maximum required
-  years.
+- **requirements stage**: cuts a stored posting that code alone can see fails a requirement. It
+  calls no model.
+- **triage stage**: the one model call a posting gets, and the keep or cut that follows: the
+  requirements that need reading, the maximum required years and the preferences.
 - **maximum required years**: the most years of experience a posting may require, as the user
   states it (`max_required_years`). Unset is no experience cut; 0 cuts every posting that
   requires any.
 - **minimum salary**: the lowest annual base salary in USD the user accepts (`min_base_salary`).
   Unset is no salary check. It cuts only a posting that states an annual base pay range in USD
   whose top is below it.
-- **provider**: the model service a stage calls. JEV is a triage provider.
-- **default provider**: the provider both stages use unless a stage has its own.
-- **call cap**: the most provider calls the requirements stage makes in one pass. Unset is
-  no cap.
-- **spend cap**: the most a pass spends on the triage provider, in dollars. Unset is no cap.
+- **provider**: the one model service the user sets, which triage calls: JEV, a model that only
+  picks among given answers, or a language model.
+- **spend cap**: the most a pass spends on the provider, in dollars. Unset is no cap.
 - **verdict**: what a stage stores for one posting: its decision and its reasons. Never a
   score and never an order.
 - **cut**: a stored posting eliminated by the requirements stage, the triage stage or the
@@ -64,8 +62,8 @@ it, or list it under "Not yet renamed" with the issue that will.
   own cut held it there, it returns to the product's verdict.
 - **override**: the human's stored decision over the product's verdict: `kept` or `cut`. A cut
   the human makes stores one; a rescue stores one, or removes the human's own cut.
-- **confirmation**: the user accepting the candidate profile. It needs a default provider. Before
-  it nothing is cut and no model stage runs.
+- **confirmation**: the user accepting the candidate profile. It needs a provider. Before
+  it nothing is cut and no model is called.
 
 ## State
 
@@ -82,8 +80,8 @@ application is in no state.
   product learns of it. A posting triage gave up on is kept with the reason `triage_given_up`.
   - **given up**: a stage's outcome on a posting it failed on for good. Triage: the request
     is too large, or three counted attempts failed; the posting is kept. The requirements
-    stage: three counted attempts failed; only the deterministic checks decide, the reason
-    `requirements_given_up` says no model checked the requirements, and triage judges it.
+    stage: its checks failed on the posting; triage still judges it, and the reason
+    `requirements_given_up` says that not every requirement was checked.
     Never a provider outage.
 - **cut**: see above.
 - **closed**: the source no longer lists it.

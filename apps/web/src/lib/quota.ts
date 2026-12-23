@@ -2,9 +2,9 @@ import { promises as fs } from 'node:fs'
 import path from 'node:path'
 import { prisma } from '@/lib/db'
 import { parseObject } from '@/lib/pass-record'
-import { subscriptionBackends } from '@/lib/provider-settings'
+import { SUBSCRIPTION_BACKENDS } from '@/lib/provider-settings'
 
-// The quota snapshots of the subscriptions the stored settings use. The worker's capture
+// The quota snapshot of the subscription the stored provider uses, if it is one. The worker's capture
 // (ats_worker/usage.py) is the only writer of the file: one entry per backend, each with its
 // own `as_of`. See docs/SPEC.md section 7.2.
 
@@ -36,12 +36,11 @@ function snapshot(backend: string, entry: unknown) {
 
 export async function quotaSnapshots() {
     const [row, raw] = await Promise.all([
-        prisma.runtime_settings.findUnique({ where: { id: 1 },
-            select: { provider_backend: true, requirements_backend: true, triage_backend: true } }),
+        prisma.runtime_settings.findUnique({ where: { id: 1 }, select: { provider_backend: true } }),
         fs.readFile(usageFilePath(), 'utf-8').catch(() => ''), // no capture has run yet
     ])
     const stored = parseObject(raw) // {} for a missing, cut-off or broken file
-    return subscriptionBackends(row).map((b) => snapshot(b, stored[b]))
+    return SUBSCRIPTION_BACKENDS.filter((b) => b === row?.provider_backend).map((b) => snapshot(b, stored[b]))
 }
 
 // The subscriptions the worker found logged out.

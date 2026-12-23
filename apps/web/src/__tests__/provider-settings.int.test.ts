@@ -33,36 +33,36 @@ test('set, replace and clear a key; each audit row carries the name and the acti
         { action: 'remove', payload: '{"name":"api"}' }])
 })
 
-test('changing a provider base URL clears its key in the same write; keeping the URL keeps it', async () => {
-    await saveProviderSettings({ ...API, triage_backend: 'openrouter-native' })
+test('changing the provider base URL clears its key in the same write; keeping the URL keeps it', async () => {
+    await saveProviderSettings(API)
     await setProviderKey('api', SENTINEL)
     await setProviderKey('openrouter', SENTINEL)
     // Another field changes, the URL does not: both keys stay.
-    expect(await saveProviderSettings({ ...API, provider_model: 'm-2', triage_backend: 'openrouter-native' }))
-        .toEqual({ success: true, data: { unchanged: false, keysCleared: [] } })
+    expect(await saveProviderSettings({ ...API, provider_model: 'm-2' }))
+        .toEqual({ success: true, data: { unchanged: false, keyCleared: false } })
     expect((await keys()).map((k) => k.name)).toEqual(['api', 'openrouter'])
     // The api provider moves: its key goes, OpenRouter's stays.
-    expect(await saveProviderSettings({ ...API, provider_base_url: 'https://elsewhere.example/v1', triage_backend: 'openrouter-native' }))
-        .toEqual({ success: true, data: { unchanged: false, keysCleared: ['api'] } })
+    expect(await saveProviderSettings({ ...API, provider_base_url: 'https://elsewhere.example/v1' }))
+        .toEqual({ success: true, data: { unchanged: false, keyCleared: true } })
     expect((await keys()).map((k) => k.name)).toEqual(['openrouter'])
     expect((await keyAudits()).at(-1)).toEqual({ action: 'remove', payload: '{"name":"api","reason":"base_url_changed"}' })
 })
 
-test('a stage with no provider of its own and an empty cap are stored as NULL', async () => {
-    await saveProviderSettings({ provider_backend: 'codex', requirements_backend: '', requirements_call_cap: '', triage_limit: '300' })
+test('an empty cap is stored as NULL', async () => {
+    await saveProviderSettings({ provider_backend: 'openrouter-native', triage_limit: '300', triage_spend_cap_usd: '' })
     expect(await prisma.runtime_settings.findUnique({ where: { id: 1 } })).toMatchObject({
-        provider_backend: 'codex', requirements_backend: null, triage_backend: null, requirements_call_cap: null, triage_limit: 300 })
+        provider_backend: 'openrouter-native', triage_limit: 300, triage_spend_cap_usd: null })
 })
 
 test('a stored key appears in no web read, MCP read or audit row', async () => {
     process.env.ATS_API_KEY_READ = 'read-key-0123456789'
-    await saveProviderSettings({ ...API, triage_backend: 'openrouter-native' })
+    await saveProviderSettings(API)
     await setProviderKey('api', SENTINEL)
     await setProviderKey('openrouter', SENTINEL)
-    await saveProviderSettings({ ...API, provider_base_url: 'https://elsewhere.example/v1', triage_backend: 'openrouter-native' })
+    await saveProviderSettings({ ...API, provider_base_url: 'https://elsewhere.example/v1' })
     const { id } = await requestConnectionTest()
-    await prisma.connection_tests.update({ where: { id }, data: { finished_at: 'x', result_json: JSON.stringify([
-        { stage: 'requirements', backend: 'api', model: 'm-1', ok: false, category: 'provider_auth' }]) } })
+    await prisma.connection_tests.update({ where: { id }, data: { finished_at: 'x', result_json: JSON.stringify(
+        { backend: 'api', model: 'm-1', ok: false, category: 'provider_auth' }) } })
     const mcp = await handleMcpRequest(new Request('http://127.0.0.1:3001/mcp', { method: 'POST',
         headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream',
             authorization: 'Bearer read-key-0123456789' },

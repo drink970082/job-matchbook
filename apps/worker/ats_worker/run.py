@@ -29,7 +29,6 @@ from .feed import embedded_gh, simplify
 from .lock import PassInProgress, pass_lock
 from .polls import _start_check_loop, answer_board_checks, answer_connection_tests, answer_pass_requests
 from .providers import PROVIDERS, make_extractor
-from .requirements import evaluate_requirements
 from .requirements.errors import ModelResponseError, provider_failure_category
 from .schedule import (NO_WORK_FAILURES, UnusableStoredTime, _run_scheduler, first_fetch_owed,
                        interval_start, last_counted_start, next_pass_at, pass_due, pass_interval,
@@ -50,7 +49,7 @@ def _watch_login(extract, backend: str, logins: dict):
     `logins[backend]`: True after an answer, False after a failure for the login. The last
     word stands; any other failure says nothing, nor does a 403, which can be about the plan.
     Any other provider's is returned as it is."""
-    if extract is None or not PROVIDERS[backend].quota:
+    if not PROVIDERS[backend].quota:
         return extract
 
     def watched(*args, **kwargs):
@@ -132,7 +131,7 @@ def run_once(*, db_path, settings: settings_mod.Settings | None = None,
     only a posting still waiting for triage, when it changed a requirement (#470). A posting stays in progress until triage judges it or fails for good on it
     (#317); a pass on which triage cannot run leaves it waiting, counted in the pass record."""
     conn = db.connect(db_path)
-    run_id = uncaptured = None
+    run_id = None
     try:
         # Before the first write: never run against a schema this worker does not write.
         problem = db.schema_problem(conn)
@@ -145,7 +144,7 @@ def run_once(*, db_path, settings: settings_mod.Settings | None = None,
         # still `running` abandoned (a killed pass). The config is recorded in full once
         # settings and profile are resolved.
         run_id = db.start_pass(conn, now=now, trigger=trigger,
-                               config=_pass_config(None, requirements=None, triage=None))
+                               config=_pass_config(None, triage=None))
         if on_start is not None:
             try:
                 on_start(run_id)
@@ -157,15 +156,9 @@ def run_once(*, db_path, settings: settings_mod.Settings | None = None,
         for name in st.uncapped:
             print(f"[settings] WARNING {name} is unset: a metered provider runs with no "
                   "cap this pass (set the cap in the web)")
-        req = st.requirements
-        requirements_cfg = None if req is None else {
-            "backend": req.backend, "model": req.model, "effort": req.effort,
-            "limit": st.requirements_call_cap, "workers": st.requirements_workers}
-        tri = st.triage
-        native = tri is not None and tri.backend == settings_mod.OPENROUTER_NATIVE
-        triage_cfg = None if tri is None else {
-            "backend": "openrouter-native" if native else "extract",
-            **({} if native else {"provider": tri.backend, "model": tri.model}),
+        provider = st.provider
+        triage_cfg = None if provider is None else {
+            "backend": provider.backend, "model": provider.model, "effort": provider.effort,
             "limit": st.triage_limit,
             "max_usd": None if st.triage_spend_cap_usd is None else str(st.triage_spend_cap_usd)}
         # The candidate profile, read once above: its search scope filters fetch, its
@@ -183,8 +176,7 @@ def run_once(*, db_path, settings: settings_mod.Settings | None = None,
         # gate and the stub gate get no candidate, so a posting in scope is stored in
         # progress whatever the requirements say. The scope above always applies.
         gate_candidate = candidate if confirmed else None
-        db.update_pass_config(conn, run_id, _pass_config(scope, requirements=requirements_cfg,
-                                                         triage=triage_cfg, settings=st))
+        db.update_pass_config(conn, run_id, _pass_config(scope, triage=triage_cfg, settings=st))
         counts: dict = {}
 
         def record(stage: str, tally) -> None:
@@ -288,56 +280,35 @@ def run_once(*, db_path, settings: settings_mod.Settings | None = None,
             db.finish_pass(conn, run_id, now=_now(), counts=counts)
             return
 
-        # The provider keys, read here and only into this pass's per-stage env dicts,
-        # never os.environ (the codex CLI inherits it) and never the pass record.
-        secrets = _read_secrets(conn)
-        logins: dict[str, bool] = {}
-        requirements_extract = _watch_login(make_extractor(
-            req.backend, env=settings_mod.stage_env(req, secrets), http=requests,
-            model=req.model, effort=req.effort), req.backend, logins)
-
-        def requirements_only_fn(posting):
-            return evaluate_requirements(posting, extract=requirements_extract,
-                                         candidate=candidate)
-
         record("requirements", pipeline.run_requirements(
-            conn, now=now, requirements_fn=requirements_only_fn, extract=requirements_extract,
-            candidate=candidate, backend=req.backend, model=req.model,
-            effort=req.effort, limit=st.requirements_call_cap,
-            requirements_workers=st.requirements_workers, clock=_now,
-            profile_version=version))
-        # One capture for each subscription, after the last stage that calls it: only a call
-        # renews the claude token, and only calls tell a logout from a token that ran out.
-        shared = tri is not None and tri.backend == req.backend
-        if shared:
-            uncaptured = req.backend
-        else:
-            _capture_quota(db_path, req.backend, logins.get(req.backend))
+            conn, now=now, candidate=candidate, profile_version=version))
         # Triage runs on every confirmed pass (#317). When it cannot (nothing in the profile
-        # to judge against, no key, a dead endpoint), the stage is skipped
-        # with its reason, and the postings it would judge wait, counted.
-        max_usd = (Decimal("Infinity") if st.triage_spend_cap_usd is None
-                   else st.triage_spend_cap_usd)
-        if tri is None:
-            print("[triage] no provider; skipping triage this pass")
-            triaged = {"skipped": "no_provider"}
-        elif native:
-            key = settings_mod.stage_env(tri, secrets).get("OPENROUTER_API_KEY", "")
-            triaged = _run_triage(conn, prof, key=key, limit=st.triage_limit,
-                               max_usd=max_usd, now=now)
-        else:
-            extract = requirements_extract if tri == req else _watch_login(make_extractor(
-                tri.backend, env=settings_mod.stage_env(tri, secrets), http=requests,
-                model=tri.model, effort=tri.effort), tri.backend, logins)
-            triaged = _run_triage_extract(
-                conn, prof, extract=extract, limit=st.triage_limit, now=now,
-                model=f"extract:{triage.EXTRACT_PROMPT_VERSION}:{tri.backend}:"
-                      f"{tri.model}:{tri.effort}:jd{triage.MAX_DESCRIPTION_CHARS}")
-        record("triage", _waiting(conn, triaged))
-        # A skipped triage stage used no provider; the requirements stage did use a shared one.
-        uncaptured = None
-        if shared or (tri is not None and "skipped" not in triaged):
-            _capture_quota(db_path, tri.backend, logins.get(tri.backend))
+        # to judge against, no key, a dead endpoint), the stage is skipped with its reason, and
+        # the postings it would judge wait, counted. The provider keys are read here and only
+        # into the provider's own env dict, never os.environ (the codex CLI inherits it) and
+        # never the pass record.
+        env = settings_mod.provider_env(provider, _read_secrets(conn))
+        logins: dict[str, bool] = {}
+        try:
+            if provider.backend == settings_mod.OPENROUTER_NATIVE:
+                triaged = _run_triage(
+                    conn, prof, key=env.get("OPENROUTER_API_KEY", ""), limit=st.triage_limit, now=now,
+                    max_usd=(Decimal("Infinity") if st.triage_spend_cap_usd is None
+                             else st.triage_spend_cap_usd))
+            else:
+                extract = _watch_login(make_extractor(
+                    provider.backend, env=env, http=requests, model=provider.model,
+                    effort=provider.effort), provider.backend, logins)
+                triaged = _run_triage_extract(
+                    conn, prof, extract=extract, limit=st.triage_limit, now=now,
+                    model=f"extract:{triage.EXTRACT_PROMPT_VERSION}:{provider.backend}:"
+                          f"{provider.model}:{provider.effort}:jd{triage.MAX_DESCRIPTION_CHARS}")
+            record("triage", _waiting(conn, triaged))
+        except Exception:
+            _capture_quota(db_path, provider.backend, logins.get(provider.backend))
+            raise
+        if "skipped" not in triaged:    # a skipped stage used no provider
+            _capture_quota(db_path, provider.backend, logins.get(provider.backend))
         db.finish_pass(conn, run_id, now=_now(), counts=counts)
     except BaseException as exc:
         if run_id is not None:
@@ -345,8 +316,6 @@ def run_once(*, db_path, settings: settings_mod.Settings | None = None,
                 db.fail_pass(conn, run_id, now=_now(), category=_pass_failure_category(exc))
             except Exception:  # noqa: BLE001 - the original error matters more
                 pass  # the row stays `running`; the next pass marks it abandoned
-        if uncaptured and isinstance(exc, Exception):       # triage raised; not on Ctrl-C
-            _capture_quota(db_path, uncaptured, logins.get(uncaptured))
         raise
     finally:
         pass_boundary(started=False)   # also when the pass died before run_expire said so
@@ -363,8 +332,7 @@ def _confirmed(prof) -> bool:
 def _resolve_settings(conn, prof) -> settings_mod.Settings:
     """The stored settings a pass under the profile `prof` runs on. Until the profile is
     confirmed the pass calls no model, so it needs no provider (#552)."""
-    return settings_mod.resolve(db.get_runtime_settings(conn), requirements=True, triage=True,
-                                provider_required=_confirmed(prof))
+    return settings_mod.resolve(db.get_runtime_settings(conn), provider_required=_confirmed(prof))
 
 
 def _pass_failure_category(exc: BaseException) -> str:
@@ -407,15 +375,15 @@ def _run_triage(conn, prof, *, key: str, limit: int | None, max_usd: Decimal, no
         return {"skipped": provider_failure_category(exc)}
     tally = pipeline.run_triage(
         conn, now=now, model=resolved, limit=limit, max_usd=max_usd, clock=_now,
-        profile_version=prof.version if prof else None,
-        candidate=prof.requirements_candidate() if prof else None,
+        profile_version=prof.version,
+        candidate=prof.requirements_candidate(),
         triage_fn=lambda posting: triage.judge(posting, inputs=inputs, post=client.post,
                                                resolved_model=resolved))
     return {**tally, "model": resolved}
 
 
 def _run_triage_extract(conn, prof, *, extract, limit: int | None, model: str, now: str) -> dict:
-    """`extract`: the packs through a requirements-stage provider. `model` names the
+    """`extract`: the questions to a language model. `model` names the
     backend, model and effort and is recorded on each verdict (provenance, never compared).
     The seam reports no cost: the triage limit is the only cap (unset = none)."""
     inputs = _triage_inputs(prof)
@@ -423,12 +391,11 @@ def _run_triage_extract(conn, prof, *, extract, limit: int | None, model: str, n
         return {"skipped": "no_profile"}
     if _context_too_large(inputs, extract=True):
         return {"skipped": "context_too_large"}
-    print(f"[triage] backend {model} (UNVALIDATED; no cost reported, the triage limit caps "
-          "postings)")
+    print(f"[triage] backend {model} (no cost reported, the triage limit caps postings)")
     tally = pipeline.run_triage(
         conn, now=now, model=model, limit=limit, max_usd=Decimal("Infinity"), clock=_now,
-        profile_version=prof.version if prof else None,
-        candidate=prof.requirements_candidate() if prof else None,
+        profile_version=prof.version,
+        candidate=prof.requirements_candidate(),
         triage_fn=lambda posting: triage.judge_extract(posting, inputs=inputs, extract=extract))
     return {**tally, "model": model}
 
@@ -445,14 +412,13 @@ def _context_too_large(inputs, *, extract: bool) -> bool:
 
 
 def _triage_inputs(prof):
-    """The triage inputs from the candidate profile, or None (logged, skipped `no_profile`)
-    when triage has nothing to judge against."""
-    texts = prof.triage_texts() if prof else None
-    if texts is None:
+    """What triage asks about, or None (logged, skipped `no_profile`) when the profile gives
+    it nothing to judge against."""
+    inputs = prof.triage_inputs()
+    if inputs is None:
         print("[triage] the candidate profile has no target role; skipping triage this pass, "
               "its postings wait (set one in Settings or with set_candidate_profile)")
-        return None
-    return triage.inputs_from_texts(texts)
+    return inputs
 
 
 def _record_startup_failure(conn, db_path, exc: BaseException) -> None:
@@ -472,7 +438,7 @@ def _record_startup_failure(conn, db_path, exc: BaseException) -> None:
                       flush=True)
                 return
             run_id = db.start_pass(conn, now=_now(),
-                                   config=_pass_config(None, requirements=None, triage=None))
+                                   config=_pass_config(None, triage=None))
             db.fail_pass(conn, run_id, now=_now(), category=category)
     except Exception as rec:  # noqa: BLE001 - the startup error is the one to raise
         print(f"[startup] the failure was not recorded in the pass record: {rec}", flush=True)
@@ -493,8 +459,7 @@ def _no_work_failure_recorded(conn) -> str | None:
     return None
 
 
-def _pass_config(scope, *, requirements: dict | None, triage: dict | None,
-                 settings=None) -> dict:
+def _pass_config(scope, *, triage: dict | None, settings=None) -> dict:
     """The effective runtime config a pass records (pass_records.config_json). Built
     from an explicit allowlist of non-secret values: no env value, key or base URL ever
     lands here. `scope` is the candidate profile the pass runs under, or None before the
@@ -504,9 +469,9 @@ def _pass_config(scope, *, requirements: dict | None, triage: dict | None,
     if settings is None:
         # `container` is known before anything resolves: a pass that fails on its settings
         # still tells the web not to offer a subscription CLI to a container worker.
-        return {"requirements": requirements, "triage": triage, "feeds": None, "browser_sources": None,
+        return {"triage": triage, "feeds": None, "browser_sources": None,
                 "max_age_days": None, "schedule_hours": None, "container": in_container()}
-    return {"requirements": requirements, "triage": triage,
+    return {"triage": triage,
             "feeds": [f.name for f in settings.feeds if f.enabled],
             "browser_sources": settings.browser_sources,
             # Whether browser boards can run here: the web warns when browser sources are
@@ -516,7 +481,7 @@ def _pass_config(scope, *, requirements: dict | None, triage: dict | None,
             # The pass interval: the web judges an overlong `running` row against it.
             "schedule_hours": settings.pass_interval_hours,
             "container": in_container(),
-            # The caps a metered stage ran without.
+            # The caps a metered provider ran without.
             "uncapped": list(settings.uncapped)}
 
 
@@ -542,10 +507,10 @@ def in_container() -> bool:
     return stealth.in_container()
 
 
-def check_providers(db_path, *, http=requests, build=None) -> list[dict]:
-    """Test connection (#253): one minimal call per stage under the settings a pass
-    would resolve, through the adapter a pass builds (`make_extractor`, or the
-    OpenRouter transport for `openrouter-native`) and with the key a pass would send."""
+def check_provider(db_path, *, http=requests, build=None) -> dict:
+    """Test connection (#253): one minimal call under the settings a pass would resolve,
+    through the adapter a pass builds (`make_extractor`, or the OpenRouter transport for
+    `openrouter-native`) and with the key a pass would send."""
     conn = db.connect(db_path)
     try:
         row = db.get_runtime_settings(conn)
@@ -554,29 +519,29 @@ def check_providers(db_path, *, http=requests, build=None) -> list[dict]:
         conn.close()
     build = build or make_extractor
 
-    def call(_stage, provider):
+    def call(provider):
+        env = settings_mod.provider_env(provider, secrets)
         if provider.backend == settings_mod.OPENROUTER_NATIVE:
-            key = settings_mod.stage_env(provider, secrets).get("OPENROUTER_API_KEY", "")
+            key = env.get("OPENROUTER_API_KEY", "")
             if not key:
                 raise ModelResponseError("no OpenRouter key", category="provider_auth")
             client = triage.OpenRouterClient(http, key)
             client.check_key()
             client.resolve_model()
             return
-        extract = build(provider.backend, env=settings_mod.stage_env(provider, secrets),
-                        http=http, model=provider.model, effort=provider.effort)
+        extract = build(provider.backend, env=env, http=http, model=provider.model,
+                        effort=provider.effort)
         extract(provider_check.PROMPT, provider_check.SCHEMA)
 
     return provider_check.check(row, call=call)
 
 
-def _print_check(rows) -> bool:
-    """`--test-connection`'s report; True when every stage is ok."""
-    for r in rows:
-        status = "ok" if r["ok"] else r["category"]
-        what = r.get("setting") or f"{r['backend']} {r['model'] or '(default model)'}"
-        print(f"  [{'ok' if r['ok'] else 'no'}] {r['stage']}: {what}: {status}")
-    return all(r["ok"] for r in rows)
+def _print_check(r: dict) -> bool:
+    """`--test-connection`'s report; True when the provider is ok."""
+    status = "ok" if r["ok"] else r["category"]
+    what = r.get("setting") or f"{r['backend']} {r['model'] or '(default model)'}"
+    print(f"  [{'ok' if r['ok'] else 'no'}] {what}: {status}")
+    return r["ok"]
 
 
 def _clock() -> float:
@@ -603,8 +568,8 @@ def main(argv=None) -> None:
                              "is due, then one every interval from there")
     parser.add_argument("--test-connection", action="store_true",
                         help="check the providers a pass would use (stored in the web) "
-                             "with one minimal call per stage, print ok or a closed "
-                             "category per stage, and exit (non-zero on a failure). "
+                             "with one minimal call, print ok or a closed "
+                             "category, and exit (non-zero on a failure). "
                              "Makes real provider calls")
     parser.add_argument("--env", default=".env")
     parser.add_argument("--db", default=os.environ.get("DB_PATH") or env_file.get("DB_PATH"),
@@ -641,8 +606,8 @@ def main(argv=None) -> None:
                      "the schedule. For a single pass that exits, use --once alone.")
 
     if args.test_connection:
-        print("test connection: one minimal call per stage")
-        if not _print_check(check_providers(args.db)):
+        print("test connection: one minimal call")
+        if not _print_check(check_provider(args.db)):
             raise SystemExit(1)
         return
 
@@ -850,7 +815,7 @@ def main(argv=None) -> None:
     # within seconds, beside the pass schedule (a pass need not be running), each on its
     # own thread so a slow board never holds a connection test.
     _start_check_loop(lambda: answer_connection_tests(
-        args.db, check=lambda: check_providers(args.db)))
+        args.db, check=lambda: check_provider(args.db)))
     _start_check_loop(lambda: answer_board_checks(args.db))
     _start_check_loop(lambda: answer_pass_requests(args.db, start=start_requested))
 

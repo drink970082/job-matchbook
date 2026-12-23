@@ -1,10 +1,11 @@
 // A kept or cut posting's reason (docs/GLOSSARY.md "reason"), derived here and nowhere
-// else: which stage decided, and from what it stored. The human's override decides when
-// there is one (its own text); a cut with a disqualifying requirements result is the
-// requirements stage's (the checks it failed, and their notes as text); any other kept or cut posting is triage's
-// (its reason codes, `triage_given_up` when it gave up), after `requirements_given_up` when no
-// model checked its requirements (#471). In progress, closed and no state have no reason. The
-// intake funnel counts each cut under its `by`.
+// else: what decided, and from what was stored. The human's override decides when
+// there is one (its own text); a cut with a disqualifying requirements result is by
+// `requirements`, whether the rules alone or triage's answers settled it (the checks it failed,
+// and their notes as text); any other kept or cut posting is triage's (its reason codes,
+// `triage_given_up` when it gave up), after `requirements_given_up` when its requirements were not
+// all checked (#471). In progress, closed and no state have no reason. The intake funnel counts
+// each cut under its `by`.
 
 export interface PostingReason {
     by: 'requirements' | 'triage' | 'human'
@@ -27,7 +28,7 @@ export function disqualified(raw: string | null): boolean {
     try { return JSON.parse(raw ?? '')?.disqualified === true } catch { return false }
 }
 
-// The requirements stage gave up on the posting: only the deterministic checks ran.
+// The requirement checks gave up on the posting: not all of them ran.
 function requirementsGivenUp(raw: string | null): boolean {
     try { return JSON.parse(raw ?? '')?.given_up === true } catch { return false }
 }

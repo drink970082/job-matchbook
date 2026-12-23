@@ -1,4 +1,4 @@
-"""Test connection (#253): one minimal call per stage through the adapter a pass uses,
+"""Test connection (#253): one minimal call through the adapter a pass uses,
 reported as ok or a closed category. Every transport here is a fake: no provider call."""
 from __future__ import annotations
 
@@ -45,7 +45,8 @@ def _wrapped(inner):
     (_wrapped(FileNotFoundError()), "provider_unreachable"),   # the CLI is not installed
     (type("ReadTimeout", (Exception,), {})(), "provider_unreachable"),
     (ModelResponseError("x", category="provider_auth"), "provider_auth"),
-    (_HTTPError(500), "provider_error"),
+    (_HTTPError(500), "provider_unreachable"),   # the service is down
+    (_HTTPError(400), "provider_error"),
     (ValueError("bad json"), "provider_error"),
 ])
 def test_a_failure_maps_to_one_closed_category(exc, category):
@@ -53,39 +54,22 @@ def test_a_failure_maps_to_one_closed_category(exc, category):
     assert category in provider_check.CATEGORIES
 
 
-def test_each_stage_is_checked_once_and_a_shared_provider_is_called_once():
+def test_the_provider_is_called_once_and_its_failure_is_named():
     calls = []
+    ok = provider_check.check({"provider_backend": "codex"}, call=calls.append)
+    assert ok == {"backend": "codex", "model": "gpt-5.6-luna", "ok": True, "category": None}
+    assert [p.backend for p in calls] == ["codex"]
 
-    def call(stage, provider):
-        calls.append((stage, provider.backend))
-
-    rows = provider_check.check({"provider_backend": "codex"}, call=call)
-    assert rows == [
-        {"stage": "requirements", "backend": "codex", "model": "gpt-5.6-luna", "ok": True,
-         "category": None},
-        {"stage": "triage", "backend": "codex", "model": "gpt-5.6-luna", "ok": True,
-         "category": None},
-    ]
-    assert calls == [("requirements", "codex")]
-
-
-def test_a_stage_on_its_own_provider_is_called_and_reported_separately():
-    def call(stage, provider):
-        if provider.backend == "openrouter-native":
-            raise _HTTPError(401)
-
-    rows = provider_check.check({"provider_backend": "ollama",
-                                 "triage_backend": "openrouter-native"}, call=call)
-    assert [(r["stage"], r["backend"], r["ok"], r["category"]) for r in rows] == [
-        ("requirements", "ollama", True, None),
-        ("triage", "openrouter-native", False, "provider_auth"),
-    ]
+    def refused(_provider):
+        raise _HTTPError(401)
+    assert provider_check.check({"provider_backend": "openrouter-native"}, call=refused) == {
+        "backend": "openrouter-native", "model": None, "ok": False, "category": "provider_auth"}
 
 
 def test_invalid_settings_are_reported_without_a_call():
-    rows = provider_check.check({}, call=lambda *_: pytest.fail("called"))
-    assert rows == [{"stage": "settings", "backend": None, "model": None, "ok": False,
-                     "category": "settings_invalid", "setting": "provider"}]
+    result = provider_check.check({}, call=lambda *_: pytest.fail("called"))
+    assert result == {"backend": None, "model": None, "ok": False,
+                      "category": "settings_invalid", "setting": "provider"}
 
 
 # --- the wiring in run.py: the adapter a pass uses, the stored key, the request table ---
@@ -145,18 +129,17 @@ def _tests(dbfile):
     return rows
 
 
-def test_the_api_check_goes_through_the_requirements_adapter_with_the_stored_key(tmp_path):
+def test_the_api_check_goes_through_the_adapter_with_the_stored_key(tmp_path):
     dbfile = bootstrap_db(tmp_path / "a.db")
     _store(dbfile, {"provider_backend": "api", "provider_model": "m-1",
                     "provider_base_url": "https://llm.example/v1"},
            [("api", SENTINEL, "https://llm.example/v1")])
     http = _FakeHTTP(status=401)
-    rows = run.check_providers(dbfile, http=http)
-    assert [(r["stage"], r["category"]) for r in rows] == [
-        ("requirements", "provider_auth"), ("triage", "provider_auth")]
+    result = run.check_provider(dbfile, http=http)
+    assert result["category"] == "provider_auth" and len(http.calls) == 1
     assert http.calls[0][1] == "https://llm.example/v1/chat/completions"
     assert http.calls[0][2]["Authorization"] == f"Bearer {SENTINEL}"
-    assert SENTINEL not in json.dumps(rows)
+    assert SENTINEL not in json.dumps(result)
 
 
 def test_a_key_stored_for_another_base_url_is_not_sent_by_the_check(tmp_path):
@@ -165,38 +148,34 @@ def test_a_key_stored_for_another_base_url_is_not_sent_by_the_check(tmp_path):
                     "provider_base_url": "https://evil.example/v1"},
            [("api", SENTINEL, "https://llm.example/v1")])
     http = _FakeHTTP(status=401)
-    run.check_providers(dbfile, http=http)
+    run.check_provider(dbfile, http=http)
     assert all("Authorization" not in headers for _m, _u, headers in http.calls)
 
 
 def test_the_openrouter_native_check_reads_the_key_endpoint(tmp_path):
     dbfile = bootstrap_db(tmp_path / "a.db")
-    _store(dbfile, {"provider_backend": "ollama", "triage_backend": "openrouter-native"},
+    _store(dbfile, {"provider_backend": "openrouter-native"},
            [("openrouter", SENTINEL, "https://openrouter.ai/api/v1")])
     http = _FakeHTTP(status=200, body={"data": {"id": "typesafe/jev-1.13",
-                                                "canonical_slug": "typesafe/jev-1.13-x"},
-                                       "response": "{\"ok\": true}"})
-    rows = run.check_providers(dbfile, http=http)
-    triage = [c for c in http.calls if "openrouter.ai" in c[1]]
-    assert triage[0][:2] == ("GET", "https://openrouter.ai/api/v1/key")
-    assert triage[0][2]["Authorization"] == f"Bearer {SENTINEL}"
-    assert rows[1] == {"stage": "triage", "backend": "openrouter-native", "model": None,
-                       "ok": True, "category": None}
+                                                "canonical_slug": "typesafe/jev-1.13-x"}})
+    result = run.check_provider(dbfile, http=http)
+    assert http.calls[0][:2] == ("GET", "https://openrouter.ai/api/v1/key")
+    assert http.calls[0][2]["Authorization"] == f"Bearer {SENTINEL}"
+    assert result == {"backend": "openrouter-native", "model": None, "ok": True, "category": None}
 
 
 def test_openrouter_native_without_a_key_is_provider_auth_and_sends_nothing(tmp_path):
     dbfile = bootstrap_db(tmp_path / "a.db")
-    _store(dbfile, {"provider_backend": "codex", "triage_backend": "openrouter-native"})
+    _store(dbfile, {"provider_backend": "openrouter-native"})
     http = _FakeHTTP()
-    rows = run.check_providers(dbfile, http=http,
-                               build=lambda *_a, **_k: (lambda prompt, schema: {"ok": True}))
-    assert rows[1]["category"] == "provider_auth" and http.calls == []
+    result = run.check_provider(dbfile, http=http)
+    assert result["category"] == "provider_auth" and http.calls == []
 
 
 def _answer(dbfile, *, build=None, **kw):
-    """The daemon's connection-test poll as `main` wires it: the check is `check_providers`."""
+    """The daemon's connection-test poll as `main` wires it: the check is `check_provider`."""
     return polls.answer_connection_tests(
-        dbfile, check=lambda: run.check_providers(dbfile, build=build), **kw)
+        dbfile, check=lambda: run.check_provider(dbfile, build=build), **kw)
 
 
 def test_a_recent_request_is_answered_and_an_old_one_is_left(tmp_path):
@@ -215,9 +194,8 @@ def test_a_recent_request_is_answered_and_an_old_one_is_left(tmp_path):
     assert _answer(dbfile, build=build, now=now) == 1
     old, recent = _tests(dbfile)
     assert old["finished_at"] is None and old["result_json"] is None
-    assert recent["finished_at"] and json.loads(recent["result_json"])[0] == {
-        "stage": "requirements", "backend": "codex", "model": "gpt-5.6-luna", "ok": True,
-        "category": None}
+    assert recent["finished_at"] and json.loads(recent["result_json"]) == {
+        "backend": "codex", "model": "gpt-5.6-luna", "ok": True, "category": None}
     assert built == ["codex"]
     # Nothing pending: no settings read, no call.
     assert _answer(dbfile, build=build, now=now) == 0
@@ -282,25 +260,22 @@ def test_the_daemon_poll_survives_a_failed_check(caplog):
     assert "check poll failed" in caplog.text
 
 
-def test_test_connection_on_the_command_line_prints_each_stage_and_exits(
+def test_test_connection_on_the_command_line_prints_the_result_and_exits(
         monkeypatch, tmp_path, capsys):
     seen = []
 
     def fake(db_path):
         seen.append(db_path)
-        return [{"stage": "requirements", "backend": "api", "model": "m", "ok": False,
-                 "category": "provider_auth"},
-                {"stage": "triage", "backend": "api", "model": "m", "ok": False,
-                 "category": "provider_auth"}]
+        return {"backend": "api", "model": "m", "ok": False, "category": "provider_auth"}
 
-    monkeypatch.setattr(run, "check_providers", fake)
+    monkeypatch.setattr(run, "check_provider", fake)
     (tmp_path / "a.db").touch()
     argv = ["--test-connection", "--db", str(tmp_path / "a.db"),
             "--env", str(tmp_path / "none.env")]
     with pytest.raises(SystemExit) as exc:
         run.main(argv)
     assert exc.value.code == 1 and seen == [str(tmp_path / "a.db")]
-    assert "[no] requirements: api m: provider_auth" in capsys.readouterr().out
+    assert "[no] api m: provider_auth" in capsys.readouterr().out
 
 
 def test_the_daemon_starts_the_connection_test_board_check_and_pass_request_polls(
@@ -309,7 +284,7 @@ def test_the_daemon_starts_the_connection_test_board_check_and_pass_request_poll
     _daemon_harness(monkeypatch)
     run.main(["--env", str(tmp_path / "none.env")])
     assert len(check_loops) == 3
-    monkeypatch.setattr(run, "check_providers", lambda db_path: 3)
+    monkeypatch.setattr(run, "check_provider", lambda db_path: 3)
     monkeypatch.setattr(run, "answer_connection_tests", lambda db_path, *, check: check())
     monkeypatch.setattr(run, "answer_board_checks", lambda *a, **k: 4)
     monkeypatch.setattr(run, "answer_pass_requests", lambda *a, start: 5)

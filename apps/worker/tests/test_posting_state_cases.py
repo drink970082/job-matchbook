@@ -49,8 +49,7 @@ def test_each_case_is_queued_and_saved_as_the_fixture_says(db_path):
     saved = {}
     for pid, c in cases.items():
         stored = db.save_requirements(
-            conn, pid, state="complete", result={"candidate_hash": HASH, "disqualified": False},
-            error_category=None, backend="t", model=None, effort=None, evaluator_version="v", now=NOW)
+            conn, pid, result={"candidate_hash": HASH, "disqualified": False}, evaluator_version="v", now=NOW)
         if not stored:
             _passed(conn, pid)
         saved[c["name"]] = [stored]

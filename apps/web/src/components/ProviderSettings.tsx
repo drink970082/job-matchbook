@@ -11,69 +11,68 @@ import {
     saveProviderSettings, setProviderKey,
 } from '@/lib/provider-actions'
 import {
-    DEFAULT_BASE_URL, DEFAULT_MODEL, EFFORTS, INITIAL_CAPS, keyBaseUrls, PROVIDER_BACKENDS, PROVIDER_COLUMNS,
-    type ProviderRow, SUBSCRIPTION_BACKENDS, TRIAGE_BACKENDS, unvalidated, validateProviderRow,
+    choiceOf, DEFAULT_BASE_URL, DEFAULT_EFFORT, DEFAULT_MODEL, EFFORTS, INITIAL_CAPS, JEV_MODEL, MODELS, OPENROUTER_BASE_URL,
+    openRouterRow, PROVIDER_COLUMNS, providerKey, type ProviderRow, standing, SUBSCRIPTION_BACKENDS, validateProviderRow,
 } from '@/lib/provider-settings'
 import { toast } from 'sonner'
 
 type Loaded = Awaited<ReturnType<typeof getProviderSettings>>
 type Draft = Record<(typeof PROVIDER_COLUMNS)[number], string>
 const EVALUATION = 'https://github.com/drink970082/job-matchbook/blob/main/docs/EVALUATION.md'
+const SELECT = 'flex h-9 w-full rounded-md border bg-transparent px-3 text-sm'
+// What each choice is, in the list.
+const CHOICES: Record<string, string> = {
+    openrouter: 'OpenRouter (JEV or any model there)', api: 'api (any other OpenAI-compatible endpoint)',
+    codex: 'codex (ChatGPT subscription)', 'claude-code': 'claude-code (Claude subscription)', ollama: 'ollama (local, free)',
+}
+const modelLabel = (choice: string, m: string) => (m === '' ? `${DEFAULT_MODEL[choice] ?? 'the CLI default'} (default)`
+    : m === JEV_MODEL ? `${m} (JEV, recommended)` : m)
+const OTHER = 'other'
 const POLL_MS = 2000
 // The worker answers a request for two minutes (polls.CHECK_WINDOW_S).
 const POLL_TRIES = 60
 
-// The stored row as form text. A new install (no default provider saved yet) starts from
+// JEV typed under `api` at OpenRouter's URL is the JEV choice: its own backend, which has the spend cap.
+const nativeJev = (d: Draft): Draft => (choiceOf(d) === 'openrouter' && d.provider_model.trim() === JEV_MODEL
+    ? { ...d, ...openRouterRow(JEV_MODEL), triage_spend_cap_usd: d.triage_spend_cap_usd || String(INITIAL_CAPS.triage_spend_cap_usd) } : d)
+
+// The stored row as form text. A new install (no provider saved yet) starts from
 // the initial caps; a stored NULL cap stays empty, which is no cap.
 function draftFrom(row: ProviderRow | null): Draft {
     const fresh = !row?.provider_backend
-    return Object.fromEntries(PROVIDER_COLUMNS.map((c) => {
+    return nativeJev(Object.fromEntries(PROVIDER_COLUMNS.map((c) => {
         const v = fresh && c in INITIAL_CAPS ? INITIAL_CAPS[c as keyof typeof INITIAL_CAPS] : row?.[c]
         return [c, v === null || v === undefined ? '' : String(v)]
-    })) as Draft
+    })) as Draft)
 }
 
-function Unvalidated({ on }: { on: boolean }) {
-    return on ? <> (<a className="underline" href={EVALUATION} target="_blank" rel="noreferrer">unvalidated</a>)</> : null
+// What the evaluation says of the chosen provider and model.
+function Standing({ backend, model }: { backend: string; model: string }) {
+    const says = standing(backend, model)
+    return says === 'measured' ? null : (
+        <p className={`text-sm ${says === 'not recommended' ? 'text-destructive' : 'text-muted-foreground'}`}>
+            {backend} {model || DEFAULT_MODEL[backend]}: <a className="underline" href={EVALUATION} target="_blank" rel="noreferrer">{says}</a>
+            {says === 'not recommended' ? '. It was measured cutting postings it should keep.' : ''}
+        </p>
+    )
 }
 
-// One provider slot: backend, then the fields that backend reads.
-function Slot({ prefix, label, d, set, backends, inherit, container }: {
-    prefix: 'provider' | 'requirements' | 'triage'; label: string; d: Draft; set: (k: keyof Draft, v: string) => void
-    backends: readonly string[]; inherit: boolean; container: boolean
-}) {
-    const f = (field: string) => `${prefix}_${field}` as keyof Draft
-    const backend = d[f('backend')]
+// The suggested models, and a text field for any other. `api` has no list: only its user knows.
+function ModelField({ choice, value, onChange }: { choice: string; value: string; onChange: (v: string) => void }) {
+    const listed = MODELS[choice] ?? []
+    const [typing, setTyping] = useState(false)
+    const other = typing || !listed.includes(value)
     return (
-        <div className="grid grid-cols-4 gap-3">
-            <div className="space-y-1">
-                <Label htmlFor={`p-${prefix}`}>{label}</Label>
-                <select id={`p-${prefix}`} value={backend} onChange={(e) => set(f('backend'), e.target.value)}
-                    className="flex h-9 w-full rounded-md border bg-transparent px-3 text-sm">
-                    <option value="">{inherit ? '(the default provider)' : '(choose one)'}</option>
-                    {/* A container worker cannot run a subscription CLI: offered only when already saved. */}
-                    {backends.filter((b) => !container || !SUBSCRIPTION_BACKENDS.includes(b) || b === backend).map((b) => <option key={b} value={b}>
-                        {container && SUBSCRIPTION_BACKENDS.includes(b) ? `${b} (native deploy only)` : b}</option>)}
-                </select>
-            </div>
-            {backend && backend !== 'openrouter-native' && <div className="space-y-1">
-                <Label htmlFor={`p-${prefix}-model`}>Model</Label>
-                <Input id={`p-${prefix}-model`} value={d[f('model')]} placeholder={DEFAULT_MODEL[backend] ?? (backend === 'api' ? 'required' : 'the CLI default')}
-                    onChange={(e) => set(f('model'), e.target.value)} />
-            </div>}
-            {['api', 'ollama'].includes(backend) && <div className="space-y-1">
-                <Label htmlFor={`p-${prefix}-url`}>Base URL</Label>
-                <Input id={`p-${prefix}-url`} value={d[f('base_url')]} placeholder={DEFAULT_BASE_URL[backend]}
-                    onChange={(e) => set(f('base_url'), e.target.value)} />
-            </div>}
-            {backend === 'codex' && <div className="space-y-1">
-                <Label htmlFor={`p-${prefix}-effort`}>Effort</Label>
-                <select id={`p-${prefix}-effort`} value={d[f('effort')]} onChange={(e) => set(f('effort'), e.target.value)}
-                    className="flex h-9 w-full rounded-md border bg-transparent px-3 text-sm">
-                    <option value="">medium (default)</option>
-                    {EFFORTS.map((e) => <option key={e} value={e}>{e}</option>)}
-                </select>
-            </div>}
+        <div className="space-y-1">
+            <Label htmlFor={listed.length ? 'p-model' : 'p-model-name'}>Model</Label>
+            {listed.length > 0 && <select id="p-model" value={other ? OTHER : value} className={SELECT}
+                onChange={(e) => { setTyping(e.target.value === OTHER); if (e.target.value !== OTHER) onChange(e.target.value) }}>
+                {listed.map((m) => <option key={m} value={m}>{modelLabel(choice, m)}</option>)}
+                <option value={OTHER}>Other...</option>
+            </select>}
+            {other && <Input id="p-model-name" aria-label={listed.length ? 'Model name' : undefined} value={value}
+                placeholder={choice === 'openrouter' ? 'vendor/model' : listed.length ? `empty: ${modelLabel(choice, '')}` : 'the model name'}
+                onChange={(e) => { setTyping(true); onChange(e.target.value) }} />}
         </div>
     )
 }
@@ -101,46 +100,48 @@ function KeyField({ name, status, bound, reload }: { name: 'api' | 'openrouter';
                     onClick={() => window.confirm(`Clear the ${name} key?`) && act(() => clearProviderKey(name), `${name} key cleared`)}>Clear</Button>
                 <span className="text-sm text-muted-foreground">{status ? `set ${status.slice(0, 16).replace('T', ' ')}` : 'not set'}</span>
             </div>
-            <Help>{bound ? `Sent only to ${bound}.` : 'Bound to the base URL of the api provider, once one is saved.'}</Help>
+            <Help>{bound ? `Sent only to ${bound}.` : 'Save the api provider first: its key is bound to its base URL.'}</Help>
         </fieldset>
     )
 }
 
 const checkLine = (r: CheckResult) =>
-    `${r.stage}: ${r.setting ?? `${r.backend}${r.model ? ` ${r.model}` : ''}`}: ${r.ok ? 'ok' : r.category}`
+    `${r.setting ?? `${r.backend}${r.model ? ` ${r.model}` : ''}`}: ${r.ok ? 'ok' : r.category}`
 
-// Settings, AI provider (#253): the default provider for both stages, a stage's own
-// provider, the caps, the keys and "Test connection". Applies from the next worker pass.
+// Settings, AI provider (#253): the one provider, its key, the limits under "Advanced" and "Test
+// connection". Applies from the next worker pass.
 export function ProviderSettings() {
     const router = useRouter()
     const [loaded, setLoaded] = useState<Loaded | null>(null)
     const [d, setD] = useState<Draft>(draftFrom(null))
     const [saving, setSaving] = useState(false)
-    const [check, setCheck] = useState<{ running: boolean; results: CheckResult[] | null; timedOut: boolean; lost?: boolean } | null>(null)
-    const set = (k: keyof Draft, v: string) => setD((x) => {
-        const next = { ...x, [k]: v }
-        // Switching triage onto openrouter-native starts from the initial spend cap.
-        if (k === 'triage_backend' && v === 'openrouter-native' && !x.triage_spend_cap_usd) {
-            next.triage_spend_cap_usd = String(INITIAL_CAPS.triage_spend_cap_usd)
-        }
-        return next
+    const [check, setCheck] = useState<{ running: boolean; result: CheckResult | null; timedOut: boolean; lost?: boolean } | null>(null)
+    // Switching to JEV starts from the initial spend cap, unless the stored row is JEV with none.
+    const update = (change: Partial<Draft>) => setD((x) => {
+        const next = nativeJev({ ...x, ...change })
+        const toJev = next.provider_backend === 'openrouter-native' && x.provider_backend !== 'openrouter-native'
+        return toJev && !next.triage_spend_cap_usd && loaded?.settings?.provider_backend !== 'openrouter-native'
+            ? { ...next, triage_spend_cap_usd: String(INITIAL_CAPS.triage_spend_cap_usd) } : next
     })
+    const set = (k: keyof Draft, v: string) => update({ [k]: v })
+    const setOpenRouter = (model: string) => update({ provider_effort: '', ...openRouterRow(model.trim() === JEV_MODEL ? JEV_MODEL : model) })
+    // A model, base URL or effort of one provider means nothing to another.
+    const choose = (v: string) => (v === 'openrouter' ? setOpenRouter(JEV_MODEL)
+        : update({ provider_backend: v, provider_model: '', provider_base_url: '', provider_effort: '' }))
     const load = () => getProviderSettings().then((s) => { setLoaded(s); setD(draftFrom(s.settings)) })
         .catch((e) => toast.error(`Could not load the AI provider: ${e.message}`))
     useEffect(() => { load() }, [])
 
     if (!loaded) return <p className="text-sm text-muted-foreground">Loading...</p>
     const { container } = loaded
-    const native = (d.triage_backend || d.provider_backend) === 'openrouter-native'
+    const backend = d.provider_backend
+    const native = backend === 'openrouter-native'
+    const choice = choiceOf(d)
     const input = () => ({ ...d, triage_spend_cap_usd: native ? d.triage_spend_cap_usd : '' })
-    const effective = (stage: 'requirements' | 'triage') => {
-        const own = !!d[`${stage}_backend`]
-        const backend = own ? d[`${stage}_backend`] : d.provider_backend
-        const model = (own ? d[`${stage}_model`] : d.provider_model) || DEFAULT_MODEL[backend] || null
-        return { backend, model, own }
-    }
-    const saved = loaded.settings
-    const bound = saved?.provider_backend ? keyBaseUrls(saved) : {}
+    // The key the chosen provider sends, and any other stored one, so that it can be cleared.
+    const wanted = providerKey(d)
+    const saved = loaded.settings && providerKey(loaded.settings)
+    const keys = (['api', 'openrouter'] as const).filter((k) => k === wanted?.name || loaded.keys.some((x) => x.name === k))
     const keyStatus = (name: string) => loaded.keys.find((k) => k.name === name)?.updated_at ?? null
 
     const save = async () => {
@@ -150,7 +151,7 @@ export function ProviderSettings() {
             const r = await saveProviderSettings(input())
             if (!r.success) return toast.error(r.error)
             toast.success(r.data?.unchanged ? 'AI provider: nothing changed' : 'AI provider saved; it applies from the next pass')
-            if (r.data?.keysCleared.length) toast.success(`The base URL changed, so the ${r.data.keysCleared.join(' and ')} key was cleared`)
+            if (r.data?.keyCleared) toast.success('The base URL changed, so its key was cleared')
             await load()
             router.refresh() // the setup checklist re-reads the provider step
         } finally {
@@ -159,28 +160,21 @@ export function ProviderSettings() {
     }
 
     const testConnection = async () => {
-        setCheck({ running: true, results: null, timedOut: false })
+        setCheck({ running: true, result: null, timedOut: false })
         try {
             const { id } = await requestConnectionTest()
             let claimed = false
             for (let i = 0; i < POLL_TRIES; i++) {
                 await new Promise((r) => setTimeout(r, POLL_MS))
                 const r = await getConnectionTest(id)
-                if (r.finished) return setCheck({ running: false, results: r.results, timedOut: false })
+                if (r.finished) return setCheck({ running: false, result: r.result, timedOut: false })
                 claimed = r.claimed
             }
-            setCheck({ running: false, results: null, timedOut: !claimed, lost: claimed })
+            setCheck({ running: false, result: null, timedOut: !claimed, lost: claimed })
         } catch (e: any) {
             setCheck(null)
             toast.error(e.message)
         }
-    }
-
-    const stageLine = (stage: 'requirements' | 'triage', label: string) => {
-        const e = effective(stage)
-        if (!e.backend) return null
-        return <p className="text-sm">{label}: {e.backend}{e.model ? ` ${e.model}` : ''}{e.own ? '' : ' (the default provider)'}
-            <Unvalidated on={unvalidated(stage, e)} /></p>
     }
 
     return (
@@ -188,64 +182,73 @@ export function ProviderSettings() {
             <div className="space-y-1">
                 <h2 className="text-xl font-semibold">AI provider</h2>
                 <p className="text-sm text-muted-foreground">
-                    The default provider serves both the requirements stage and triage; either stage may use its own instead.
-                    A change applies from the next worker pass. Any provider and model may be chosen; one that is not the
-                    measured default is labelled unvalidated.
+                    Choose one. It reads each new posting once and answers both what your requirements ask and how the
+                    work fits your preferences. A change applies from the next worker pass.
                 </p>
-                {loaded.lastPass?.requirements && <Help>
-                    The last pass ran the requirements stage on {loaded.lastPass.requirements.backend} {loaded.lastPass.requirements.model ?? ''}
-                    {loaded.lastPass.triage ? ` and triage on ${loaded.lastPass.triage.provider ?? loaded.lastPass.triage.backend}` : ''}.
+                {loaded.lastPass?.triage && <Help>
+                    The last pass ran on {loaded.lastPass.triage.backend} {loaded.lastPass.triage.model ?? ''}.
                 </Help>}
                 {container && <Help>The worker runs in a container: codex and claude-code need the CLI on the host and work on a native deploy only. For Ollama on the host, set the base URL to http://host.docker.internal:11434.</Help>}
             </div>
-            <Slot prefix="provider" label="Default provider" d={d} set={set} backends={PROVIDER_BACKENDS} inherit={false} container={container} />
-            <Slot prefix="requirements" label="Requirements stage provider" d={d} set={set} backends={PROVIDER_BACKENDS} inherit container={container} />
-            <Slot prefix="triage" label="Triage stage provider" d={d} set={set} backends={TRIAGE_BACKENDS} inherit container={container} />
-            <div className="space-y-1">
-                {stageLine('requirements', 'Requirements stage')}
-                {stageLine('triage', 'Triage stage')}
-            </div>
-            <div className="grid grid-cols-4 gap-3">
+            <div className="grid grid-cols-3 gap-3">
                 <div className="space-y-1">
-                    <Label htmlFor="p-call-cap">Requirements stage call cap</Label>
-                    <Input id="p-call-cap" type="number" min={1} value={d.requirements_call_cap} onChange={(e) => set('requirements_call_cap', e.target.value)} />
-                    <Help>Provider calls per pass. Empty is no cap.</Help>
+                    <Label htmlFor="p-provider">Provider</Label>
+                    <select id="p-provider" value={choice} onChange={(e) => choose(e.target.value)} className={SELECT}>
+                        <option value="">(choose one)</option>
+                        {/* A container worker cannot run a subscription CLI: offered only when already saved. */}
+                        {Object.keys(CHOICES).filter((c) => !container || !SUBSCRIPTION_BACKENDS.includes(c) || c === choice).map((c) => <option key={c} value={c}>
+                            {container && SUBSCRIPTION_BACKENDS.includes(c) ? `${c} (native deploy only)` : CHOICES[c]}</option>)}
+                    </select>
                 </div>
-                <div className="space-y-1">
-                    <Label htmlFor="p-workers">Concurrent calls</Label>
-                    <Input id="p-workers" type="number" min={1} value={d.requirements_workers} placeholder="1" onChange={(e) => set('requirements_workers', e.target.value)} />
-                </div>
-                <div className="space-y-1">
-                    <Label htmlFor="p-triage-limit">Triage limit (postings per pass)</Label>
-                    <Input id="p-triage-limit" type="number" min={1} value={d.triage_limit} onChange={(e) => set('triage_limit', e.target.value)} />
-                    <Help>Empty is no cap.</Help>
-                </div>
-                {native && <div className="space-y-1">
-                    <Label htmlFor="p-spend">Triage spend cap (USD per pass)</Label>
-                    <Input id="p-spend" type="number" min={0} step="0.01" value={d.triage_spend_cap_usd} onChange={(e) => set('triage_spend_cap_usd', e.target.value)} />
-                    <Help>openrouter-native only. Empty is no cap.</Help>
+                {choice && <ModelField key={choice} choice={choice} value={native ? JEV_MODEL : d.provider_model}
+                    onChange={(m) => (choice === 'openrouter' ? setOpenRouter(m) : set('provider_model', m))} />}
+                {['api', 'ollama'].includes(choice) && <div className="space-y-1">
+                    <Label htmlFor="p-url">Base URL</Label>
+                    <Input id="p-url" value={d.provider_base_url} placeholder={DEFAULT_BASE_URL[backend]}
+                        onChange={(e) => set('provider_base_url', e.target.value)} />
+                </div>}
+                {backend in EFFORTS && <div className="space-y-1">
+                    <Label htmlFor="p-effort">Effort</Label>
+                    <select id="p-effort" value={d.provider_effort} onChange={(e) => set('provider_effort', e.target.value)} className={SELECT}>
+                        <option value="">{DEFAULT_EFFORT[backend] ?? 'the CLI default'} (default)</option>
+                        {EFFORTS[backend].filter((e) => e !== DEFAULT_EFFORT[backend] || e === d.provider_effort).map((e) => <option key={e} value={e}>{e}</option>)}
+                    </select>
                 </div>}
             </div>
+            {backend && <Standing backend={backend} model={d.provider_model} />}
+            <details className="space-y-3">
+                <summary className="cursor-pointer text-sm font-medium">Advanced</summary>
+                <div className="grid grid-cols-3 gap-3">
+                    <div className="space-y-1">
+                        <Label htmlFor="p-triage-limit">Postings read per pass</Label>
+                        <Input id="p-triage-limit" type="number" min={1} value={d.triage_limit} onChange={(e) => set('triage_limit', e.target.value)} />
+                        <Help>The rest wait for the next pass. Empty is no limit.</Help>
+                    </div>
+                    {native && <div className="space-y-1">
+                        <Label htmlFor="p-spend">Spend cap (USD per pass)</Label>
+                        <Input id="p-spend" type="number" min={0} step="0.01" value={d.triage_spend_cap_usd} onChange={(e) => set('triage_spend_cap_usd', e.target.value)} />
+                        <Help>Empty is no cap.</Help>
+                    </div>}
+                </div>
+            </details>
             <Button type="button" onClick={save} disabled={saving}>{saving ? 'Saving...' : 'Save AI provider'}</Button>
 
-            <div className="space-y-3 border-t pt-4">
-                <h3 className="text-lg font-semibold">Keys</h3>
+            {keys.length > 0 && <div className="space-y-3 border-t pt-4">
+                <h3 className="text-lg font-semibold">Key</h3>
                 <p className="text-sm text-muted-foreground">
-                    One key per provider, shared by both stages. A key is never shown again once saved, and changing a
-                    provider&apos;s base URL clears its key. Keys are stored in plain text in the database file: anyone
-                    who can read <code>db/</code>, or any copy or backup of it, can read them.
+                    A key is never shown again once saved, and changing the provider&apos;s base URL clears its key.
+                    Keys are stored in plain text in the database file: anyone who can read <code>db/</code>, or any
+                    copy or backup of it, can read them.
                 </p>
-                <KeyField name="api" status={keyStatus('api')} bound={bound.api ?? null} reload={load} />
-                <KeyField name="openrouter" status={keyStatus('openrouter')} bound="https://openrouter.ai/api/v1" reload={load} />
-            </div>
+                {keys.map((k) => <KeyField key={k} name={k} status={keyStatus(k)} reload={load}
+                    bound={k === 'openrouter' ? OPENROUTER_BASE_URL : saved?.name === 'api' ? saved.url : null} />)}
+            </div>}
 
             <div className="space-y-2 border-t pt-4">
                 <Button type="button" variant="outline" onClick={testConnection} disabled={check?.running}>
                     {check?.running ? 'Testing...' : 'Test connection'}</Button>
-                <Help>One minimal call per stage, made by the worker under the saved settings: a metered provider charges for it, and codex or claude-code spends one subscription message.</Help>
-                {check?.results && <ul className="text-sm">
-                    {check.results.map((r) => <li key={r.stage} className={r.ok ? 'text-emerald-600' : 'text-destructive'}>{checkLine(r)}</li>)}
-                </ul>}
+                <Help>One minimal call, made by the worker under the saved settings: a metered provider charges for it, and codex or claude-code spends one subscription message.</Help>
+                {check?.result && <p className={`text-sm ${check.result.ok ? 'text-emerald-600' : 'text-destructive'}`}>{checkLine(check.result)}</p>}
                 {check?.timedOut && <p className="text-sm text-destructive">
                     No answer from the worker within two minutes: its daemon may not be running, or the check is
                     still slow. Without a daemon, run {container

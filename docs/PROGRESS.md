@@ -56,10 +56,10 @@ import) is.
   `company_slug` that no watched board has listed since (#329).
 - Imported/manual applications may have no posting link. Deduplicate against the
   applications table, not only `application_id`.
-- Triage on any provider but `openrouter-native` (`extract`) is unmeasured and has no shadow mode: every posting triaged
-  while it runs keeps that verdict for good (nothing re-evaluates). Do not switch
-  production to it before a measurement path exists.
-- Model-stage quality remains bounded by corpus provenance.
+- A provider and model outside STAGES section 5.9 is unmeasured, and there is no shadow mode: every posting triaged
+  while it runs keeps that verdict for good (nothing re-evaluates). Through its CLI, `claude-code`
+  was tried on 8 postings only.
+- Model quality remains bounded by corpus provenance.
   These limitations matter for judgment changes, not as blockers for unrelated work.
 
 ## Evaluation and cost

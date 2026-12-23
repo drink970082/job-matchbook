@@ -29,12 +29,11 @@ export interface PassCounts {
     requirements?: {
         // Before the profile is confirmed: `skipped` and a dry run.
         skipped?: string; checked?: number; would_cut?: number; would_cut_by_reason?: Count
-        attempted?: number; passed?: number; cut?: number; unknown?: number; cut_by_reason?: Count
-        errors?: number; errors_by_category?: Count; given_up?: number; uncalled?: number; stopped?: string | null
+        cut?: number; cut_by_reason?: Count; given_up?: number
     }
     triage?: {
         skipped?: string; waiting?: number; model?: string
-        attempted?: number; kept?: number; cut?: number; given_up?: number; deferred?: number; stopped?: string | null
+        attempted?: number; kept?: number; cut?: number; cut_by_reason?: Count; given_up?: number; deferred?: number; stopped?: string | null
         errors?: number; errors_by_category?: Count; spent_usd?: string
     }
 }
@@ -101,9 +100,6 @@ const TRIAGE_SKIP_HINT: Record<string, string> = {
 // The skip of both stages before the profile is confirmed (the worker's GATE_SKIPPED). It is no
 // problem: the setup checklist asks for the confirmation, and the next pass after it evaluates.
 const GATE_SKIPPED = 'profile not confirmed'
-
-// What held back the calls of the requirements stage, as the worker's `stopped` names it.
-const REQUIREMENTS_STOP: Record<string, string> = { limit: 'call cap' }
 
 // The worker writes both JSON columns (`config_json`, `counts_json`); a value it could not have written reads as empty.
 export function parseObject(raw: string): Record<string, any> {
@@ -177,18 +173,17 @@ export function describePass(pass: PassRecord | null, now: number, failure: Pass
         cause = { code: failure.errorCategory ?? 'unknown', startedAt: failure.startedAt }
         problem = `${lead}: ${failureText(cause.code)}.`
     }
-    // A running pass has not reached its stages yet: the last `ok` one still says what was skipped.
-    for (const stage of ['requirements', 'triage'] as const) {
-        const from = pass.status === 'running' && !c[stage] ? lastOk : pass
-        const skipped = from?.counts[stage]?.skipped
-        if (problem || !from || !skipped || skipped === GATE_SKIPPED) continue
+    // A running pass has not reached triage yet: the last `ok` one still says what was skipped.
+    const from = pass.status === 'running' && !c.triage ? lastOk : pass
+    const skipped = from?.counts.triage?.skipped
+    if (!problem && from && skipped && skipped !== GATE_SKIPPED) {
         cause = { code: skipped, startedAt: from.startedAt }
-        problem = `${stage === 'triage' ? 'Triage' : 'The requirements stage'} was skipped in the last pass (${skipText(skipped)}).`
+        problem = `Triage was skipped in the last pass (${skipText(skipped)}).`
     }
 
     const ran: string[] = []
-    if (cfg.requirements) ran.push(`requirements ${cfg.requirements.backend} ${cfg.requirements.model}${cfg.requirements.effort ? ` (${cfg.requirements.effort})` : ''}`)
-    if (cfg.triage) ran.push(`triage ${cfg.triage.backend}${cfg.triage.max_usd ? `, USD ${cfg.triage.max_usd} cap` : ''}`)
+    if (cfg.triage) ran.push(`triage ${cfg.triage.backend}${cfg.triage.model ? ` ${cfg.triage.model}` : ''}`
+        + `${cfg.triage.effort ? ` (${cfg.triage.effort})` : ''}${cfg.triage.max_usd ? `, USD ${cfg.triage.max_usd} cap` : ''}`)
     ran.push(`every ${hours}h`)
 
     // A stage with no tally: the pass has not reached it, or stopped first.
@@ -227,16 +222,11 @@ export function describePass(pass: PassRecord | null, now: number, failure: Pass
         // The confirmation gate (#227): nothing is spent until the profile is confirmed.
         ? { stage: 'requirements', warn: true, text: `Requirements: skipped (${s.skipped})`
             + (s.would_cut ? `; the current profile would cut ${n(s.would_cut)} waiting posting(s)` : '') }
-        : s ? { stage: 'requirements', warn: n(s.errors) > 0,
-            // A check by the rules alone makes no call, so a pass can cut more than it called for. A
-            // record of before #449 has no `cut`: saying none was cut would be false.
-            text: 'Requirements: '
-                + (typeof s.cut === 'number' ? `${n(s.passed) + n(s.unknown) + n(s.given_up) + s.cut} checked (${s.cut} cut), ` : '')
-                + `${n(s.attempted)} provider calls, ${errors(s)}, `
-                // A record of before #471 has no `given_up`.
-                + (typeof s.given_up === 'number' ? `${s.given_up} given up (no model check), ` : '')
-                + `${n(s.uncalled)} deferred`
-                + (s.stopped ? `, stopped: ${REQUIREMENTS_STOP[s.stopped] ?? s.stopped}` : '') }
+        : s ? { stage: 'requirements', warn: n(s.given_up) > 0,
+            // An earlier version's record counted other things: this one's words would be false.
+            text: typeof s.checked !== 'number' ? 'Requirements: recorded by an earlier version'
+                : `Requirements: ${s.checked} checked by the rules alone (${n(s.cut)} cut)`
+                + (n(s.given_up) > 0 ? `, the checks failed on ${s.given_up} (sent to triage)` : '') }
         : { stage: 'requirements', warn: false, text: `Requirements: ${absent}` })
 
     // Triage runs on every confirmed pass; a posting it could not judge waits in progress,

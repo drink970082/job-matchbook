@@ -12,7 +12,7 @@ const COUNTS = {
     fetch: { boards_attempted: 168, boards_failed: 31, inserted: 12 },
     feed: { simplify: { listings: 900, resolved: 40, inserted: 5 } },
     closures: { checked: 50, closed: 2, inconclusive: 47 },
-    requirements: { attempted: 69, passed: 40, cut: 30, unknown: 5, errors: 2, uncalled: 4, stopped: 'limit', errors_by_category: { provider_auth: 2 } },
+    requirements: { checked: 75, passed: 45, cut: 30, given_up: 0 },
     triage: { attempted: 262, kept: 100, cut: 160, given_up: 1, deferred: 0, errors: 2, spent_usd: '0.067', stopped: null,
         errors_by_category: { provider_unreachable: 2 }, waiting: 2 },
 }
@@ -20,8 +20,7 @@ const COUNTS = {
 const pass = (over: Partial<PassRecord> = {}): PassRecord => ({
     startedAt: START, finishedAt: '2026-11-22T00:04:12.000Z', status: 'ok', errorCategory: null,
     counts: COUNTS,
-    config: { schedule_hours: 6, requirements: { backend: 'codex', model: 'gpt-5.6-luna', effort: 'low' },
-        triage: { backend: 'openrouter-native', limit: 300, max_usd: '0.25' } },
+    config: { schedule_hours: 6, triage: { backend: 'openrouter-native', model: null, effort: null, limit: 300, max_usd: '0.25' } },
     ...over,
 })
 
@@ -29,16 +28,16 @@ test('a finished pass: when, how long, what it ran with, one line per stage', ()
     const d = describePass(pass(), at(1))
     expect(d.problem).toBeNull()
     expect(d.state).toBe('finished in 4m 12s')
-    expect(d.ranWith).toBe('requirements codex gpt-5.6-luna (low); triage openrouter-native, USD 0.25 cap; every 6h')
+    expect(d.ranWith).toBe('triage openrouter-native, USD 0.25 cap; every 6h')
     expect(d.lines.map((l) => l.text)).toEqual([
         'Fetch: 168 boards, 31 failed; 12 new postings',
         'Feed simplify: 900 listings, 40 resolved; 5 new postings',
         'Closures: 2 closed of 50 re-checked, 47 inconclusive (a closed posting may still be shown as open)',
-        'Requirements: 75 checked (30 cut), 69 provider calls, 2 errors (provider_auth 2), 4 deferred, stopped: call cap',
+        'Requirements: 75 checked by the rules alone (30 cut)',
         'Triage: 262 attempted (100 kept, 160 cut), 2 errors (provider_unreachable 2), 1 given up (kept), '
             + '0 deferred, USD 0.067; 2 waiting',
     ])
-    expect(d.lines.filter((l) => l.warn).map((l) => l.stage)).toEqual(['fetch', 'closures', 'requirements', 'triage'])
+    expect(d.lines.filter((l) => l.warn).map((l) => l.stage)).toEqual(['fetch', 'closures', 'triage'])
 })
 
 test('a failed pass is a problem that names its error category', () => {
@@ -52,12 +51,12 @@ test('a failed pass is a problem that names its error category', () => {
 
 test('a pass that failed before its first stage names why, and a failed feed download is a warning', () => {
     const early = describePass(pass({ status: 'failed', errorCategory: 'profile_invalid', counts: {},
-        config: { schedule_hours: 6, requirements: null, triage: null } }), at(1))
+        config: { schedule_hours: 6, triage: null } }), at(1))
     expect(early.problem).toBe('Last pass failed: profile_invalid (the stored candidate profile could not be '
         + 'read; the worker log names the field).')
     expect(early.lines.map((l) => l.text)).toEqual(['Requirements: not reached', 'Triage: not reached'])
     const unset = describePass(pass({ status: 'failed', errorCategory: 'settings_invalid', counts: {},
-        config: { schedule_hours: 6, requirements: null, triage: null } }), at(1))
+        config: { schedule_hours: 6, triage: null } }), at(1))
     expect(unset.problem).toBe('Last pass failed: settings_invalid (no provider is set, or a runtime setting '
         + 'is invalid; the worker log names the setting).')
     const dead = describePass(pass({ counts: { ...COUNTS, feed: { simplify: { download_failed: 'timeout' } } } }), at(1))
@@ -134,7 +133,7 @@ test('a pass before the profile is confirmed names what it would run with and wh
         requirements: { skipped: 'profile not confirmed', checked: 9, would_cut: 4, would_cut_by_reason: { location: 4 } },
         triage: { skipped: 'profile not confirmed' } } }), at(1))
     expect(d).toEqual({ problem: null, cause: null, state: 'finished in 4m 12s',
-        ranWith: 'requirements codex gpt-5.6-luna (low); triage openrouter-native, USD 0.25 cap; every 6h',
+        ranWith: 'triage openrouter-native, USD 0.25 cap; every 6h',
         lines: [
             { stage: 'fetch', warn: true, text: 'Fetch: 168 boards, 31 failed; 12 new postings' },
             { stage: 'closures', warn: true,
@@ -145,14 +144,16 @@ test('a pass before the profile is confirmed names what it would run with and wh
         ] })
 })
 
-test('a requirements stage the breaker stopped says so; a pass from before it was recorded names no cause', () => {
-    const line = (requirements: object) => describePass(pass({ counts: { requirements } }), at(1)).lines
-        .find((l) => l.stage === 'requirements')
-    const dead = { attempted: 6, passed: 0, cut: 9, unknown: 1, errors: 5, uncalled: 40, errors_by_category: { provider_error: 4, requirements_error: 1 } }
-    expect(line({ ...dead, stopped: 'breaker' })).toEqual({ stage: 'requirements', warn: true,
-        text: 'Requirements: 10 checked (9 cut), 6 provider calls, 5 errors (provider_error 4, requirements_error 1), '
-            + '40 deferred, stopped: breaker' })
-    expect(line(dead)?.text).toMatch(/40 deferred$/)
+test('what the pass ran with names a language model and its effort', () => {
+    const ran = (triage: object) => describePass(pass({ config: { schedule_hours: 6, triage } }), at(1)).ranWith
+    expect(ran({ backend: 'codex', model: 'gpt-5.6-luna', effort: 'low', limit: 5, max_usd: null }))
+        .toBe('triage codex gpt-5.6-luna (low); every 6h')
+})
+
+test('postings the requirement checks failed on are a warning', () => {
+    expect(describePass(pass({ counts: { requirements: { checked: 9, cut: 1, given_up: 2 } } }), at(1)).lines[0])
+        .toEqual({ stage: 'requirements', warn: true,
+            text: 'Requirements: 9 checked by the rules alone (1 cut), the checks failed on 2 (sent to triage)' })
 })
 
 test('a skipped triage and what waits, a triage stopped early', () => {
@@ -193,7 +194,7 @@ test('the stage lines of the records a real pass writes (#449)', () => {
         // The gate's skip is the checklist's to say, so only the missing key is a problem (#448).
         expect(d.problem).toBe(name === 'triage_skipped'
             ? 'Triage was skipped in the last pass (no_api_key: no OpenRouter key was stored; add one in Settings).' : null)
-        expect(d.ranWith).toBe('requirements ollama m; triage openrouter-native, USD 0.25 cap; every 24h')
+        expect(d.ranWith).toBe('triage openrouter-native, USD 0.25 cap; every 24h')
         return [name, d.lines.map((l) => [l.stage, l.warn, l.text])]
     }))
     const fetched = ['fetch', true, 'Fetch: 4 boards, 2 failed; 9 new postings; 2 closed (1 no longer listed, 1 inactive)']
@@ -201,17 +202,16 @@ test('the stage lines of the records a real pass writes (#449)', () => {
     const closures = (listed: number) => ['closures', true, 'Closures: 1 closed of 7 re-checked, 4 inconclusive (a closed posting may still be shown as '
         + 'open); 1 not re-checked, their site is behind a bot wall; 1 not re-checked, a board of their company was not read; '
         + `${listed} boards off the watchlist listed, 1 failed, 1 closed as no longer listed`]
-    const requirements = 'Requirements: 8 checked (2 cut), 8 provider calls, '
     expect(shown).toEqual({
-        normal: [fetched, feed, closures(2), ['requirements', true, requirements + '2 errors (provider_error 1, '
-            + 'provider_unreachable 1), 1 given up (no model check), 2 deferred, stopped: call cap'],
-            ['triage', true, 'Triage: 4 attempted (2 kept, 1 cut), 1 errors (request_too_large 1), 1 given up (kept), '
-                + '2 deferred, USD 0.0063, stopped: limit; 2 waiting']],
+        normal: [fetched, feed, closures(2), ['requirements', false, 'Requirements: 10 checked by the rules alone (1 cut)'],
+            ['triage', true, 'Triage: 8 attempted (4 kept, 2 cut), 2 errors (provider_unavailable 1, request_too_large 1), 1 given up (kept), '
+                + '1 deferred, USD 0.0126, stopped: limit; 2 waiting']],
         unconfirmed: [fetched, feed, closures(2),
             ['requirements', true, 'Requirements: skipped (profile not confirmed); the current profile would cut 2 waiting posting(s)'],
             ['triage', true, 'Triage: skipped (profile not confirmed)']],
         triage_skipped: [fetched, ['feed', true, 'Feed simplify: download failed (timeout)'], closures(1),
-            ['requirements', true, requirements + '1 errors (provider_unreachable 1), 0 given up (no model check), 0 deferred'], ['triage', true, 'Triage: skipped (no_api_key: no OpenRouter key was stored; add one in Settings); 6 waiting']],
+            ['requirements', false, 'Requirements: 9 checked by the rules alone (1 cut)'],
+            ['triage', true, 'Triage: skipped (no_api_key: no OpenRouter key was stored; add one in Settings); 8 waiting']],
     })
 })
 
@@ -240,7 +240,8 @@ test('a tally key renamed in the worker changes what the web shows, except the k
         }
     }
     expect([...all].filter((key) => !read.has(key)).sort()).toEqual(['feed.cut', 'fetch.cut',
-        'fetch.cut_by_reason', 'requirements.checked', 'requirements.cut_by_reason', 'requirements.would_cut_by_reason', 'triage.model'])
+        'fetch.cut_by_reason', 'requirements.cut_by_reason', 'requirements.given_up', 'requirements.passed',   // given_up is 0 in each
+        'requirements.would_cut_by_reason', 'triage.cut_by_reason', 'triage.model'])
 })
 
 test('a record of before #449 says nothing of what it has under another name', () => {
@@ -248,8 +249,7 @@ test('a record of before #449 says nothing of what it has under another name', (
     const expire = { checked: 50, closed: 2, inconclusive: 47, walled: 0 }
     expect(old({ fetch: COUNTS.fetch, feed: {}, expire, requirements: { attempted: 69, passed: 40, disqualified: 30, unknown: 5,
         errors: 0, saved: 75, changed: 0, uncalled: 4, stopped: 'limit', disqualified_by_reason: { location: 30 }, errors_by_category: {} } }))
-        .toEqual(['Fetch: 168 boards, 31 failed; 12 new postings', 'Requirements: 69 provider calls, 0 errors, 4 deferred, '
-            + 'stopped: call cap', 'Triage: not reached'])
+        .toEqual(['Fetch: 168 boards, 31 failed; 12 new postings', 'Requirements: recorded by an earlier version', 'Triage: not reached'])
     expect(old({ expire, requirements: { skipped: 'profile not confirmed', checked: 9, would_discard: 4, would_discard_by_reason: { location: 4 } } }))
         .toEqual(['Requirements: skipped (profile not confirmed)', 'Triage: not reached'])
 })
@@ -269,8 +269,6 @@ test('the user has to act on a failed pass, a stopped or hung worker, a skipped 
     expect(needsAction(health(running), [], DONE, at(7))).toMatch(/it may be hung\.$/)
     const skipped = 'Triage was skipped in the last pass (no_api_key: no OpenRouter key was stored; add one in Settings).'
     expect(needsAction(health(pass({ counts: NO_KEY })), [], DONE, at(1))).toBe(skipped)
-    expect(needsAction(health(pass({ counts: { requirements: { skipped: 'x' } } })), [], DONE, at(1)))
-        .toBe('The requirements stage was skipped in the last pass (x).')
     expect(needsAction(health(pass()), ['codex'], DONE, at(1))).toBe('Codex needs a new login.')
     expect(needsAction(health(pass({ counts: NO_KEY })), ['codex', 'claude-code'], DONE, at(1)))
         .toBe(`${skipped} Codex and Claude Code need a new login.`)

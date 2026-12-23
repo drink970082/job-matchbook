@@ -4,19 +4,36 @@ from __future__ import annotations
 
 import re
 
-# Every category a requirements-stage failure can be stored or counted as. Names the cause so
+# Every category a failed call through `extract` can be stored or counted as. Names the cause so
 # an expired login or a stopped Ollama reads as such, never as raw text. `provider_error` is a
-# provider failure that names no cause; `requirements_error` is the stage's own failure (its
-# code raised or returned no result object), never the provider's.
+# provider failure that names no cause.
 PROVIDER_ERROR_CATEGORIES = frozenset({
-    "provider_error", "timeout", "executable_missing", "requirements_error",
+    "provider_error", "timeout", "executable_missing",
     "provider_auth", "provider_unreachable", "quota_exhausted",
 })
 
 # The failures that can be the posting's own request or answer, and so count an attempt when a
-# later call in the same pass answers (#471): no cause named, the stage's own code on this
-# posting, a call that ran out of time. An outage, a login or a quota failure never counts.
-OWN_FAILURE_CATEGORIES = frozenset({"provider_error", "requirements_error", "timeout"})
+# later posting in the same pass is judged (#471): no cause named, an answer to other questions, a
+# call that ran out of time. An outage, a login or a quota failure never counts.
+OWN_FAILURE_CATEGORIES = frozenset({"provider_error", "invalid_response", "timeout"})
+
+
+# HTTP statuses that point at the request itself. Every other failure status is the provider's
+# (an overload, a server error, an unknown model), never an attempt on the posting, or a timeout.
+REQUEST_FAULT_STATUSES = frozenset({400, 413, 422})
+
+
+def status_category(status: int | None) -> str | None:
+    """The category an HTTP error status names; None for one about the request itself."""
+    if status is None or status in REQUEST_FAULT_STATUSES:
+        return None
+    if status in (401, 403):
+        return "provider_auth"
+    if status in (402, 429):
+        return "quota_exhausted"
+    if status in (408, 504, 524):     # a gateway ran out of time: like the client's own timeout
+        return "timeout"
+    return "provider_unreachable"
 
 
 class ModelResponseError(RuntimeError):
@@ -39,10 +56,8 @@ def _one(exc: BaseException) -> str | None:
     if isinstance(exc, ModelResponseError) and exc.category:
         return exc.category
     status = getattr(getattr(exc, "response", None), "status_code", None)
-    if status in (401, 403):
-        return "provider_auth"
-    if status == 429:
-        return "quota_exhausted"
+    if category := status_category(status):
+        return category
     name = type(exc).__name__
     if name in _TIMEOUT_NAMES:
         return "timeout"
@@ -87,7 +102,8 @@ def cli_failure_category(message: str) -> str | None:
     (`provider_error`)."""
     text = message.lower()
     if status := _CLI_STATUS.search(text):
-        return {"401": "provider_auth", "429": "quota_exhausted"}.get(status[1])
+        # A 403 can be about the plan and is no logout, so it stays uncategorized here.
+        return None if status[1] == "403" else status_category(int(status[1]))
     if _CLI_QUOTA.search(text):
         return "quota_exhausted"
     if _CLI_AUTH.search(text):

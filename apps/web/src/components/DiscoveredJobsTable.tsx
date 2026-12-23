@@ -34,7 +34,7 @@ export const STATE_OPTIONS: { value: PostingState; label: string }[] = [
     { value: 'cut', label: 'Cut' }, { value: 'closed', label: 'Closed' },
 ]
 
-const BY: Record<PostingReason['by'], string> = { requirements: 'the requirements stage', triage: 'triage', human: 'you' }
+const BY: Record<PostingReason['by'], string> = { requirements: 'your requirements', triage: 'triage', human: 'you' }
 
 // A kept or cut posting's stored reason in one line: who decided, and on what. A kept
 // posting nothing cut has none to show.

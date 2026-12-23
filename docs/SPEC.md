@@ -56,9 +56,9 @@ The web app holds tracking, setup and the kept postings, the loopback write API
   (direction N1-N3).
 - **Tracking generates no résumé or cover letter, sends no reminder and has no kanban
   board** (direction N10).
-- **No GPU required, and no provider for the tracker.** Both
-  stages run on every confirmed pass and need a configured provider; the adapters and
-  defaults are in [STAGES](STAGES.md) section 3.4.
+- **No GPU required, and no provider for the tracker.** A confirmed pass needs one
+  configured provider, which the triage stage calls; the adapters and
+  defaults are in [STAGES](STAGES.md) section 4.5.
 - **The worker issues no schema DDL** — Prisma owns the schema.
 
 ---
@@ -357,37 +357,28 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     command line, which could hold a key), so a command line that still names a provider or a
     cap starts neither a pass nor the daemon. An unknown name in `.env` or the process
     environment is ignored and changes no setting.
-    A provider slot (the default provider, which serves both stages, or a stage's own)
-    resolves as one unit: a stored backend brings its own stored model, effort and base URL,
-    and a NULL one is that backend's default. There is no default provider and no default
-    cap: a NULL cap is no cap (the workers default to 1). Until the profile is confirmed a pass
+    The provider resolves as one unit: a stored backend brings its stored model, effort and base URL,
+    and a NULL one is that backend's default. There is one provider, which triage calls, no default
+    for it and no default cap: a NULL cap is no cap. Until the profile is confirmed a pass
     calls no model, so a row with no provider fails nothing (#552; `provider_required`), and the
-    config records null for both stages. Every stored value is still checked, and so is what the
-    web refuses to save: a stage's own provider with no default one, and a spend cap with triage
-    not on `openrouter-native`. When, on a confirmed
-    profile, a stage has neither a provider
-    of its own nor a default provider (the web saves no provider row without a default one), or on an
-    invalid combination (an `api` provider without a model, a cap
+    config records null for `triage`. Every stored value is still checked. On a confirmed
+    profile, no provider, or an invalid combination (an `api` provider without a model, a cap
     below 1, a triage spend cap on a provider other than `openrouter-native`, the provider
-    `none`, an interval that is not a whole divisor of 24), the pass fails `settings_invalid` naming
+    `none`, an interval that is not a whole divisor of 24), fails the pass `settings_invalid` naming
     the setting; a hand `--once` exits non-zero, the daemon logs it and runs the
-    next pass at the first tick after it is fixed. The triage stage without a
-    provider of its own uses the default provider (`extract`). A stage on a metered provider (`api`, `openrouter-native`)
-    with its cap unset prints `[settings] WARNING <cap> is unset` every pass. `run_once`
-    takes resolved settings in place of the row for tests only: the provider `none` (no model
-    call) runs that way.
+    next pass at the first tick after it is fixed. A metered provider (`api`, `openrouter-native`)
+    with its cap unset prints `[settings] WARNING <cap> is unset` every pass.
   - **Provider keys.** `runtime_secrets` holds one key per provider; a provider is its
     key row (`settings.secret_name`: `openrouter-native` and an `api` provider at
     OpenRouter's base URL share the `openrouter` key). `run._read_secrets` is the only
     reader of a key's value (`doctor` reads the names and base URLs); a key goes into that
-    pass's per-stage dict (`settings.stage_env`, built from the stored settings alone), never
+    pass's provider dict (`settings.provider_env`, built from the stored settings alone), never
     `os.environ`, and only to the base URL it was stored with. No provider key or base URL is
     read from `.env` or the environment.
-  - **Test connection (#253).** `check_providers` resolves the settings a pass would use
-    and makes one minimal call per stage through the adapter a pass
+  - **Test connection (#253).** `check_provider` resolves the settings a pass would use
+    and makes one minimal call through the adapter a pass
     builds (`make_extractor`; for `openrouter-native`, OpenRouter's free key endpoint and
-    the model lookup), with the key a pass would send; two stages on one provider make one
-    call. Each stage reports ok or one closed category (`provider_check.CATEGORIES`:
+    the model lookup), with the key a pass would send. It reports ok or one closed category (`provider_check.CATEGORIES`:
     `provider_auth`, `provider_unreachable`, `model_not_found` for any 404, which includes a wrong base path,
     `quota_exhausted`, else `provider_error`), or `settings_invalid` naming the setting;
     never a key, URL or provider text. The daemon polls `connection_tests` every 5 s
@@ -671,15 +662,15 @@ modules are pure and dependency-injected; real services are wired only in `run.p
   the stage queues (`_PENDING`) it does not ask whether the posting is closed: a pass writes
   closures before both stages, and a result a call paid for is kept for when the source lists it
   again. The stage queues take the postings never tried by id, the latest stored first.
-- **`requirements/` — the requirements stage.** The engine (`evaluate_requirements`,
-  `deterministic_requirements`, and `deterministic_gate`, which runs it on an empty result), the prompt and schema (`prompts/requirements_stage.txt`,
-  `requirements/prompts.py`), the location resolver, the closed provider-error categories,
-  and the backend adapters behind one `extract(prompt, schema) -> dict` seam;
-  `providers.py` is the registry of the five providers. Inputs: a
-  posting and the profile's `requirements_candidate()`. Output: one `requirements_verdicts` row per
-  posting, and the verdict on a cut or a final pass. The contract, every check's rule and
-  the measured constraints behind them are [STAGES](STAGES.md) sections 2 and 3. Each result
-  `run_requirements` completes stores `candidate_hash`, the hash of the
+- **`requirements/` — the requirements stage and the requirement checks.** The stage is code alone
+  (`evaluate_requirements`; `deterministic_gate` is its title and location part);
+  `check_answers` decides on what triage's call answered; with them the location resolver, the
+  salary checks, the closed provider-error categories, and the language-model adapters behind one
+  `extract(prompt, schema) -> dict` seam, which triage calls; `providers.py` is their registry.
+  Inputs: a posting and the profile's `requirements_candidate()`. Output: one
+  `requirements_verdicts` row per posting, and the verdict on a cut. The contract, every check's
+  rule and the measured constraints behind them are [STAGES](STAGES.md) sections 2 and 3. Each result
+  stores `candidate_hash`, the hash of the
   `requirements_candidate()` it checked, in its `result_json` (§9 "Each posting is
   evaluated once"); the web and MCP never return it.
 - **`profile.py` — the candidate profile** (#224). One `candidate_profile` row (§8), the only
@@ -688,14 +679,13 @@ modules are pure and dependency-injected; real services are wired only in `run.p
   The requirements stage reads `requirements_candidate()`: the hard
   requirements plus the **derived** highest degree (`profile.highest_degree`, the
   highest `DEGREES` value over the education rows, `''` with none, so degree is then not
-  checked); `None` when nothing is set (no gate, no requirements call). Triage reads
-  `triage_texts()`: the preferences and the background rendered as one JSON document
+  checked); `None` when nothing is set (no gate, no question about a requirement). Triage reads
+  `triage_inputs()`: the same requirements; the preferences and the background rendered as one JSON document
   (`target_roles`, `open_to`, `not_interested`, `education`, `experience`, each present when
-  empty too); the highest degree for the experience question; `max_required_years`, the most years of
+  empty too) and the highest degree; and `max_required_years`, the most years of
   experience a posting may require (a whole number from 0 to 60; NULL = no experience cut
-  and no experience question; 0 = any required years are too many; never derived from the
-  experience rows), rendered into that question; and the committed question packs
-  (`ats_worker/triage_packs/`), the same for every install. The preference question cuts work in
+  and no question about years; 0 = any required years are too many; never derived from the
+  experience rows). The questions (`ats_worker/triage_packs/questions.json`) are the same for every install. The preference question cuts work in
   neither `target_roles` nor `open_to`, and one primary duty in `not_interested` can be enough
   for a cut, even if the rest matches. Without a target role,
   whatever the other lists hold, triage has nothing to judge and is skipped with a log line
@@ -729,11 +719,11 @@ modules are pure and dependency-injected; real services are wired only in `run.p
   sides refuse any other value, so "100" for 100,000 is an error, not a check that never cuts.
   `profile_vocabulary.py` holds these vocabularies and that lower bound, and imports nothing from the package, so
   the profile and the requirements stage can both import it.
-- **`triage.py`, `jev_contract.py` — the triage stage**, run on every confirmed pass. JEV is its one
-  provider: `triage.py` builds the requests, decides keep or cut and holds the two
-  transports (`openrouter-native`, `extract`); `jev_contract.py` validates the question
-  packs (one `choice` question each, the one that decides) and the native replies. The contract and the measured basis are
-  [STAGES](STAGES.md) sections 2, 4 and 5.6.
+- **`triage.py`, `jev_contract.py` — the triage stage**, run on every confirmed pass: the one model
+  call a posting gets. `triage.py` picks the questions this posting and candidate leave open, asks
+  them in one call over `openrouter-native` (JEV) or `extract` (a language model), and decides keep
+  or cut; `jev_contract.py` validates the native questions and replies. The contract and the
+  measured basis are [STAGES](STAGES.md) sections 2, 4 and 5.9.
 - **`usage.py` — quota telemetry (free).** `capture_usage(path, backend, logged_in)`
   GETs a subscription backend's own usage endpoint (up to four attempts, 2 / 8 / 20 s
   apart; a 401 and a 404 are not retried) and writes its snapshot to `quota.json` in the
@@ -747,9 +737,8 @@ modules are pure and dependency-injected; real services are wired only in `run.p
   of either), and a
   failed fetch leaves the stored entry, whose offset-aware `as_of` shows its age. The worker
   is the only writer. A
-  pass captures each subscription provider it used (a registry row with `quota=True`: `codex`,
-  `claude-code`) once, after the last stage that uses it, also when triage raises; one that only a skipped triage stage
-  would use is not captured. An unconfirmed pass captures nothing. A logged-out backend
+  pass captures a subscription provider it used (a registry row with `quota=True`: `codex`,
+  `claude-code`) once, after triage, also when triage raises; when triage is skipped nothing is captured. An unconfirmed pass captures nothing. A logged-out backend
   publishes `auth_required` plus a ready-to-paste
   `login_command` (`codex login --device-auth`, `claude auth login`), prefixed with a
   non-default `CODEX_HOME` or `CLAUDE_CONFIG_DIR`; its last numbers stay with their own
@@ -868,7 +857,7 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     hosts are walled; one the pacer remembers costs nothing. The pass record counts the
     postings passed over (`walled`), and the Activity strip names them.
   - **`run_feed`** is specified in §9 "Feed ingestion". Its network calls run in a thread
-    pool; every database read and write stays on the calling thread, as in `run_requirements`.
+    pool; every database read and write stays on the calling thread.
   - **`run_requirements`** and **`run_triage`**: the evaluation lifecycle in
     [STAGES](STAGES.md) section 2.
 
@@ -1176,20 +1165,22 @@ through Prisma and writes only through Server Actions.
     stored profile is read again. A confirmation that got none says the same and re-reads the page.
   - **AI provider** (`ProviderSettings`, `lib/provider-actions.ts`, the rules in
     `lib/provider-settings.ts`): the web is the only writer of `runtime_settings`'
-    provider columns and of `runtime_secrets`. One default provider (backend, model, base
-    URL for `api`/`ollama`, effort for `codex`) serves both stages; each stage may set
-    its own. The form offers no `none` and no triage `off`; `openrouter-native` only for
-    triage. Caps are optional (empty stores NULL, no cap); a new install's form starts at
-    40 (call cap), 300 and $0.10 (triage limit and spend cap), and the spend cap applies to
-    `openrouter-native` only. A save is validated by the worker's own rules (the shared
-    cases in `runtime-settings-cases.json`) plus three only a writer can refuse: a base URL
-    with a query string or credentials, two `api` providers at two base URLs (they share
-    one key), a fractional cap. A save that moves a provider's base URL deletes that
-    provider's key in the same transaction. Keys are write-only: set, replace and clear;
+    provider columns and of `runtime_secrets`. The user picks one provider, a model
+    from a short list or by name, the base URL (`api`, `ollama`) and the effort (`codex`,
+    `claude-code`: each its CLI's own values, empty is `medium` for `codex` and the CLI's default for
+    `claude-code`). OpenRouter is one choice: with JEV it is stored as `openrouter-native`, with any
+    other model as `api` at OpenRouter's base URL. Another provider starts with these empty. The form shows the key that provider needs, and any other stored
+    key so that it can be cleared. Under "Advanced": the triage limit, and the spend cap
+    (`openrouter-native` only). Caps are optional (empty stores NULL,
+    no cap); a new install's form starts at 300 and $0.10. The form offers no `none`.
+    A save is validated by the worker's own rules (the shared
+    cases in `runtime-settings-cases.json`) plus two only a writer can refuse: a base URL
+    with a query string or credentials, a fractional cap. A save that moves the provider's base URL
+    deletes its key in the same transaction. Keys are write-only: set, replace and clear;
     the status read selects `name` and `updated_at` only; each write is audited with the
-    name and the action, never the value. A combination other than the measured ones
-    (requirements on `codex` `gpt-5.6-luna`, triage on `openrouter-native`) is labelled
-    unvalidated, linking EVALUATION; `codex` and `claude-code` are not offered for a container
+    name and the action, never the value. A provider and model that were not measured are labelled
+    unvalidated, and the default Ollama model not recommended, both linking EVALUATION
+    (`standing`); `codex` and `claude-code` are not offered for a container
     worker (§6), and a saved one reads "native deploy only". "Test connection" inserts a
     `connection_tests` row and polls it for two minutes; the worker answers it (§7.1
     `run.py`), so the web never holds a key. A claimed row with no result is still running
@@ -1209,13 +1200,13 @@ through Prisma and writes only through Server Actions.
     boards themselves are on the Sources page.
   - **Setup checklist** (`Onboarding`, `lib/setup-actions.ts`, which MCP
     `get_setup_status` returns; pinned by the `setup` cases of `candidate-profile-cases.json`, which the worker's
-    `requirements_candidate()` and `triage_texts()` also run):
-    a requirement set, a board watched, triage set up (a target role), a posting fetched, a default provider stored, the profile confirmed. The
+    `requirements_candidate()` and `triage_inputs()` also run):
+    a requirement set, a board watched, triage set up (a target role), a posting fetched, a provider stored, the profile confirmed. The web shows the requirement and the target role as one step, "Say what you need and what you want". The
     AI client step is the one optional step: it ticks on the first authorized MCP request, or on an MCP write already stored. Between the first fetch and the confirmation its last
     step shows the funnel of the latest pass, with the drops by title and age to judge the
     title lists by, and how many postings are in progress (`intake`, with `in_progress`).
     Its "Confirm profile and start evaluating" button (`confirmCandidateProfile`) refuses
-    without a requirement or a default provider (the checklist then shows what is missing in place of
+    without a requirement or a provider (the checklist then shows what is missing in place of
     the button), is refused when a version other than the one it sends is
     stored, and sets `confirmed_at` once. On Settings it sends the version the profile form
     shows (`ShownProfileProvider` in `AppShell` carries it across), and it is disabled while
@@ -1309,7 +1300,7 @@ held by a test (`test_the_worker_issues_no_ddl`), not by the database.
 - **Statuses** (funnel order): `Applied` → `Screening` → `Interviewing` → `Offer` →
   `Accepted`; terminals `Rejected`, `Withdrew`.
 - **Categories:** user-configurable, **not a fixed enum** — the list lives per-install
-  in `app_settings` (key `categories`; the worker's own key `requirements_lead` is no setting)
+  in `app_settings` (key `categories`)
   and is edited in-app (the **Application categories**
   section of `/settings`). `DEFAULT_CATEGORIES` (Software
   Engineering, Data & Analytics, Product, Design, Finance, Marketing, Operations, Sales,
@@ -1357,10 +1348,9 @@ result for a requirements cut, triage's reasons for a triage cut, the override's
 for the human's. `lib/posting-reason.ts` derives it once, for a kept or a cut posting
 (`null` otherwise), as `{by, codes, text}`: `human` with the override's text when an
 override decides; `requirements` with the failed checks when the requirements result
-disqualified a cut, and as `text` those checks' notes ("located in India"), joined with "; " in
+disqualified a cut, whether the code checks or triage's answers settled it, and as `text` those checks' notes ("located in India"), joined with "; " in
 the order of the codes, `null` when none has one; else `triage` with its reason codes (`triage_given_up` when it gave
-up), after `requirements_given_up` when the requirements stage gave up on it (no model checked its
-requirements). A note can hold text a model or the posting wrote, also one stored by an earlier version: it
+up), after `requirements_given_up` when the requirement checks raised on it. A note can hold text a model or the posting wrote, also one stored by an earlier version: it
 is put on one line without control or invisible characters (zero-width joiners and non-joiners
 stay, a run of them as one, as some scripts and emoji need them), cut after 300 characters, shown as
 plain text in the web, and named untrusted data in the MCP instructions and `list_jobs`. A location note stored
@@ -1395,19 +1385,20 @@ to other adapters.
   | On a pass | Posting verdict | `triage_verdicts` |
   |---|---|---|
   | (a) triage answers | `kept` or `cut` | `complete`, the reasons |
-  | (b) triage cannot run: no provider, no target role (`no_profile`), a profile too large for any request (`context_too_large`), no key, model metadata unavailable, `provider_unavailable`, the breaker, the triage limit or spend cap, `unknown_charge` | `in_progress` | unchanged, or `provider_error`; `failed_attempts` unchanged |
+  | (b) triage cannot run: no target role (`no_profile`), a profile too large for any request (`context_too_large`), no key, model metadata unavailable, `provider_unavailable` or a language model's outage, login or quota failure, the breaker, the triage limit or spend cap, `unknown_charge` | `in_progress` | unchanged, or `provider_error`; `failed_attempts` unchanged |
   | (c) `request_too_large` (deterministic) | `kept` at once | `given_up`, `error_category`, reasons `["triage_given_up"]` |
-  | (c) `provider_error` or `invalid_response` with a later verdict in the same pass | `in_progress`; at the third counted attempt `kept` | `provider_error`, `failed_attempts` + 1; at 3 `given_up` as above |
+  | (c) `provider_error`, `invalid_response` or `timeout` with a later verdict in the same pass | `in_progress`; at the third counted attempt `kept` | `provider_error`, `failed_attempts` + 1; at 3 `given_up` as above |
 
-  A failure is the posting's own only when it points at its request: on the native path an
+  A failure is the posting's own only when it can point at its request: on the native path an
   HTTP 400, 413 or 422 (`provider_error`) or a reply that breaks the contract
-  (`invalid_response`). Any other status (429, 5xx, 401, 402, 403), a connect timeout,
-  and every exception from the `extract` seam is `provider_unavailable`: the provider's
+  (`invalid_response`); on the `extract` seam an answer to other questions (`invalid_response`), a
+  `timeout`, or a failure that names no cause (`provider_error`). An outage, a login or a quota
+  failure, any other HTTP status included (`provider_unavailable` on the native path, its own category on `extract`), is the provider's
   fault, never an attempt. A failure counts only when a later verdict in the same pass
   ends its run of failures: a run at the tail of the queue, on a pass with no verdict, or
   of five consecutive failures (which stops the stage as the breaker whatever succeeded
-  before it) counts nothing. Before the first call, both requests are sized
-  with an empty posting; over 32 KB, the stage is skipped as `context_too_large`. A posting
+  before it) counts nothing. Before the first call, the request is sized
+  with an empty posting; over 48 KB, the stage is skipped as `context_too_large`. A posting
   that fails only in these ways (including one that fails last in the queue every pass) is
   retried on every pass with no bound: at most one call
   per pass (and, on `unknown_charge`, an uncounted charge), shown as waiting. The pass
@@ -1415,9 +1406,7 @@ to other adapters.
   in progress for triage after the stage (one owed a requirements recheck included, an
   overridden one not); the Activity strip shows both in the pass's triage line, and for
   `no_profile` says to add a target role. A skip reason no version writes any more
-  (`invalid_packs`) shows as stored. A committed pack that breaks its contract is a defect of
-  the installed version: the pass fails (`crashed`) before any triage call, and its postings stay in
-  progress.
+  (`invalid_packs`) shows as stored.
 
 - **The audit log keeps what it stored.** Snapshots of the candidate profile written by
   earlier versions can hold a custom triage context. The Activity timeline shows a profile
@@ -1469,18 +1458,16 @@ to other adapters.
   rechecked, and not kept; a later list observation reopens it.
 
 - **Stage gating is strict:** `run_requirements` processes postings in progress with no
-  application; `run_expire` only open, unapplied rows from detail sources. A failure in one posting never aborts the batch. An empty
-  `candidate` block skips the model call; deterministic location/internship gates still
-  run. Provider calls are capped only when a call cap is set (Settings, AI
-  provider); with none, success caching and the provider breaker still apply. An
+  application; `run_expire` only open, unapplied rows from detail sources. A failure in one posting never aborts the batch. The stage
+  calls no provider and has no cap. An
   ingest-gate cut stores its requirements result (including
   `disqualification_reason`) in `requirements_verdicts`, so the cut has its reason.
 - **Nothing is cut before the profile is confirmed.** Until then `run_fetch` and `run_feed`
   get no candidate: a posting in scope is stored in progress whatever the requirements say (a
   stub-gated board makes its detail call; one with no description, or whose detail call
   failed, is not stored, as on any pass), and the dry run counts what the current requirements would cut. Scope
-  drops (title, age) apply throughout. The first confirmed pass applies the deterministic
-  gate (location, intern, contract) to the waiting postings before any model reads them,
+  drops (title, age) apply throughout. The first confirmed pass applies the requirements
+  stage to the waiting postings before any model reads them,
   and from then on the gate also runs at fetch.
 - **A pass judges postings only under a profile that was confirmed when the pass read it.**
   The profile and `confirmed_at` are one read at the start of the pass. A pass that
@@ -1528,12 +1515,8 @@ to other adapters.
   verdict yet. When the `candidate_hash` of its requirements result is not the current
   candidate's, or is missing, the requirements stage checks it again, and triage does not
   take it until that check passes. An edit only to fields that stage does not read, the maximum
-  required years among them, leaves the hash, and so the result, as it is. A recheck that fails is stored and retried as any
-  provider error; one the call cap or the breaker defers waits for the next pass. A closed
-  or applied posting is not checked again, nor is an overridden one whose result completed;
-  an overridden one whose last result is a provider error is still retried.
-- **Concurrent requirements calls never reorder or mis-associate a write.** Every `db.*`
-  write stays on the calling thread.
+  required years among them, leaves the hash, and so the result, as it is. A recheck costs no call. A closed
+  or applied posting is not checked again, nor is an overridden one.
 - **`now` is injected** per run (ISO-8601 UTC ms), making the pipeline
   deterministic and testable without a clock or network.
 
@@ -2006,37 +1989,17 @@ worker natively never gets a second one from `docker compose up`. Every service 
 - **A cut is rescued by an override, not by re-evaluation:** `kept` over a `cut` verdict makes the posting's
   state `kept` ("The posting state" above). It is set
   through MCP `override_job` or the web's Rescue on a cut row ("Override writes"). The Activity intake funnel counts cuts by reason.
-- **A provider failure is not a verdict, and a dead provider circuit-breaks the
-  requirements stage.** A failed call is stored as a retryable `provider_error` with a closed
-  category, and the posting stays pending; a failed recheck keeps the result it rechecks, so
-  the posting still waits for triage (and is counted waiting), and stores only the category.
-  A posting whose last check failed is retried oldest attempt first on a later pass, in
-  turns with the new postings; the group that leads changes after every pass that made a call
-  (`app_settings` key `requirements_lead`), so under any call cap, 1 included, neither holds
-  the other back. **The third counted failure gives up** (#471): a failure counts one attempt
-  (`requirements_verdicts.failed_attempts`) only when it can be the posting's own
-  (`provider_error`, `requirements_error`, `timeout`; never an outage, a login or a quota
-  failure), at the stage's next answer in this pass or a later one (`failure_pending`). An
-  outage failure, a breaker trip, or the end of a pass in which no call answered voids it
-  first; a failure made under other requirements (`failure_candidate_hash`) is dropped and
-  the count starts again. The stage's own failure where no call is made counts at once. The
-  stage then stores a complete result of the deterministic gates alone, marked `given_up`,
-  backend `deterministic`, under the current candidate: no model checked the posting, the
-  sponsorship phrase floor does not run, and it goes to triage. Its reason carries the code
-  `requirements_given_up` before triage's. A complete result clears the count. Limits: at a
-  call cap of 1 no answer can follow a failure in its pass, so a posting that always fails
-  is never given up (it takes every other call); and an uncategorized failure of the
-  provider (an HTTP 5xx or 529, a CLI error no phrase matches) that an answer follows counts
-  like the posting's own ([STAGES](STAGES.md) section 3.8). A
-  **deterministic** gate (location, intern, contract) that disqualified the posting still
-  stands. One breaker rule stops a stage's calls for the rest of the pass, in both stages:
-  `_BREAKER_LIMIT` (five) consecutive failed calls, in the order they complete, whatever
-  succeeded earlier. A posting not called keeps what it has, with no attempt stored, and is
-  counted (`uncalled`; `stopped` is `breaker`, or `limit` when the call cap came first). **A backend that fails by answering blindly counts the
-  same as one that raises** — a non-dict, or a dict with no `requirements` object, is a
-  provider error ([STAGES](STAGES.md) section 3.6). `extract=None` (backend `none`) is **not** a provider
-  error — there is no provider, and the deterministic gates run alone. (PRINCIPLES
-  "the four kinds of uncertainty" — circuit break.)
+- **A provider failure is not a verdict, and a dead provider circuit-breaks triage.** A failed
+  call is stored as a retryable `provider_error` with a closed category, and the posting stays in
+  progress; the requirements cuts made by code stand. Which failures count as an attempt, and when
+  the third keeps the posting, is "Triage outcomes" above. `_BREAKER_LIMIT` (five) consecutive
+  failed calls stop the stage for the rest of the pass, whatever succeeded earlier; a posting not
+  called keeps its place, with no attempt stored. **An answer that leaves a question out, or
+  answers with something not offered, counts the same as a call that raises.** (PRINCIPLES
+  "the four kinds of uncertainty" — circuit break.) A posting the code checks raise on gets an
+  empty requirements result marked `given_up` and goes to triage, which judges it without the
+  questions that needed what raised; its reason carries `requirements_given_up`. It is checked again
+  on each pass it still waits.
 
 - **A hand-run pass moves the schedule.** The interval counts from the last counted pass, a
   hand `--once` included, so the daemon's next pass is an interval after it. A tick that
@@ -2061,7 +2024,7 @@ worker natively never gets a second one from `docker compose up`. Every service 
 deterministic gate; treat it as an *intention backed by the human in the loop*, not a
 guarantee:
 
-- **Hard-constraint checks** ([STAGES](STAGES.md) sections 3.7.2 and 3.7.3). Work
+- **Hard-constraint checks** ([STAGES](STAGES.md) sections 3.4.2 and 3.4.3). Work
   authorization is retrieve-then-classify (**D1**) and gated by hand
   (`make eval-requirements`: 0 false disqualifications over 21 labeled live rows,
   2026-07-28; [EVALUATION](EVALUATION.md) has the current corpus), and the note of a cut
@@ -2073,13 +2036,12 @@ guarantee:
   What stays unenforced is **recall**: a sponsorship, citizenship or clearance bar phrased in none of
   the retrieved words is a miss that keeps the posting. A wrong discard carries its
   `disqualification_reason` and is rescued by an override.
-- **Minimum salary** ([STAGES](STAGES.md) section 3.7.6). Only a stated annual base pay range in
+- **Minimum salary** ([STAGES](STAGES.md) section 3.4.6). Only a stated annual base pay range in
   USD whose top is below the minimum cuts. Code compares the figures, and keeps the posting unless
   both ends are written in it, with no money above the top, no open upper end, no sign of another currency and no
-  wording of hourly, weekly, monthly or total pay beside the range. That the model reads pay type,
-  period and currency right is gated by hand
-  (`make eval-requirements` with a minimum set) and not measured yet.
-- **Location** (`location_verdict`, **D2**, [STAGES](STAGES.md) section 3.7.4) is gated
+  wording of hourly, weekly, monthly or total pay beside the range. That the model picks the base pay
+  among the ranges the text writes is gated by hand (`make eval-requirements` with a minimum set).
+- **Location** (`location_verdict`, **D2**, [STAGES](STAGES.md) section 3.4.4) is gated
   in CI by `test_location.py` (0 false discards over the 1,611 distinct live location
   strings, labelled by an independent oracle). What stays
   unenforced is the pinned *residual leak* (a city whose largest namesake is foreign,
@@ -2117,37 +2079,34 @@ what is a problem and writes one line per stage, with a warning flag, for the st
 problem is what the user has to act on: also a stage skipped for any reason but the missing
 confirmation, read from the last `ok` pass while a newer one runs and has not reached the stage.
 A failed board, a failed feed download and a stage's errors are a warning on their line. The requirements line
-gives how many postings were checked and cut (a check by the rules alone makes no call), the
-provider calls, how many it gave up on (`given_up`, absent from a record of before #471), and what
-held back the deferred ones (the call cap or the breaker). It counts
-that stage alone: a posting the same requirements cut at fetch is not in it, and the intake funnel
-counts both, but only of the postings its own passes stored. The fetch
+gives how many postings the rules alone checked and cut, and how many the checks failed on (`given_up`). It counts
+that stage alone: a posting the same requirements cut at fetch, or on an answer of triage's, is not in it, and the intake funnel
+counts all, but only of the postings its own passes stored. The fetch
 line gives the postings its lists closed, when there are any: no longer listed, and inactive. The closures
 line warns when more than half of its checks were inconclusive; a posting passed over behind a
 bot wall was not checked, so it is named and not counted there. It also gives the boards off the
 watchlist: listed, failed, and the postings closed as no longer listed. The strip's figures: new postings of 24 hours and
-7 days; "In progress", every posting in that state (`getStateCounts`), also one the
-requirements stage could not judge; and "Triage cost, 7d", the sum of `spent_usd` over the passes
+7 days; "In progress", every posting in that state (`getStateCounts`); and "Triage cost, 7d", the sum of `spent_usd` over the passes
 started in the last 7 days, added as decimals, so a retry's earlier cost counts. A pass
 killed during triage, or stopped there by an error, has no triage tally, so what it spent is missing from the sum. The
 tallies use the glossary's words: `cut` and `cut_by_reason` (per failed check) are the
 requirements gate's cuts at fetch and the requirements stage's, a feed has `cut`, triage has
-`kept` and `cut`, the dry run before confirmation `would_cut` and `would_cut_by_reason`
+`kept`, `cut` and `cut_by_reason` (the requirements its answers failed), the dry run before confirmation `would_cut` and `would_cut_by_reason`
 (`get_setup_status.wouldCut`, null when the latest pass has none), and the closure re-check's
 tally is `closures`;
-the requirements stage's tally (`counts_json`) and config (`config_json`) sit under
-`requirements`, as its checks do in `requirements_verdicts.result_json` (evaluator version
-`requirements-v4`; error category `provider_error` for a provider failure that names no
-cause, `requirements_error` for a failure of the stage's own code).
+the requirements stage's tally (`counts_json`) sits under `requirements`, as its checks do in
+`requirements_verdicts.result_json` (evaluator version `requirements-v5`); the config
+(`config_json`) holds the provider under `triage`: `backend`, `model`, `effort`, `limit`, `max_usd`.
 `apps/worker/tests/fixtures/pass-record-cases.json` holds one whole record per case (both
 stages ran, not confirmed, triage skipped): the worker's test runs a real pass and compares the whole
 row; the web's reads the same row into the stage lines and the intake funnel, then renames each
-key in turn and fails when nothing shown changes. Seven keys are exempt: the web does not read
+key in turn and fails when nothing shown changes. Nine keys are exempt: the web does not read
 them, and they are for a person who reads the row itself: `fetch`'s `cut` and `cut_by_reason`, a feed's `cut`,
-`requirements`' `checked` (the dry run), `cut_by_reason` and `would_cut_by_reason`, and `triage`'s
-`model`. Stored records are not
+`requirements`' `passed`, `given_up` (0 in every case), `cut_by_reason` and `would_cut_by_reason`, and `triage`'s
+`cut_by_reason` and `model`. Stored records are not
 rewritten and no reader knows the keys from before #320, #360 or #449: what such a record has under
-an old key is left out of the lines, never shown as 0.
+an old key is left out of the lines, never shown as 0. A requirements tally with no `checked` reads
+"recorded by an earlier version".
 
 **The pass problem line** (`needsAction`, beside `describePass`; read by `lib/page-problem.ts`).
 Every page shows one line above its content, with a link to Activity, when the user has to act:
@@ -2215,11 +2174,10 @@ changes it.
 | A profile confirmed while a pass fetches is judged by the catch-up pass, under the confirmed version, not by that pass | `apps/worker/tests/test_evaluate_once.py::test_confirming_during_fetch_waits_for_the_catch_up_pass` |
 | Confirming a profile version other than the stored one is refused | `apps/web/src/__tests__/setup.int.test.ts::confirming a profile version other than the stored one is refused (#469)` |
 | Before confirmation the pending postings get a dry run of the gate, not a cut | `apps/worker/tests/test_evaluate_once.py::test_before_confirmation_the_gate_is_previewed_not_applied` |
-| A requirements cut is the verdict `cut` with the profile version it ran under; a pass leaves the posting pending | `apps/worker/tests/test_requirements_pipeline.py::test_a_finished_requirements_cuts_and_leaves_a_pass_for_triage` |
+| A requirements cut is the verdict `cut` with the profile version it ran under; a pass leaves the posting pending | `apps/worker/tests/test_requirements_pipeline.py::test_a_cut_is_final_and_a_pass_leaves_the_posting_for_triage` |
 | Triage outcomes: a, b and c, a requirements cut and a closed posting, as one transition table | `apps/worker/tests/test_evaluation_model.py::test_transition_table` |
 | A requirements pass alone is never a verdict | `apps/worker/tests/test_evaluation_model.py::test_a_requirements_pass_alone_is_never_a_verdict` |
 | Triage that cannot run on a pass leaves its postings in progress, counted in the pass record | `apps/worker/tests/test_evaluate_once.py::test_a_pass_whose_triage_cannot_run_keeps_nothing_and_counts_the_wait` |
-| A pass on the provider `none` (tests only) still collects; triage is skipped and its postings wait | `apps/worker/tests/test_evaluate_once.py::test_a_pass_on_the_provider_none_still_collects_and_leaves_triage_waiting` |
 | A posting the caps never reach counts no triage attempt | `apps/worker/tests/test_evaluation_model.py::test_a_deferred_posting_counts_no_attempt` |
 | A failure at the tail of the triage queue counts no attempt and waits | `apps/worker/tests/test_evaluation_model.py::test_a_lone_failure_at_the_tail_counts_nothing_and_waits` |
 | A provider outage, before or after a verdict, counts no triage attempt; a breaker-long run of failures stops the stage and counts none | `apps/worker/tests/test_evaluation_model.py::test_a_failure_run_as_long_as_the_breaker_stops_the_stage_after_a_verdict` |
@@ -2233,31 +2191,17 @@ changes it.
 | Both stages take every pending posting, whatever its age; nothing ages out | `apps/worker/tests/test_evaluate_once.py::test_an_old_posting_is_evaluated_and_nothing_ages_out` |
 | The Activity strip counts the postings in progress, whatever they wait for | `apps/web/src/__tests__/activity.int.test.ts::the status strip counts the new postings and the ones in progress, whatever they wait for` |
 | The 7-day triage cost is the sum of the pass records, and a record with no amount adds none | `apps/web/src/__tests__/activity.int.test.ts::the 7-day triage cost is the sum of what the passes of those days recorded` |
-| Setup is not complete without triage | `apps/web/src/__tests__/setup.int.test.ts::setup is complete once the default provider, requirements, triage, a board, a posting and the confirmation exist; the AI client is optional` |
+| Setup is not complete without triage | `apps/web/src/__tests__/setup.int.test.ts::setup is complete once the provider, requirements, triage, a board, a posting and the confirmation exist; the AI client is optional` |
 | A profile edit re-queues no posting with a verdict | `apps/worker/tests/test_evaluate_once.py::test_editing_the_profile_requeues_nothing` |
-| A requirement edit checks a waiting posting again before triage, whatever it waits for; an edit to other fields costs no call | `apps/worker/tests/test_recheck_waiting.py::test_a_requirement_edit_rechecks_the_waiting_posting_before_triage` |
+| A requirement edit checks a waiting posting again before triage, whatever it waits for; an edit to other fields rechecks nothing | `apps/worker/tests/test_recheck_waiting.py::test_a_requirement_edit_rechecks_the_waiting_posting_before_triage` |
 | The candidate hash covers the requirements and nothing else, and ignores order | `apps/worker/tests/test_recheck_waiting.py::test_the_hash_changes_with_the_requirements_and_nothing_else` |
-| A failed recheck never reaches triage, keeps its result, is counted waiting and is retried | `apps/worker/tests/test_recheck_waiting.py::test_a_failed_recheck_never_reaches_triage_waits_and_is_retried` |
-| The third counted requirements failure gives up: the gates alone, `given_up`, then triage | `apps/worker/tests/test_recheck_waiting.py::test_the_third_counted_failure_gives_up_and_the_posting_goes_to_triage_unchecked` |
-| Only a requirements failure that can be the posting's own counts; an outage, a login or a quota failure never does | `apps/worker/tests/test_recheck_waiting.py::test_only_a_failure_that_can_be_the_postings_own_counts` |
-| A requirements failure alone in its pass never counts | `apps/worker/tests/test_recheck_waiting.py::test_a_failure_alone_in_its_pass_never_counts` |
-| A pass in which no requirements call answered counts no failure, then or later | `apps/worker/tests/test_recheck_waiting.py::test_a_pass_in_which_no_call_answered_counts_nothing` |
-| At a call cap of 1 new postings get every other call, whatever the failure | `apps/worker/tests/test_recheck_waiting.py::test_at_a_call_cap_of_1_new_postings_get_every_other_call` |
-| An outage before the next answer voids a waiting requirements failure | `apps/worker/tests/test_recheck_waiting.py::test_an_outage_before_the_next_answer_voids_a_waiting_failure` |
-| A failure waiting under other requirements is dropped and gives nothing up; the count starts again | `apps/worker/tests/test_recheck_waiting.py::test_a_failure_waiting_under_other_requirements_is_dropped_and_gives_nothing_up` |
-| The stage's own failure with no call counts at once | `apps/worker/tests/test_recheck_waiting.py::test_the_stages_own_failure_with_no_call_counts_at_once` |
-| With two workers a timeout that completes last counts at the next answer | `apps/worker/tests/test_recheck_waiting.py::test_with_two_workers_a_timeout_that_completes_last_counts_at_the_next_answer` |
-| The requirements failures that trip the breaker count nothing | `apps/worker/tests/test_recheck_waiting.py::test_the_run_that_trips_the_breaker_counts_nothing` |
-| Giving up never cuts on the sponsorship phrases | `apps/worker/tests/test_recheck_waiting.py::test_giving_up_never_cuts_on_the_sponsorship_phrases` |
-| A failed recheck under a call cap new postings use up is retried and given up | `apps/worker/tests/test_recheck_waiting.py::test_a_failed_recheck_under_a_cap_new_postings_use_up_is_retried_and_given_up` |
-| A posting given up by the requirements stage says so in its reason | `apps/web/src/lib/__tests__/posting-reason.test.ts::a posting no model checked the requirements of says so before the triage codes (#471)` |
-| Rechecks take the call cap before new postings; a free cut takes none | `apps/worker/tests/test_recheck_waiting.py::test_rechecks_take_the_call_cap_before_new_postings_and_a_free_cut_takes_none` |
+| A posting whose requirement checks failed says so in its reason | `apps/web/src/lib/__tests__/posting-reason.test.ts::a posting no model checked the requirements of says so before the triage codes (#471)` |
+| Rechecks of waiting postings come before new ones, and the waiting ones wait for theirs | `apps/worker/tests/test_recheck_waiting.py::test_rechecks_come_before_new_postings_and_the_waiting_ones_wait_for_theirs` |
 | A waiting posting whose result has no hash is checked once | `apps/worker/tests/test_recheck_waiting.py::test_a_waiting_posting_without_a_hash_is_checked_once` |
 | A completed result is not checked again while its posting is closed, applied or overridden | `apps/worker/tests/test_recheck_waiting.py::test_a_closed_applied_or_overridden_posting_is_left_alone` |
 | The candidate hash reaches neither MCP nor the web | `apps/web/src/__tests__/mcp.int.test.ts::the hash a requirements result stores of its candidate reaches neither MCP nor the web (#470)` |
 | A completed triage `kept` or `cut` is the verdict and touches nothing else | `apps/worker/tests/test_triage.py::test_run_triage_persists_verdicts_and_leaves_lifecycle_alone` |
-| A triage pack holds only the `choice` question that decides | `apps/worker/tests/test_triage.py::test_a_pack_holds_only_the_choice_question_that_decides` |
-| A broken committed pack fails the pass before any triage call and decides nothing | `apps/worker/tests/test_evaluate_once.py::test_a_broken_committed_pack_fails_the_pass_and_decides_nothing` |
+| The committed questions are the ones code reads, each a closed choice | `apps/worker/tests/test_triage.py::test_the_committed_questions_are_the_ones_code_reads` |
 | Without a target role triage runs no call and stores no attempt, and the postings wait | `apps/worker/tests/test_evaluate_once.py::test_a_pass_whose_triage_cannot_run_keeps_nothing_and_counts_the_wait` |
 | The preference question is sent the three preference lists by name, empty or not | `apps/worker/tests/test_profile.py::test_the_preference_question_reads_the_three_preference_lists_by_name_empty_or_not` |
 | An old profile snapshot's context or pack text reaches neither the Activity timeline nor MCP | `apps/web/src/__tests__/mcp.int.test.ts::an audited profile that held packs or a context shows as one line, never their text, on the web and MCP (#433)` |
@@ -2267,15 +2211,25 @@ changes it.
 | The timeline reads the audit log only | `apps/web/src/__tests__/audit-timeline.int.test.ts::only the audit log is read: an application or a status with no audit row has no line` |
 | A timeline page neither skips nor repeats a row | `apps/web/src/__tests__/audit-timeline.int.test.ts::pages neither skip nor repeat a row when many share one time and new ones are written between them` |
 | Stored triage answers reach neither MCP nor the web, whichever key holds them; the verdict and its reasons do | `apps/web/src/__tests__/mcp.int.test.ts::a stored triage result with answers that decided nothing reads as its verdict and reasons, on the web and MCP (#430)` |
-| Triage cuts only on a weak preference or required years above the maximum | `apps/worker/tests/test_triage.py::test_decide_cuts_only_on_weak_preference_or_years_above_the_maximum` |
-| The preference question states each rule: open to alone is not weak, not interested overrides, outside both lists is weak, the source is evidence | `apps/worker/tests/test_triage.py::test_the_preference_question_states_each_rule_of_what_is_cut` |
+| Triage's own cuts are a weak preference and required years above the maximum | `apps/worker/tests/test_triage.py::test_only_a_weak_preference_and_years_above_the_maximum_are_triages_own_cuts` |
+| A posting gets one call, with one question per fact its text and the candidate leave open | `apps/worker/tests/test_triage.py::test_a_posting_gets_one_question_per_fact_its_text_and_the_candidate_leave_open` |
+| The user's requirements are compared in code and never sent | `apps/worker/tests/test_triage.py::test_the_candidates_requirements_are_compared_in_code_and_never_sent` |
+| A fact the call settles joins the requirements result | `apps/worker/tests/test_triage.py::test_a_fact_the_call_settles_joins_the_requirements_result` |
+| A failed requirement cuts as the requirement, not as a triage reason | `apps/worker/tests/test_triage.py::test_a_failed_requirement_cuts_as_the_requirement_and_not_as_a_triage_reason` |
+| A posting takes experience in place of the degree: it keeps | `apps/worker/tests/test_requirements.py::test_a_sentence_that_takes_experience_for_the_degree_keeps` |
+| A language model's failure counts an attempt only when it can be the posting's own | `apps/worker/tests/test_triage.py::test_only_a_failure_that_can_be_the_postings_own_counts` |
+| A posting the checks raise on during triage stops no other posting and loses no charge | `apps/worker/tests/test_triage.py::test_a_posting_the_checks_raise_on_stops_no_other_and_loses_no_charge` |
+| A provider's error status is an outage, never the posting's attempt, but for a timeout and 400, 413 and 422 | `apps/worker/tests/test_triage.py::test_judge_extract_names_the_cause_of_a_provider_failure` |
+| A posting the code checks raise on goes to triage and is marked | `apps/worker/tests/test_requirements_pipeline.py::test_a_posting_the_checks_raise_on_goes_to_triage_and_is_marked` |
+| The user sets one provider, on a new install and for every question | `apps/web/src/components/__tests__/ProviderSettings.test.tsx::a new install picks one provider: no none, no provider per stage, and no key field until one needs it` |
+| One pass settles new postings with one provider and one call each | `apps/worker/tests/integration/test_pipeline_e2e.py::test_a_pass_settles_new_postings_with_one_provider_and_one_call_each` |
+| Each question states its rules of what counts | `apps/worker/tests/test_triage.py::test_a_question_states_each_rule_of_what_counts` |
 | The profile form says that work in neither target roles nor open to, or one main duty in not interested, can be cut | `apps/web/src/components/__tests__/CandidateProfileForm.test.tsx::the form says that work left out of both lists, or one main duty in Not interested, can be cut` |
-| Without a maximum the experience question is not asked, and the preference answer alone settles the posting | `apps/worker/tests/test_triage.py::test_without_a_maximum_one_question_is_asked_and_settles_the_posting` |
-| The experience question carries the highest degree, the rule for floors per degree and the maximum | `apps/worker/tests/test_triage.py::test_a_posting_with_a_floor_per_degree_is_asked_with_the_degree_the_rule_and_the_maximum` |
+| What the candidate does not require is not asked, the years without a maximum among it | `apps/worker/tests/test_triage.py::test_what_the_candidate_does_not_require_is_not_asked` |
+| The years question goes with the highest degree and the rule for floors per degree | `apps/worker/tests/test_triage.py::test_a_posting_with_a_floor_per_degree_is_asked_with_the_candidates_degree` |
 | An unset maximum and 0 are two values in the worker | `apps/worker/tests/test_profile.py::test_the_maximum_required_years_loads_as_stored_and_unset_is_not_zero` |
 | An unset maximum and 0 are two values in the web and MCP; null clears it | `apps/web/src/__tests__/candidate-profile.int.test.ts::the maximum required years is set, kept by other edits, 0 and unset apart, and cleared with null` |
-| A result is saved only while its posting is still in progress with no application | `apps/worker/tests/test_requirements_pipeline.py::test_requirements_result_is_not_saved_if_lifecycle_changes_during_provider_call` |
-| Concurrent requirements calls write on the calling thread | `apps/worker/tests/test_requirements_pipeline.py::test_requirements_saves_sample_clock_after_each_result_on_the_db_thread` |
+| A result is saved only while its posting is still in progress with no application | `apps/worker/tests/test_requirements_pipeline.py::test_a_result_is_not_saved_if_the_posting_was_settled_meanwhile` |
 | `now` is injected per run | (no test) |
 | The stub gate drops a title or age miss and cuts a requirements miss | `apps/worker/tests/test_pipeline.py::test_run_fetch_keep_predicate_classifies_stubs` |
 | A dropped stub costs no detail call | `apps/worker/tests/test_fetch_new.py::test_workday_stub_gate_skips_the_dropped_detail_call` |
@@ -2292,8 +2246,7 @@ changes it.
 | A posting with no date is stored with `posted_at` NULL | `apps/worker/tests/test_db.py::test_upsert_stores_no_posted_at_when_the_source_gives_none` |
 | A placeholder date in a recipe's detail does not age out a fresh posting | `apps/worker/tests/test_custom.py::test_a_placeholder_detail_date_does_not_drop_a_fresh_posting` |
 | Board text that is not a date is read as no date | `apps/worker/tests/test_fetch.py::test_every_reader_stores_a_real_date_or_none` |
-| With no requirement the requirements stage makes no model call | `apps/worker/tests/test_run.py::test_run_once_empty_candidate_skips_requirements` |
-| Provider calls are capped per pass, errors retried oldest first after fresh work | `apps/worker/tests/test_requirements_pipeline.py::test_provider_cap_counts_failures_and_errors_retry_oldest_first` |
+| With no requirement set there is no candidate to check | `apps/worker/tests/test_run.py::test_a_profile_with_no_requirement_has_no_candidate` |
 | Only a 404 or 410 closes a per-listing posting | `apps/worker/tests/test_pipeline.py::test_run_expire_closes_gone_listings_at_the_source` |
 | The closure re-check asks the kept postings first, then those in progress, never a cut one | `apps/worker/tests/test_pipeline.py::test_run_expire_asks_the_kept_postings_first_and_never_a_cut_one` |
 | A phenom position closes only on the API's own 404 | `apps/worker/tests/test_phenom.py::test_fetch_one_says_nothing_about_a_position_it_could_not_read` |
@@ -2581,16 +2534,9 @@ changes it.
 | The fixture guard fails when it reads nothing from a side | `apps/worker/tests/test_schema_sync.py::test_the_guard_fails_when_it_reads_nothing` |
 | The fixture guard sees a one-line or unquoted table, and an index on one side only | `apps/worker/tests/test_schema_sync.py::test_the_guard_sees_a_one_line_unquoted_table_and_an_index_on_one_side` |
 | The worker issues no DDL | `apps/worker/tests/test_schema_sync.py::test_the_worker_issues_no_ddl` |
-| A provider failure stores a fixed category, never the exception text | `apps/worker/tests/test_requirements_pipeline.py::test_provider_exception_text_is_not_persisted` |
-| A blind response is a provider error, not a verdict | `apps/worker/tests/test_requirements.py::test_a_blind_response_is_a_provider_error_not_a_verdict` |
+| An answer that misses a question or picks what was not offered is a failure, not a verdict | `apps/worker/tests/test_triage.py::test_judge_extract_rejects_a_bad_reply` |
 | An authorization cut's note says whether the labels or the phrase list made it; the check key is the same | `apps/worker/tests/test_requirements.py::test_an_authorization_cut_says_whether_the_labels_or_the_phrase_list_made_it` |
-| A provider error never discards on the sponsorship phrase floor | `apps/worker/tests/test_requirements.py::test_a_provider_error_never_disqualifies_on_the_sponsorship_phrase_floor` |
-| Each failure kind of the requirements stage has one category and counts to the breaker | `apps/worker/tests/test_requirements_pipeline.py::test_each_failure_kind_has_one_word_and_counts_to_the_breaker` |
-| An exception in the stage's own check after a good answer is not the provider's failure | `apps/worker/tests/test_requirements_pipeline.py::test_an_exception_in_a_check_after_a_good_answer_is_the_stages_own` |
-| A provider that dies after a success is not called for every posting left; those keep their place with no attempt | `apps/worker/tests/test_requirements_pipeline.py::test_a_provider_that_dies_after_a_success_is_not_called_for_every_posting_left` |
-| With several workers failures are consecutive in completion order | `apps/worker/tests/test_requirements_pipeline.py::test_failures_are_consecutive_in_the_order_the_calls_complete` |
-| Postings that always fail stop no other | `apps/worker/tests/test_requirements_pipeline.py::test_postings_that_always_fail_stop_no_other_and_take_turns` |
-| A stored failure of any category is retried, one from before #442 included | `apps/worker/tests/test_requirements_pipeline.py::test_a_stored_failure_of_any_category_is_retried` |
+| A failure an earlier version stored is checked again | `apps/worker/tests/test_requirements_pipeline.py::test_a_failure_an_older_version_stored_is_checked_again` |
 | A dead triage provider trips the breaker | `apps/worker/tests/test_triage.py::test_run_triage_breaker_trips_on_a_dead_backend` |
 | MCP `add_posting` stores a board posting under its board key, in progress, added by a client and audited; the title lists and age do not apply | `apps/web/src/__tests__/mcp-write.int.test.ts::add_posting stores a board posting under its board key, in progress, added by a client and audited` |
 | MCP `add_posting` returns the stored posting with that key, its state and application, and writes nothing | `apps/web/src/__tests__/mcp-write.int.test.ts::add_posting answers with the stored board row, its state and application, and changes nothing` |
@@ -2646,10 +2592,9 @@ changes it.
 | Sponsorship: zero false disqualifications over the labeled corpus (`make eval-requirements`, manual) | (no test) |
 | Sponsorship: the model labels retrieved text and cannot supply it | `apps/worker/tests/test_requirements.py::test_hallucination_cannot_disqualify_because_the_model_supplies_no_text` |
 | A stored clearance is read by value in any casing, only `none` cuts, and any other text is refused | `apps/worker/tests/test_profile.py::test_a_stored_clearance_reads_and_cuts_as_it_did_when_it_was_free_text` |
-| Clearance discards only with a clearance token in the description or title | `apps/worker/tests/test_requirements.py::test_ungrounded_clearance_claim_keeps_the_posting` |
-| Minimum salary: a stated annual base range in USD whose top is below it cuts, with both numbers in the note | `apps/worker/tests/test_requirements.py::test_a_stated_range_below_the_minimum_cuts_with_both_numbers_in_the_note` |
-| Minimum salary: a range that reaches it passes, an equal maximum included | `apps/worker/tests/test_requirements.py::test_a_stated_range_that_reaches_the_minimum_passes` |
-| Minimum salary: no salary, hourly, total compensation, another currency or one figure keeps, with no entry | `apps/worker/tests/test_requirements.py::test_what_is_no_annual_base_range_in_usd_keeps_and_leaves_no_salary_entry` |
+| Clearance is asked about only with a clearance token in the description or title | `apps/worker/tests/test_triage.py::test_what_the_text_never_names_is_not_asked` |
+| Minimum salary: the range the model picks is compared in code; a top below the minimum cuts, one that reaches it passes | `apps/worker/tests/test_requirements.py::test_the_picked_salary_range_is_compared_in_code` |
+| Minimum salary: a range the text gives a reason to doubt keeps, with no entry | `apps/worker/tests/test_requirements.py::test_a_range_the_text_gives_a_reason_to_doubt_leaves_no_salary_entry` |
 | Minimum salary: money above the range's top, written anywhere in the posting, keeps it whatever the model read | `apps/worker/tests/test_salary.py::test_more_money_than_the_top_anywhere_in_the_text_keeps` |
 | Minimum salary: a plain range below it cuts beside funding, revenue and job IDs | `apps/worker/tests/test_salary.py::test_a_plain_range_below_the_minimum_is_cut` |
 | Minimum salary: an open upper end ("$95,000+", "or more", "and up") keeps | `apps/worker/tests/test_salary.py::test_an_open_upper_end_keeps` |
@@ -2657,7 +2602,7 @@ changes it.
 | Minimum salary: another currency in the text keeps | `apps/worker/tests/test_salary.py::test_a_foreign_currency_in_the_text_keeps` |
 | Minimum salary: a bare "$" at a place outside the US keeps, unless the line of the range says USD | `apps/worker/tests/test_salary.py::test_a_bare_dollar_sign_outside_the_us_keeps_and_a_named_usd_does_not` |
 | Minimum salary: hourly, weekly, monthly, OTE or total wording beside the range keeps | `apps/worker/tests/test_salary.py::test_other_pay_wording_in_the_ranges_sentence_keeps` |
-| Minimum salary: unset asks nothing about pay; set, it goes into the call the posting already gets | `apps/worker/tests/test_requirements.py::test_pay_is_asked_about_only_with_a_minimum_and_in_the_call_the_posting_already_gets` |
+| Minimum salary: the model chooses among the ranges the text writes | `apps/worker/tests/test_salary.py::test_the_ranges_a_model_may_choose_from_are_the_written_ones` |
 | Location: no US-eligible string in the corpus is discarded | `apps/worker/tests/test_location.py::test_no_us_eligible_string_is_ever_discarded` |
 | Location: a string with no evidence keeps the posting and leaves no `location` entry | `apps/worker/tests/test_requirements.py::test_an_unresolved_location_keeps_and_leaves_no_location_entry` |
 | Location: a cut's note names the country its first place is in | `apps/worker/tests/test_location.py::test_a_cut_names_the_country_the_first_place_is_in` |
@@ -2695,18 +2640,18 @@ changes it.
 | `make doctor` says when a stored provider has no key | `apps/worker/tests/test_doctor.py::test_the_settings_row_says_when_a_needed_key_is_missing` |
 | `make doctor` names a missing browser extra while browser sources are on | `apps/worker/tests/test_doctor.py::test_the_browser_extra_row_names_what_is_missing` |
 | A container worker is told to use the browser image, not pip | `apps/worker/tests/test_doctor.py::test_a_container_worker_is_told_to_use_the_browser_image` |
-| A metered stage with no cap is warned about and recorded every pass | `apps/worker/tests/test_runtime_settings_pass.py::test_a_metered_stage_without_a_cap_warns_every_pass_and_is_recorded` |
+| A metered provider with no cap is warned about and recorded every pass | `apps/worker/tests/test_runtime_settings_pass.py::test_a_metered_provider_without_a_cap_warns_every_pass_and_is_recorded` |
 | On a confirmed profile, no provider, or an invalid setting, fails the pass `settings_invalid` before any fetch | `apps/worker/tests/test_runtime_settings_pass.py::test_no_or_an_invalid_provider_fails_the_pass_before_any_fetch_or_call` |
 | Before the confirmation a pass fetches without a provider | `apps/worker/tests/test_runtime_settings_pass.py::test_a_pass_before_the_confirmation_fetches_without_a_provider` |
 | Before the confirmation a malformed stored value still fails the pass | `apps/worker/tests/test_runtime_settings_pass.py::test_before_the_confirmation_a_malformed_stored_value_still_fails_the_pass` |
 | A failure recorded for want of a provider holds no pass back before the confirmation | `apps/worker/tests/test_runtime_settings_pass.py::test_a_failure_recorded_for_want_of_a_provider_holds_no_pass_back_before_the_confirmation` |
 | A profile the pass cannot read fails it `profile_invalid`; the daemon logs it and stays up, a hand `--once` exits non-zero | `apps/worker/tests/test_runtime_settings_pass.py::test_a_malformed_profile_fails_the_pass_and_the_daemon_stays_up` |
-| The confirmation is refused without a default provider | `apps/web/src/__tests__/setup.int.test.ts::setup is complete once the default provider, requirements, triage, a board, a posting and the confirmation exist; the AI client is optional` |
+| The confirmation is refused without a provider | `apps/web/src/__tests__/setup.int.test.ts::setup is complete once the provider, requirements, triage, a board, a posting and the confirmation exist; the AI client is optional` |
 | A stored key reaches only the base URL it was stored for | `apps/worker/tests/test_settings.py::test_a_key_stored_for_another_base_url_is_not_sent` |
 | A stored provider key appears in no pass record or audit row | `apps/worker/tests/test_runtime_settings_pass.py::test_a_stored_key_appears_in_no_pass_or_audit_row` |
 | A stored provider key appears in no web read, MCP read or audit row | `apps/web/src/__tests__/provider-settings.int.test.ts::a stored key appears in no web read, MCP read or audit row` |
 | Only one web file queries the key table, and it never reads a value | `apps/web/src/__tests__/provider-actions.test.ts::only provider-actions.ts queries runtime_secrets, and never reads a value` |
-| Changing a provider's base URL clears its key in the same write | `apps/web/src/__tests__/provider-settings.int.test.ts::changing a provider base URL clears its key in the same write; keeping the URL keeps it` |
+| Changing the provider's base URL clears its key in the same write | `apps/web/src/__tests__/provider-settings.int.test.ts::changing the provider base URL clears its key in the same write; keeping the URL keeps it` |
 | The web refuses what a pass would fail on, naming the same setting | `apps/worker/tests/test_settings.py::test_a_row_the_web_refuses_fails_the_pass_naming_the_same_setting` |
 | The source form refuses what a pass would fail on, naming the same setting | `apps/worker/tests/test_settings.py::test_a_source_row_the_web_refuses_fails_the_pass_naming_the_same_setting` |
 | MCP `set_source_settings` changes only the given settings, audited as `mcp` | `apps/web/src/__tests__/mcp-write.int.test.ts::set_source_settings changes the given settings only, and is audited as mcp (#554)` |
@@ -2715,7 +2660,7 @@ changes it.
 | The hourly tick re-reads the stored interval: a change needs no restart | `apps/worker/tests/test_run.py::test_the_hourly_tick_reads_the_stored_interval_at_every_firing` |
 | Browser sources on without Playwright are reported in the output and the pass record | `apps/worker/tests/test_run.py::test_browser_sources_on_without_playwright_are_reported` |
 | No module under the worker names `config.yaml` | `apps/worker/tests/test_run.py::test_nothing_in_the_worker_names_config_yaml` |
-| Test connection: one call per stage, ok or a closed category, never a key | `apps/worker/tests/test_provider_check.py::test_the_api_check_goes_through_the_requirements_adapter_with_the_stored_key` |
+| Test connection: one call, ok or a closed category, never a key | `apps/worker/tests/test_provider_check.py::test_the_api_check_goes_through_the_adapter_with_the_stored_key` |
 | The Activity strip reads the pass record, not posting times | `apps/web/src/__tests__/activity.int.test.ts::the status strip reads the latest pass record, not the newest posting` |
 | A failed pass newer than the last `ok` one is shown while a newer pass runs | `apps/web/src/__tests__/activity.int.test.ts::a failed pass newer than the last ok pass is reported while a newer pass runs` |
 | The overdue rule follows the longer of the stored interval and the last pass's | `apps/web/src/lib/__tests__/pass-record.test.ts::overdue follows the interval stored in Settings once it is the longer one` |
@@ -2727,7 +2672,7 @@ changes it.
 | A target role saved since ends the line about the triage skipped for want of one | `apps/web/src/lib/__tests__/pass-record.test.ts::a target role saved after the pass that skipped triage for want of one answers it` |
 | A failed read of the pass problem line does not break the page | `apps/web/src/__tests__/page-problem.int.test.ts::a read that fails shows no line and throws nothing` |
 | MCP `get_ats_overview` names a logged-out subscription as the page line does | `apps/web/src/__tests__/mcp.int.test.ts::get_ats_overview names a logged-out subscription as the line on every page does (#448)` |
-| The requirements line gives the number cut and names the call cap | `apps/web/src/lib/__tests__/pass-record.test.ts::a finished pass: when, how long, what it ran with, one line per stage` |
+| A finished pass reads as one line per stage | `apps/web/src/lib/__tests__/pass-record.test.ts::a finished pass: when, how long, what it ran with, one line per stage` |
 | The closures line warns once more than half of the checks were inconclusive | `apps/web/src/lib/__tests__/pass-record.test.ts::the closures line warns once more than half of the checks were inconclusive` |
 | A real pass writes the records the web's test reads, key for key | `apps/worker/tests/test_pass_record_cases.py::test_a_real_pass_writes_the_record_the_web_renders` |
 | A tally key renamed in the worker fails a web test, unless the web does not read the key | `apps/web/src/lib/__tests__/pass-record.test.ts::a tally key renamed in the worker changes what the web shows, except the keys it does not read (#449)` |
@@ -2762,16 +2707,14 @@ changes it.
   one `/api/v1` route exists for a script (onboard-board's add) and wraps the action the
   Sources tab and MCP call, so there is one write path; `GET /api/health` is an HTTP-status probe for the Docker
   healthcheck.
-- **The requirements stage extracts, code decides.** The requirements stage defaults to local
-  Ollama on the GPU, free and rate-limit-free, `qwen3.5:4b` (fits an 8 GB card,
-  `think:false` so reasoning models still return JSON). It only extracts JOB facts; CODE
-  applies the candidate's constraints, since a 4B model is unreliable at the pass/fail
-  judgment itself — and keeping the judgment code-side makes every backend behave alike.
+- **The model reads, code decides.** Triage's call answers closed questions about what the posting
+  states; CODE applies the candidate's constraints, so every provider behaves alike and no model
+  decides on a requirement. One provider answers everything, so the user sets one up once.
 - **Charts are hand-rolled SVG.** Heatmap and Sankey are written
   directly so they render exactly right on dark backgrounds without per-library
   theming, and there is no chart library. The Sankey palette is deliberately
   desaturated so flow geometry leads, not color.
-- **Fully dependency-injected worker.** Every external (board APIs, requirements-stage providers) is
+- **Fully dependency-injected worker.** Every external (board APIs, the provider) is
   injected, so the pytest suite runs anywhere with no network and no keys; real
   wiring lives only in `run.py`.
 - **UID/GID passthrough.** Containers run as the host user so bind-mount writes work
@@ -2799,8 +2742,7 @@ changes it.
 - **Concurrency safety:** WAL + `busy_timeout=5000` ms + the directory mount, as
   §6/§10 describe — safe under low write-contention, not a guarantee under sustained
   dual-write load.
-- **Performance:** the local requirements stage runs ~2 s/posting on an 8 GB
-  GPU; a hosted provider backend is one call per posting.
+- **Performance:** one provider call per posting; on a local 4B model with an 8 GB GPU, 1-2 s.
   Every page that reads the database (`/applications`, `/jobs`, `/sources`, `/activity`,
   `/settings`) is `force-dynamic` (no stale cache); the root page only redirects.
 - **Time zone:** the heatmap, the Jobs posted age and the Applications
@@ -2809,7 +2751,7 @@ changes it.
   "Correcting `date_applied`").
   A date the server stamps (marking a job applied) uses the container's zone; set `TZ`
   on the container if deploying in a different zone from where you live.
-- **Security:** the JOB text is marked as *data, not instructions* in the requirements stage
+- **Security:** the JOB text is marked as *data, not instructions* in the triage
   prompt (a posting can't inject directives); a provider key stored in the web
   lives in `runtime_secrets` (below), every other secret in the gitignored `.env`.
   Watchlist **slugs** are structurally validated at the one write boundary
