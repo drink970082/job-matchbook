@@ -380,10 +380,11 @@ profile's parser fails the pass on one.
    from the refusals the 26,853-posting pool holds: "Visa sponsorship is not available (for this
    role)", "No visa sponsorship is available for this role", "This role is not eligible for visa
    sponsorship", "This role does not offer visa sponsorship", "We are unable to offer visa
-   sponsorship", "We do not sponsor visas", "[Company] does not provide visa sponsorship", and
+   sponsorship", "We do not sponsor visas", and
    "(Must be) authorized to work in the U.S. without sponsorship". Each slot is a closed word list
-   (we, the company, a capitalised name; do, does, will, can; "currently", "at this time", "now or
-   in the future", "for this role"); there is no free gap. A sentence that adds anything ("to
+   (we, the company, this employer; do, does, will, can; "currently", "at this time", "now or
+   in the future", "for this role"); there is no free gap. A company's own name is no slot: "Our
+   London Office" or "The Intern Program" reads as one. A sentence that adds anything ("to
    interns", "during the probation period", "No visa sponsorship required") is the model's. So is
    a sentence beside one that names except, exception, consider, "that said", however, unless,
    only, some, certain or following; one under a label line ("Interns", "Visa sponsorship:", any
@@ -442,8 +443,9 @@ person who needs sponsorship and often never says `sponsor`:
    the whole sentence is one of a few templates, as for a refusal: "U.S. citizenship is required
    (for this role) (, due to program requirements)", "Must be a U.S. citizen (or permanent
    resident)", "Must be a U.S. person (as defined by ITAR)", "Must be a U.S. citizen and able to
-   obtain a security clearance", "This position requires U.S. citizenship", "US citizens only",
-   and a bare "US Citizen" or "U.S. citizenship (required)" line. The same neighbours and label
+   obtain a security clearance", "This position requires U.S. citizenship" and "US citizens only".
+   A status on a line alone ("US Citizen") is the model's: it may be one of a list of accepted
+   statuses or a section title. The same neighbours and label
    lines leave it to the model, and so does a sentence after it that may undo it ("This is not
    required for interns"). Then nothing about citizenship is sent, since one bar is enough.
 3. **The model answers one question** over all the snippets, `citizens_only`, in a clause and a
@@ -913,9 +915,9 @@ Spend a redesign's budget on unanswered questions, not on re-running these.
   | the sponsorship field alone | 9 -> 10 of 20 | 11 -> 0 |
 
   On 54 more postings that name a U.S. status, the full profile: bars cut 21 -> 24 of 41, none of the
-  7 with no bar nor the 6 unclear. Code alone decides 6 of the 20 refusals and 12 of the 80 bars
+  7 with no bar nor the 6 unclear. Code alone decides 6 of the 20 refusals and 9 of the 80 bars
   over both samples, and none of their 105 other postings. Across the 26,853 postings code decides
-  337 by 15 distinct refusal sentences and 138 by 25 bar sentences, and one reader found none of
+  324 by 11 distinct refusal sentences and 133 by 21 bar sentences, and one reader found none of
   those sentences wrong. A phrase list of another open-source project cut 17 of 20 and 0 of 79 on
   the same 135.
 - **A search anywhere in the sentence cuts what a needs-sponsorship profile can get.** Two rules
@@ -924,7 +926,10 @@ Spend a redesign's budget on unanswered questions, not on re-running these.
   alone, then 12. Each still cut a sentence that limits the refusal to some people or some time
   ("Interns are not eligible for visa sponsorship", "We do not sponsor visas in year one", "No
   visa sponsorship required", "Must be a U.S. citizen for the government contract team"), and
-  every added exclusion left another. A wrong cut is the worse error, so code decides only whole
+  every added exclusion left another. Two template slots cut wrongly too and are gone: a
+  capitalised name as the subject ("Our London Office does not sponsor visas", "The Intern Program
+  does not sponsor visas") and a status on a line alone ("US Citizen" in a list of accepted statuses,
+  "U.S. Citizenship" as a section title). A wrong cut is the worse error, so code decides only whole
   sentences, and the recall the rules bought is the model's to win.
 - **With the sponsorship field alone the local model misses plain refusals it reads with the
   full profile** (10 against 19 of 20 above, the same sentences).

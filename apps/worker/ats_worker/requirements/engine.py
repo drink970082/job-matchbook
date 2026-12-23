@@ -453,8 +453,6 @@ _FOR_ROLE = r"(?:\s+for\s+" + _ROLE + r")?"
 _AT_THIS_TIME = r"(?:\s+at\s+this\s+time)?"
 _NOW_OR_LATER = (r"(?:,?\s+(?:now\s+or\s+in\s+the\s+future|(?:now|current(?:ly)?)\s+or\s+"
                  r"(?:in\s+the\s+)?future))?")
-# A company named as the subject or the sponsor: up to three capitalised words, read by case.
-_NAME = r"(?-i:[A-Z][\w&'.-]*(?:\s+[A-Z][\w&'.-]*){0,2})"
 _KIND = r"(?:(?:visa|immigration|work\s+visa|employment\s+visa)\s+)?"
 _SPONSOR_IT = (r"(?:(?:offer|provide)\s+" + _KIND + r"sponsorship|sponsor(?:\s+(?:work\s+)?visas)?)"
                + _FOR_ROLE + _AT_THIS_TIME + _NOW_OR_LATER)
@@ -468,14 +466,13 @@ _REFUSAL_TEMPLATES = re.compile(
     + r"sponsorship"
     + r"|(?:we\s+are|we're)\s+(?:currently\s+)?(?:unable|not\s+(?:currently\s+)?able)\s+to\s+"
     + _SPONSOR_IT
-    + r"|(?:we|the\s+company|our\s+company|(?:the|this)\s+employer)\s+(?:(?:do|does|will|can)\s+not"
+    + r"|(?:we|the\s+company|this\s+employer)\s+(?:(?:do|does|will|can)\s+not"
     r"|don't|doesn't|won't|can't|cannot)\s+(?:currently\s+)?" + _SPONSOR_IT
-    + r"|" + _NAME + r"\s+(?:(?:does|will)\s+not|doesn't|won't)\s+(?:currently\s+)?" + _SPONSOR_IT
     + r"|(?:(?:applicants|candidates)\s+)?(?:must\s+be\s+)?(?:legally\s+)?"
     r"authori[sz]ed\s+to\s+work\s+in\s+"
     r"(?:the\s+" + _USA + r"|job\s+location)(?:\s+on\s+a\s+continuing\s+and\s+permanent\s+basis)?"
     r"\s+without\s+(?:the\s+need\s+for\s+)?"
-    r"(?:(?:visa|employer|company|immigration)\s+|" + _NAME + r"\s+)?"
+    r"(?:(?:visa|employer|company|immigration)\s+)?"
     r"sponsorship" + _NOW_OR_LATER
     + r")",
     re.IGNORECASE)
@@ -538,8 +535,7 @@ _CITIZENSHIP_TEMPLATES = re.compile(
     r"(?:\s+or\s+(?:an?\s+)?(?:(?:lawful\s+)?permanent\s+residents?|green\s+card\s+holders?))?"
     r"(?:\s+as\s+defined\s+by\s+itar)?" + _CLEARANCE_TOO
     + r"|(?:this\s+(?:role|position)\s+)?requires\s+" + _USA + r"\s+citizenship"
-    + r"|" + _USA + r"\s+citizens\s+only"
-    + r"|" + _USA + r"\s+(?:citizen(?:ship)?|person)(?:\s+required)?",
+    + r"|" + _USA + r"\s+citizens\s+only",
     re.IGNORECASE)
 _CITIZENSHIP_LEFT_OPEN = re.compile(
     r"\bif\b|\bunless\b|\bmay\b|\bmight\b|\bcertain\b|\bsome\b|\bprefer|\bplus\b|\bideal|\bdepend"

@@ -1721,6 +1721,17 @@ def test_a_plain_refusal_is_decided_by_code(refusal):
     # Plain refusals outside the templates: the model's, at the price of recall.
     "Immigration sponsorship is unavailable for this role.",
     "Authorization to work in the United States without current or future visa sponsorship.",
+    # #576 third review: a group named like a company is no company.
+    "Our Federal Team does not sponsor visas.",
+    "The Intern Program does not sponsor visas.",
+    "Internship Program will not sponsor visas.",
+    "Contract Roles will not sponsor visas.",
+    "Part-Time Roles won't sponsor visas.",
+    "New Grads won't sponsor visas",
+    "Our London Office does not sponsor visas.",
+    "Our Toronto Office will not sponsor work visas.",
+    "Acme Canada does not sponsor visas.",
+    "The UK Team will not sponsor visas.",
 ])
 def test_a_refusal_with_a_condition_or_an_invitation_is_left_to_the_model(text):
     evidence = requirements_engine.split_evidence(_sponsor_jd(text))
@@ -1739,7 +1750,6 @@ def test_a_refusal_with_a_condition_or_an_invitation_is_left_to_the_model(text):
     "Must be a U.S. Person as defined by ITAR.",
     "Must be a U.S. citizen and able to obtain and hold a TS/SCI security clearance.",
     "- U.S. Citizenship required.",
-    "US Citizen",
 ])
 def test_a_citizenship_bar_in_a_closed_wording_is_decided_by_code(bar):
     jd = f"Requirements\n{bar}\nPython"
@@ -1831,6 +1841,12 @@ def test_a_refusal_a_line_above_may_narrow_is_left_to_the_model(jd):
     "Some positions:\n- Must be a U.S. citizen\nPython",
     "Except for the following roles:\n- US citizens only\nPython",
     "Benefits:\nUS Citizen\nPython",
+    # #576 third review: a status on a line alone may be one of a list of accepted statuses.
+    "We hire people with a range of statuses\n- US Citizen\n- Green card holder\n- H-1B visa holder",
+    "U.S. Citizenship\nCandidates on H-1B, OPT, or green cards can apply.",
+    "U.S. Citizenship\nOur team helps families through the naturalization process.",
+    "Nice to have but not needed for the role, as listed below by our recruiting team\n- US Citizen",
+    "Requirements\nUS Citizen\nPython",
     "Government contract team\nMust be a U.S. citizen.\nPython",
     "Requirements\nMust be a U.S. citizen.\nExceptions are made for some roles.",
 ])
@@ -1840,7 +1856,8 @@ def test_a_citizenship_bar_a_line_above_may_narrow_is_left_to_the_model(jd):
 
 
 def test_a_requirements_heading_does_not_narrow_a_bar():
-    for jd in ("Requirements:\n- Must be a U.S. citizen", "Minimum Qualifications:\nUS Citizen",
+    for jd in ("Requirements:\n- Must be a U.S. citizen",
+               "Minimum Qualifications:\nU.S. citizenship is required.",
                "Requirements:\nWe do not sponsor visas for this position."):
         evidence = requirements_engine.split_evidence(jd)
         assert evidence["citizens_only"] or evidence["refused"], jd
@@ -1854,3 +1871,11 @@ def test_an_offer_code_finds_keeps_beside_a_refusal_code_decided_whatever_the_la
     evidence = requirements_engine.split_evidence(jd)
     assert len(evidence["refused"]) == 1 and len(evidence["asked"]) == 1
     assert _requirements_labels(["neither"], jd)["disqualified"] is False
+
+
+@pytest.mark.parametrize("text", ["No visa sponsorship required.", "No visa sponsorship needed."])
+def test_no_sponsorship_required_or_needed_goes_to_the_model(text):
+    # It says the applicant needs none, or that none is offered: the model reads which (#576).
+    evidence = requirements_engine.split_evidence(_sponsor_jd(text))
+    assert evidence["refused"] == [] and len(evidence["asked"]) == 1
+    assert _requirements_labels(["neither"], _sponsor_jd(text))["disqualified"] is False
