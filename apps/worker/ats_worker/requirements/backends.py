@@ -24,7 +24,7 @@ import subprocess
 import tempfile
 
 from .errors import ModelResponseError
-from .errors import cli_failure_category, codex_error
+from .errors import cli_failure_category, codex_error, status_category
 from ats_worker.providers import PROVIDERS
 
 # The context window asked of Ollama, in tokens. Ollama drops what does not fit, so
@@ -180,9 +180,9 @@ def _claude_failure(proc, _prompt) -> dict:
     if status is None:
         own = isinstance(used, dict) and used.get("output_tokens") == 0
         return {"category": cli_failure_category(str(envelope.get("result") or ""))} if own else {}
-    if status in (401, 403):
-        return {"category": "provider_auth", "forbidden": status == 403}
-    return {"category": "quota_exhausted"} if status == 429 else {}
+    if not isinstance(status, int):
+        return {}
+    return {"category": status_category(status), "forbidden": status == 403}
 
 
 def _run_cli(runner, cmd, prompt, timeout, provider, failure):

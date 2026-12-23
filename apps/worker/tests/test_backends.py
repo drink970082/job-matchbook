@@ -205,7 +205,9 @@ _NO_TOKENS = {"usage": {"output_tokens": 0}}
     ({"api_error_status": 401, "result": "x"}, "provider_auth", False),
     ({"api_error_status": 403, "result": "x"}, "provider_auth", True),
     ({"api_error_status": 429, "result": "x"}, "quota_exhausted", False),
-    ({"api_error_status": 500, "result": "please log in", **_NO_TOKENS}, None, False),
+    ({"api_error_status": 500, "result": "please log in", **_NO_TOKENS}, "provider_unreachable", False),
+    ({"api_error_status": 529, "result": "x"}, "provider_unreachable", False),
+    ({"api_error_status": 400, "result": "x"}, None, False),
     ({"result": "OAuth token revoked", **_NO_TOKENS}, "provider_auth", False),
     # Text the model can have written is never read for a cause.
     ({"result": "not logged in", "usage": {"output_tokens": 3}}, None, False),

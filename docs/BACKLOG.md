@@ -173,6 +173,9 @@ data before selecting it.
 - **A location the gazetteer cannot read is checked by nothing** (1.9% of rows in the committed
   corpus): the posting keeps with no `location` entry. A free model fallback for those strings
   is unbuilt.
+- **A very long profile can push the preferences out of Ollama's window:** the prompt starts with the
+  profile, Ollama drops overflow from the front, and only the 48 KB limit stops it. The profiles
+  measured are about 1,500 characters; one of 10,000 or more may overflow.
 ## Web, docs and skills
 
 - **The edit form can forget the second of two lost saves:** when two saves in a row get no

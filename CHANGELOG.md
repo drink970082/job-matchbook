@@ -22,16 +22,19 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
   gives are final**, so choose before the worker runs again:
   1. Note the provider triage uses now (Settings, AI provider). Stop the stack
      (`docker compose stop`, and a native worker) and back up `db/`.
-  2. The push refuses until you accept it: it deletes for good the settings of the provider per
+  2. Get this version. From a clone: `git pull`, then `docker compose build`; a native worker also
+     `(cd apps/web && npm ci)` and `python3 -m pip install -r requirements.txt` in `apps/worker`.
+     From a release: download its `docker-compose.yml` over the old one (SETUP).
+  3. The push refuses until you accept it: it deletes for good the settings of the provider per
      stage, the call cap and the workers, and the columns `failed_attempts`, `failure_pending` and
      `failure_candidate_hash` of `requirements_verdicts`. Run
      `docker compose run --rm schema --accept-data-loss` (native: `npx prisma db push
      --accept-data-loss` in `apps/web`). A database from before v2.0.0, or with a table
      `watched_companies` or `worker_runs`, goes through its own steps first (SETUP, "Upgrading").
-  3. Start the web alone, `docker compose up -d web`. In Settings, AI provider, choose the provider
+  4. Start the web alone, `docker compose up -d web`. In Settings, AI provider, choose the provider
      and check the limits under "Advanced": without the call cap, the triage limit is the only cap on
      a metered provider other than `openrouter-native`. Stored keys stay.
-  4. `docker compose up -d`, or start the native worker.
+  5. `docker compose up -d`, or start the native worker.
   A pass fails `settings_invalid` when no default provider was stored, or when a spend cap is
   stored with one other than `openrouter-native`.
 - **OAuth sign-in verified live (#421)**: claude.ai and ChatGPT sign in by their vendor's client

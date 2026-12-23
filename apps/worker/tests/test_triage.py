@@ -119,7 +119,7 @@ def test_an_extract_cannot_end_its_own_quotes_or_break_the_request():
 def test_more_sponsorship_sentences_than_asked_about_keep():
     text = "\n".join(f"Visa sponsorship for team {n} depends." for n in range(triage.MAX_SPONSORSHIP_QUESTIONS + 1))
     out = _judge("native", make_posting("1", description=text), _inputs(CANDIDATE), sponsorship="refuses")
-    assert sum(k.startswith("sponsorship_") for k in out["result"]) == triage.MAX_SPONSORSHIP_QUESTIONS
+    assert not any(k.startswith("sponsorship_") for k in out["result"])   # the answers could not decide
     assert out["verdict"] == "kept"
 
 
@@ -534,6 +534,7 @@ def _http_error(status):
     # The same line as on openrouter-native: only a status about the request is the posting's.
     *[(_http_error(code), "provider_error") for code in (400, 413, 422)],
     *[(_http_error(code), "provider_unreachable") for code in (404, 500, 502, 503, 529)],
+    *[(_http_error(code), "timeout") for code in (408, 504, 524)],   # can be this posting's
     (_http_error(402), "quota_exhausted")])
 def test_judge_extract_names_the_cause_of_a_provider_failure(error, category):
     def boom(_prompt, _schema):
@@ -725,12 +726,3 @@ def test_text_with_no_sentence_end_is_neither_quoted_nor_too_large():
     assert "sponsorship_1" not in asked.questions and asked.evidence["asked"]
     out = _judge("native", posting, _inputs(CANDIDATE))
     assert out["requirements"]["requirements"]["authorization"]["pass"]
-
-
-def test_a_long_profile_shortens_the_description_not_the_questions():
-    questions = triage.ask(make_posting("a"), INPUTS).questions
-    posting = make_posting("a", description="d" * 20000)
-    prompt = triage.extract_prompt(posting, questions, "c" * 12000)
-    assert len(prompt) < triage.MAX_PROMPT_CHARS + 1000 and "[description truncated" in prompt
-    assert "c" * 12000 in prompt and list(questions)[-1] in prompt[-3000:]
-    assert "d" * triage.MIN_DESCRIPTION_CHARS in triage.extract_prompt(posting, questions, "c" * 40000)

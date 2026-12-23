@@ -2216,7 +2216,7 @@ changes it.
 | A posting takes experience in place of the degree: it keeps | `apps/worker/tests/test_requirements.py::test_a_sentence_that_takes_experience_for_the_degree_keeps` |
 | A language model's failure counts an attempt only when it can be the posting's own | `apps/worker/tests/test_triage.py::test_only_a_failure_that_can_be_the_postings_own_counts` |
 | A posting the checks raise on during triage stops no other posting and loses no charge | `apps/worker/tests/test_triage.py::test_a_posting_the_checks_raise_on_stops_no_other_and_loses_no_charge` |
-| A provider's error status is an outage, never the posting's attempt, but for 400, 413 and 422 | `apps/worker/tests/test_triage.py::test_judge_extract_names_the_cause_of_a_provider_failure` |
+| A provider's error status is an outage, never the posting's attempt, but for a timeout and 400, 413 and 422 | `apps/worker/tests/test_triage.py::test_judge_extract_names_the_cause_of_a_provider_failure` |
 | A posting the code checks raise on goes to triage and is marked | `apps/worker/tests/test_requirements_pipeline.py::test_a_posting_the_checks_raise_on_goes_to_triage_and_is_marked` |
 | The user sets one provider, on a new install and for every question | `apps/web/src/components/__tests__/ProviderSettings.test.tsx::a new install picks one provider: no none, no provider per stage, and no key field until one needs it` |
 | One pass settles new postings with one provider and one call each | `apps/worker/tests/integration/test_pipeline_e2e.py::test_a_pass_settles_new_postings_with_one_provider_and_one_call_each` |

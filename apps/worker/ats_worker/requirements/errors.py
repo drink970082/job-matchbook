@@ -19,8 +19,21 @@ OWN_FAILURE_CATEGORIES = frozenset({"provider_error", "invalid_response", "timeo
 
 
 # HTTP statuses that point at the request itself. Every other failure status is the provider's
-# (an overload, a server error, an unknown model): never an attempt on the posting.
+# (an overload, a server error, an unknown model), never an attempt on the posting, or a timeout.
 REQUEST_FAULT_STATUSES = frozenset({400, 413, 422})
+
+
+def status_category(status: int | None) -> str | None:
+    """The category an HTTP error status names; None for one about the request itself."""
+    if status is None or status in REQUEST_FAULT_STATUSES:
+        return None
+    if status in (401, 403):
+        return "provider_auth"
+    if status in (402, 429):
+        return "quota_exhausted"
+    if status in (408, 504, 524):     # a gateway ran out of time: like the client's own timeout
+        return "timeout"
+    return "provider_unreachable"
 
 
 class ModelResponseError(RuntimeError):
@@ -43,12 +56,8 @@ def _one(exc: BaseException) -> str | None:
     if isinstance(exc, ModelResponseError) and exc.category:
         return exc.category
     status = getattr(getattr(exc, "response", None), "status_code", None)
-    if status in (401, 403):
-        return "provider_auth"
-    if status in (402, 429):
-        return "quota_exhausted"
-    if status is not None and status not in REQUEST_FAULT_STATUSES:
-        return "provider_unreachable"
+    if category := status_category(status):
+        return category
     name = type(exc).__name__
     if name in _TIMEOUT_NAMES:
         return "timeout"
@@ -93,9 +102,8 @@ def cli_failure_category(message: str) -> str | None:
     (`provider_error`)."""
     text = message.lower()
     if status := _CLI_STATUS.search(text):
-        if status[1].startswith("5"):
-            return "provider_unreachable"
-        return {"401": "provider_auth", "402": "quota_exhausted", "429": "quota_exhausted"}.get(status[1])
+        # A 403 can be about the plan and is no logout, so it stays uncategorized here.
+        return None if status[1] == "403" else status_category(int(status[1]))
     if _CLI_QUOTA.search(text):
         return "quota_exhausted"
     if _CLI_AUTH.search(text):

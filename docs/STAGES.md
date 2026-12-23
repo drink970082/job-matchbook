@@ -272,10 +272,10 @@ profile's parser fails the pass on one.
    a line or colon heading that names a scope; and one whose window either keep-direction veto
    below reads. A wrong cut is the worse error, so any doubt goes to the model.
 3. **The model labels** each other snippet, one question per snippet with the snippet quoted in
-   it (at most 8, `triage.MAX_SPONSORSHIP_QUESTIONS`): `refuses`, `offers` or `neither`. It
+   it (none when they are more than 8 or longer than 4,000 characters in all, `triage.MAX_SPONSORSHIP_QUESTIONS` and `MAX_SPONSORSHIP_CHARS`): `refuses`, `offers` or `neither`. It
    never supplies text, so hallucinated evidence cannot reach the decision.
 4. **Code decides** (`_authorization`): an `offers` label keeps, and so does an offer the offer
-   pattern finds in a snippet, whatever its label, a snippet past the eighth or one over 2,000 characters, which nobody
+   pattern finds in a snippet, whatever its label, or snippets that were not asked about, which nobody
    read (an offer and a refusal co-occur only when a posting says *whom* it can sponsor). Else a
    refusal code decided cuts, or any `refuses` label does unless a keep-direction veto overrules
    it. Else the bar on citizenship below. Else keep. The note says who cut: "no visa sponsorship
@@ -529,7 +529,7 @@ context and the questions.
 
 Any other provider answers the same questions through one prompt and an enum JSON schema
 (`triage.judge_extract`). The data comes first and the questions last (Ollama drops overflow from
-the front); the description is truncated to 16384 characters (`triage.MAX_DESCRIPTION_CHARS`), fewer beside a long profile (`MAX_PROMPT_CHARS`), with
+the front); the description is truncated to 16384 characters (`triage.MAX_DESCRIPTION_CHARS`) with
 a visible marker; untrusted text cannot close its data tags. The answers must be exactly the
 questions asked, each with a listed choice; anything else is `invalid_response`. The recorded
 `model` names the prompt version, backend, model, effort and truncation width (provenance only).
@@ -589,7 +589,7 @@ A stored model overrides the default model of its backend.
   `provider_auth` (HTTP 401/403, or a
   CLI login failure), `quota_exhausted` (HTTP 402 or 429, or a CLI usage or rate-limit
   message), `provider_unreachable` (connection refused, such as a stopped Ollama, or any other HTTP error status but 400, 413 and 422),
-  `timeout`, `executable_missing`, else `provider_error` (no cause named). Only exception types, status codes and the
+  `timeout` (HTTP 408, 504 and 524 too), `executable_missing`, else `provider_error` (no cause named). Only exception types, status codes and the
   CLI's own error message are read, never stored. For `codex` that is the last line of its
   stderr, not counting the lines its logger adds after it (they start with a timestamp), if it
   exited by itself (a positive exit code) and the line starts with `ERROR: `; an error with a
