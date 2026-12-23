@@ -1,10 +1,14 @@
 import type { Metadata } from "next";
-import { Inter } from "next/font/google";
+import { Archivo } from "next/font/google";
 import { Toaster } from "sonner";
 import { ThemeProvider } from "@/components/ThemeProvider";
 import "./globals.css";
 
-const inter = Inter({ subsets: ["latin"] });
+// Self-hosted at build time: the browser never asks Google for it.
+const archivo = Archivo({ subsets: ["latin"], axes: ["wdth"], variable: "--font-archivo" });
+
+const SIDEBAR_SCRIPT =
+  "try{var s=localStorage.getItem('sidebar');if(s=='collapsed'||s=='expanded')document.documentElement.dataset.sidebar=s}catch(e){}";
 
 export const metadata: Metadata = {
   title: "Job Matchbook",
@@ -18,10 +22,12 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" suppressHydrationWarning>
-      <body className={inter.className}>
+      <body className={`${archivo.variable} font-sans`}>
+        {/* The sidebar's stored width, applied before paint so it does not jump (AppShell). */}
+        <script dangerouslySetInnerHTML={{ __html: SIDEBAR_SCRIPT }} />
         <ThemeProvider
             attribute="class"
-            defaultTheme="dark"
+            defaultTheme="system"
             enableSystem
             disableTransitionOnChange
         >

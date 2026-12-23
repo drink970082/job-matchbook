@@ -1,96 +1,127 @@
-# Job Matchbook
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/logo-dark.svg">
+  <img src="docs/images/logo.svg" alt="" width="64" height="64">
+</picture>
 
-**Your own job sources, cut down to the open postings you can get, with every cut shown.**
+# Job Matchbook
 
 [![CI](https://github.com/drink970082/job-matchbook/actions/workflows/ci.yml/badge.svg)](https://github.com/drink970082/job-matchbook/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)
 
-Job Matchbook collects postings from the company boards and feed you choose into a
-self-hosted SQLite database. Every pass then cuts each stored posting that fails
-a fact you cannot change (location, work authorization and sponsorship, degree, clearance),
-states pay below the minimum salary you set, asks for more years of experience than you allow,
-or does not match your preferences. Rules settle what they can for free; one AI provider, which
-you set once, reads the rest in one call per posting. A cut always carries its reason, and you can rescue it.
-What is kept is the remaining set: your AI client (ChatGPT, Claude, Codex, Gemini CLI) reads it over
-MCP and helps you decide. You apply by hand and track the application here. It never
-scores or ranks a posting.
+**Your own job feed, always on. Follow the companies you choose, let AI remove what clearly doesn't
+fit, and tell your AI what you want to apply to.**
 
-> **Collect from your sources -> cut what you cannot get or do not want, with a reason ->
-> your AI client analyzes what is kept -> you apply by hand -> track.**
+Self-hosted. It collects new postings from the companies you follow and filters them in the background.
+You, or your personal agent, then work from one shared list: what's open, what's ruled out, what's
+applied. Built first for new grads who need visa sponsorship to work in the US.
 
-<p align="center">
-  <img src="docs/images/dashboard.png" alt="Current tracker dashboard" width="900">
-</p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/jobs-cut-dark.png">
+  <img src="docs/images/jobs-cut.png" alt="Cut postings, each with its reason (invented demo data)" width="900">
+</picture>
 
-## What it does
+- **Collects in the background** from the company boards you choose, and optionally from Simplify's
+  new-grad list, so your agent does not search from zero every time.
+- **Removes what you can't get:** no visa sponsorship, a clearance, a degree, a country, pay below
+  your minimum; then roles you did not ask for. Each cut keeps its reason, and you can undo it. A
+  posting that says nothing about sponsorship stays: silence is not a no.
+- **Remembers applications**, whether you or your agent sent them. A posting you applied to leaves
+  the open list. A new chat, or another AI client, starts from the same record.
 
-- **Collect:** the watchlist boards you choose (11 platform adapters plus generic HTTP
-  and browser recipes) and an optional public feed (Simplify), with the full job
-  description. Postings outside your title filters or maximum age are dropped and counted.
-- **Eliminate:** the requirements stage and the triage stage run on every pass after you
-  confirm your candidate profile. A stored posting is in progress, kept, cut or closed;
-  the intake funnel on the Activity page (linked from Settings) shows how many were listed,
-  dropped, cut (by reason) and kept. When a pass fails, the worker stops or a stage is
-  skipped, every page says so.
-- **Work through your AI client (MCP):** the web app serves MCP over HTTP on a loopback
-  port. Read tools list the postings of one state with their reasons and what each says of pay, years and sponsorship (`list_jobs`; repeats of a title are grouped), the
-  full description in chunks, applications and the watchlist; a read-write key adds tools
-  to log applications, update statuses and notes, cut or rescue a posting, manage the
-  watchlist and set the candidate profile. The
-  [Daily Brief](docs/examples/daily-brief.md) is an example workflow built on it.
-- **Track:** applications with status history, Mark Applied, CSV import/export, charts.
-  An application whose job URL is a stored posting's links itself to it.
-- **Write API:** one key-scoped loopback route, `POST /api/v1/watchlist`, which the
-  `onboard-board` skill's script adds a board through; off until a key is set.
+Want them ranked? Ask your AI: it reads the full descriptions and knows what you told it. Job Matchbook
+itself does not score postings, submit applications or write resumes.
 
-No auto-apply, no notifications, no login or CAPTCHA workarounds, no hosted service. Your
-settings, candidate profile and database stay on your machine and out of git. The stages send
-each posting's text and your candidate profile to the provider you choose; connecting an
-AI client gives that chat whatever its MCP tools return.
+## Is it for you?
 
-## Quick start
+**Yes, if** you
+- need sponsorship, apply to many jobs, and already use an AI client in your search;
+- are fine with Docker and a terminal;
+- have a model for reading postings: an API key (OpenRouter is the measured one, about USD 0.12 per
+  1000 postings) or local Ollama. A Codex or Claude Code subscription works too, with a harder install.
 
-You need git and Docker with Compose; no host Node or Python.
+**No, if** you want
+- a search over LinkedIn or Indeed;
+- a tool that fills in and submits applications by itself;
+- a hosted service, a phone app, or accounts for several people.
+
+The requirement rules are written for jobs in the United States.
+
+## Try it first: invented data, no key
+
+You need git, `make`, and Docker with Compose.
 
 ```bash
 git clone https://github.com/drink970082/job-matchbook.git
 cd job-matchbook
-cp .env.example .env     # turns on the worker service; set HOST_UID/HOST_GID if `id -u` is not 1000
-mkdir -p db
-docker compose up -d --build     # the first build takes several minutes
+make demo
 ```
 
-**Without a checkout or a build**: from the first release that publishes images on GHCR
-(its assets list `docker-compose.yml` and `env.example`), an install is those two files
-([SETUP](docs/SETUP.md#docker-install-default), "From a release"). Until such a release
-exists, install from a clone as above.
+Open http://127.0.0.1:3200. The companies and postings are invented and nothing is fetched. The first
+start took under 4 minutes on a 12-core test machine with nothing cached. `make demo-down` deletes the demo.
 
-Open `http://127.0.0.1:3000` and work through the setup checklist: your candidate
-profile (requirements and target roles), at least one board, the first fetch
-(`docker compose run --rm worker --once` runs it now), the AI provider and its key, then
-the confirmation. No model reads a posting before you confirm, so the first fetch needs no
-provider; after you confirm, the worker evaluates on every pass.
-[SETUP](docs/SETUP.md#docker-install-default) walks these steps and the providers, and the
-native worker for the `codex` and `claude-code` subscription providers.
+## Install
 
-**Upgrading from before v2.0.0:** the database must go to v2.0.0 first, through one-time
-migrations; follow the [v2.0.0 release notes](https://github.com/drink970082/job-matchbook/releases/tag/v2.0.0) before you check out v2.0.0.
-**Every other upgrade:** [SETUP](docs/SETUP.md#docker-install-default), "Upgrading".
+```bash
+make up
+```
 
-**Tracker only** (applications, no worker or model; needs Node 24): [SETUP Path A](docs/SETUP.md#path-a--tracker-only).
+It writes `.env`, creates `db/`, builds and starts everything, and waits until the web is healthy.
+Then open http://127.0.0.1:3000 and follow the checklist: your profile, one company board, the first
+pass, a model provider, confirm. Nothing is sent to a model before you confirm.
 
-**Connect your AI client:** [SETUP Path D](docs/SETUP.md#path-d--ai-assistant-access-mcp)
-connects Claude Code, Codex, Gemini CLI, Claude Desktop or ChatGPT to the web app's MCP endpoint.
+- Port taken? Set `WEB_PUBLISH_PORT` or `MCP_PUBLISH_PORT` in `.env`, then `make up`.
+- No `make`? Three commands instead: [SETUP](docs/SETUP.md#docker-install-default).
+- Stop: `make down`. Your data stays in `db/`; back that folder up.
 
-## Sources and components
+## Connect your AI client (MCP)
 
-11 platform adapters: Greenhouse, Lever, Ashby, Workday, SmartRecruiters, Workable,
-Pinpoint, iCIMS, Phenom, Oracle and Jobvite; plus custom HTTP and browser recipes.
-Jobvite resolves feed listings rather than per-company watchlist rows.
+In Settings, "Connect an AI client", create a key and copy the command. For Claude Code:
 
-Next.js 14 / React 18 / Prisma 6 / SQLite web app, which also serves MCP over streamable
-HTTP; Python 3.11 worker (container or native); Docker Compose for the schema push, web,
-worker and autoheal; a release also publishes the images on GHCR. See the [specification](docs/SPEC.md).
+```bash
+claude mcp add --scope user --transport http ats http://127.0.0.1:3001/mcp \
+  --header "Authorization: Bearer <key>"
+```
+
+For the demo, use port 3201 and the key `matchbook-demo`. Then ask, for example:
+
+- "What's new that I can apply to? Rank it against my resume."
+- "Why was the Tidepool security job cut? Quote the line."
+- "I applied to the first two. Record them."
+
+A read key only lists and reads. A read-write key also records applications, changes your profile and
+boards, and undoes cuts.
+
+| Client | How it connects |
+|---|---|
+| Claude Code, Codex, Gemini CLI | One command, on the same machine |
+| Claude Desktop | A small bridge (`mcp-remote`) |
+| claude.ai | Your own public HTTPS address that forwards to the MCP port, and the key |
+| ChatGPT | OpenAI's MCP tunnel |
+
+Steps for each: [SETUP](docs/SETUP.md#path-d--ai-assistant-access-mcp). Still done in the web: creating
+the key, choosing the model provider, and confirming your profile once.
+
+## What leaves your machine
+
+- Requests to the job boards you add, and to the optional Simplify feed.
+- Each posting's text and the profile facts the check needs, to the provider you choose. With Ollama
+  they stay on your machine.
+- Whatever MCP returns, to the AI client you connect.
+
+There is no telemetry. **The web has no login**: it listens on 127.0.0.1, so do not expose it.
+
+## Known limitations
+
+- You add each company yourself, or ask your AI to. Boards: Greenhouse, Lever, Ashby, Workday, SmartRecruiters, Workable,
+  Pinpoint, iCIMS, Phenom, Oracle; others need a recipe. A company can change its page and break one.
+- Some job boards' terms restrict automated reading. Check them for the boards you add. The optional
+  browser image includes `playwright-stealth`; the default image does not.
+- A model reads the postings and can be wrong. Accuracy was measured on one person's profile only.
+- Codex and Claude Code subscriptions work only with the worker installed outside Docker.
+- Tested on Linux x86-64 (WSL2). macOS and ARM are untested.
+- No release has published images yet, so the first install builds from source. One install per machine.
+- The `autoheal` container mounts the Docker socket, to restart a web container that has hung.
+- One person maintains this in spare time. Much of the code was written with AI coding tools.
 
 ## Documentation
 
@@ -121,4 +152,4 @@ worker and autoheal; a release also publishes the images on GHCR. See the [speci
 | [Backlog](docs/BACKLOG.md) / [Rejected](docs/REJECTED.md) | Unselected work; negative findings to consult before a redesign |
 | [Evaluation](docs/EVALUATION.md) / [Stages](docs/STAGES.md) | Which checks apply; the stage contracts and measured failure modes |
 
-[MIT license](LICENSE) · [Code of conduct](CODE_OF_CONDUCT.md)
+[MIT license](LICENSE) - [Code of conduct](CODE_OF_CONDUCT.md)

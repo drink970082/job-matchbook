@@ -6,8 +6,8 @@
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-sans: var(--font-archivo), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -47,73 +47,74 @@
 }
 
 :root {
-  --radius: 0.625rem;
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
+  /* Black on white, like a document. One color, and it means cut: --destructive. */
+  --radius: 0.5rem;
+  --background: #ffffff;
+  --foreground: #16171b;
+  --card: #ffffff;
+  --card-foreground: #16171b;
+  --popover: #ffffff;
+  --popover-foreground: #16171b;
+  --primary: #16171b;
+  --primary-foreground: #ffffff;
+  --secondary: #f6f6f7;
+  --secondary-foreground: #16171b;
+  --muted: #f6f6f7;
+  --muted-foreground: #6f7079;
+  --accent: #f6f6f7;
+  --accent-foreground: #16171b;
+  --destructive: #e5484d;
+  --border: #e8e8eb;
+  --input: #e2e2e6;
+  --ring: #9a9ba3;
   --chart-1: oklch(0.646 0.222 41.116);
   --chart-2: oklch(0.6 0.118 184.704);
   --chart-3: oklch(0.398 0.07 227.392);
   --chart-4: oklch(0.828 0.189 84.429);
   --chart-5: oklch(0.769 0.188 70.08);
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.205 0 0);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
+  --sidebar: #f6f6f7;
+  --sidebar-foreground: #16171b;
+  --sidebar-primary: #16171b;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #ffffff;
+  --sidebar-accent-foreground: #16171b;
+  --sidebar-border: #e8e8eb;
+  --sidebar-ring: #9a9ba3;
 }
 
 .dark {
   color-scheme: dark;
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
+  --background: #111215;
+  --foreground: #ececee;
+  --card: #141518;
+  --card-foreground: #ececee;
+  --popover: #191a1e;
+  --popover-foreground: #ececee;
+  --primary: #ececee;
+  --primary-foreground: #111215;
+  --secondary: #1d1e22;
+  --secondary-foreground: #ececee;
+  --muted: #1d1e22;
+  --muted-foreground: #8a8b93;
+  --accent: #1d1e22;
+  --accent-foreground: #ececee;
+  --destructive: #f0555a;
+  --border: #24252a;
+  --input: #2c2d32;
+  --ring: #5c5d65;
   --chart-1: oklch(0.488 0.243 264.376);
   --chart-2: oklch(0.696 0.17 162.48);
   --chart-3: oklch(0.769 0.188 70.08);
   --chart-4: oklch(0.627 0.265 303.9);
   --chart-5: oklch(0.645 0.246 16.439);
-  --sidebar: oklch(0.205 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.269 0 0);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.556 0 0);
+  --sidebar: #0d0e10;
+  --sidebar-foreground: #ececee;
+  --sidebar-primary: #ececee;
+  --sidebar-primary-foreground: #111215;
+  --sidebar-accent: #1d1e22;
+  --sidebar-accent-foreground: #ececee;
+  --sidebar-border: #24252a;
+  --sidebar-ring: #5c5d65;
 }
 
 @layer base {
@@ -121,10 +122,38 @@
     @apply border-border outline-ring/50;
   }
   body {
-    @apply bg-background text-foreground;
+    @apply bg-background text-foreground antialiased;
+    font-variant-numeric: tabular-nums;
   }
   /* Native dropdown lists ignore inherited bg; without this, dark mode draws light text on white. */
   option {
     @apply bg-popover text-popover-foreground;
+  }
+}
+
+/* Archivo at a wider width: the wordmark and the display type. */
+@utility font-wide {
+  font-variation-settings: "wdth" 112;
+}
+
+/* The app shell (components/AppShell.tsx). From md up the sidebar is a column: full width, or a
+   rail of icons. With no choice stored it is a rail below lg; html[data-sidebar] holds the choice
+   (set before paint by the script in layout.tsx). Below md it is a bar across the top. */
+@layer components {
+  @media (min-width: 48rem) {
+    .shell {
+      display: grid;
+      grid-template-columns: 13.5rem minmax(0, 1fr);
+      transition: grid-template-columns 0.2s cubic-bezier(0.2, 0.7, 0.2, 1);
+    }
+    :root[data-sidebar="collapsed"] .shell { grid-template-columns: 3.5rem minmax(0, 1fr); }
+    :root[data-sidebar="collapsed"] .shell-label { display: none; }
+  }
+  @media (min-width: 48rem) and (max-width: 63.99rem) {
+    :root:not([data-sidebar="expanded"]) .shell { grid-template-columns: 3.5rem minmax(0, 1fr); }
+    :root:not([data-sidebar="expanded"]) .shell-label { display: none; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .shell { transition: none; }
   }
 }

@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { PageHeader } from './PageHeader'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -467,14 +467,11 @@ export function SourcesTab({ sources }: { sources: WatchlistRow[] }) {
     )
 
     return (
-        <Card>
-            <CardHeader className="pb-3">
-                <CardTitle className="text-lg">Watched boards</CardTitle>
-                <p className="text-sm text-muted-foreground">
-                    Company boards the worker fetches each pass, with postings fetched in the last 30 days.
-                </p>
-            </CardHeader>
-            <CardContent className="space-y-4">
+        <div className="space-y-6">
+            <PageHeader title="Sources">
+                Company boards the worker fetches each pass, with postings fetched in the last 30 days.
+            </PageHeader>
+            <div className="space-y-4">
                 <AddBoard onAdded={() => router.refresh()} />
                 <AddBoards watched={watched} onAdded={() => router.refresh()} />
                 <div className="flex flex-wrap items-center gap-3">
@@ -541,7 +538,7 @@ export function SourcesTab({ sources }: { sources: WatchlistRow[] }) {
                 <Pagination page={Math.min(page, last)} size={PAGE_SIZE} total={rows.length} onPageChange={setPage} />
                 {editing && <EditBoard key={editing.id} board={editing} onClose={() => setEditing(null)}
                     onSaved={() => { setEditing(null); router.refresh() }} />}
-            </CardContent>
-        </Card>
+            </div>
+        </div>
     )
 }

@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Job Matchbook - the jobs you can't get, cut</title>
+  <meta name="description" content="Self-hosted. Job Matchbook follows the companies you choose, removes the postings you can't get, keeps the reason for each one, and hands the rest to you and your AI.">
+  <meta property="og:title" content="Job Matchbook">
+  <meta property="og:description" content="The jobs you can't get, cut. Each cut keeps its reason, and you can undo it.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://drink970082.github.io/job-matchbook/">
+  <meta property="og:image" content="https://drink970082.github.io/job-matchbook/assets/social-preview.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="assets/logo.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+  <link rel="preload" href="assets/fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <svg width="0" height="0" class="defs" aria-hidden="true">
+    <symbol id="logo" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round">
+      <path d="M3 5h18" style="stroke: var(--cut)"/>
+      <path d="M4 15 15.2 10.6" stroke-linecap="butt" style="stroke: var(--stick)"/>
+      <ellipse cx="17.4" cy="9.75" rx="3" ry="1.65" transform="rotate(-21.4 17.4 9.75)" style="fill: var(--ink)"/>
+      <path d="M3 19h18" style="stroke: var(--cut)"/>
+    </symbol>
+  </svg>
+
+  <header class="wrap top">
+    <a class="brand" href="./"><svg><use href="#logo"/></svg>Job Matchbook</a>
+    <nav aria-label="Site">
+      <a href="#install">Install</a>
+      <a href="https://github.com/drink970082/job-matchbook/blob/main/docs/SETUP.md">Docs</a>
+      <a href="https://github.com/drink970082/job-matchbook">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="wrap hero">
+      <h1>The jobs you can't get, cut.</h1>
+      <p class="lede">Job Matchbook follows the companies you choose, all day. It removes the postings you
+        can't get, keeps the reason for each one, and hands the rest to you and your AI.</p>
+      <div class="actions">
+        <a class="btn solid" href="#install">Try the demo</a>
+        <button class="btn copy" type="button" data-copy="make demo" aria-label="Copy the command make demo">
+          <code>make demo</code><span class="copied" aria-live="polite"></span>
+        </button>
+      </div>
+      <p class="aside">Self-hosted and open source. Built first for new grads who need US visa sponsorship.</p>
+
+      <div class="book" role="group" aria-label="Eight sample postings, invented, cut as Job Matchbook would">
+        <div class="book-bar">
+          <div class="seg" role="group" aria-label="Show">
+            <button type="button" data-f="all" aria-pressed="true">All<span>8</span></button>
+            <button type="button" data-f="kept" aria-pressed="false">Kept<span>3</span></button>
+            <button type="button" data-f="cut" aria-pressed="false">Cut<span>5</span></button>
+          </div>
+          <p class="tally"><b>8</b> listed, <b class="n-cut">0</b> cut, <b class="n-left">8</b> left</p>
+        </div>
+        <ul class="rows">
+          <li class="row"><span class="title">Integration Engineer</span><span class="co">Tidepool Health Data</span><span class="why"></span></li>
+          <li class="row" data-why="No visa sponsorship offered"><span class="title">Software Engineer, Security</span><span class="co">Tidepool Health Data</span><span class="why"></span></li>
+          <li class="row"><span class="title">Backend Engineer</span><span class="co">Juniper Ledger</span><span class="why"></span></li>
+          <li class="row" data-why="Requires a security clearance"><span class="title">Backend Engineer, Defense Programs</span><span class="co">Northwind Robotics</span><span class="why"></span></li>
+          <li class="row" data-why="Located in Canada"><span class="title">Platform Engineer</span><span class="co">Juniper Ledger</span><span class="why"></span></li>
+          <li class="row"><span class="title">Machine Learning Engineer</span><span class="co">Larkspur Maps</span><span class="why"></span></li>
+          <li class="row" data-why="Triage: asks for more years than you have"><span class="title">Principal Software Engineer</span><span class="co">Copperline Energy</span><span class="why"></span></li>
+          <li class="row" data-why="Triage: not a role you asked for"><span class="title">Field Sales Engineer</span><span class="co">Copperline Energy</span><span class="why"></span></li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="wrap steps" aria-labelledby="how">
+      <h2 id="how">How it works</h2>
+      <ol>
+        <li>
+          <h3>Follow the companies you want</h3>
+          <p>Add their job boards, and optionally Simplify's new-grad list. It checks them on a schedule, so
+            neither you nor your agent searches from zero.</p>
+        </li>
+        <li>
+          <h3>It cuts what you can't get</h3>
+          <p>A model reads each posting against facts you state: sponsorship, clearance, degree, country,
+            pay. Then roles you did not ask for. A posting that says nothing about sponsorship stays: silence
+            is not a no.</p>
+        </li>
+        <li>
+          <h3>You and your AI decide</h3>
+          <p>What is left is kept, newest first. Your AI client reads it over MCP, ranks it
+            against your resume if you ask, and records what you applied to.</p>
+        </li>
+      </ol>
+    </section>
+
+    <section class="wrap feature">
+      <div class="copy">
+        <h2>Every cut says why</h2>
+        <p>Each posting it removes keeps the requirement or the preference that removed it. A wrong cut is
+          one click from coming back.</p>
+      </div>
+      <figure>
+        <picture>
+          <source srcset="images/jobs-cut-dark.png" media="(prefers-color-scheme: dark)">
+          <img src="images/jobs-cut.png" width="1280" height="800" loading="lazy"
+               alt="The Jobs page showing cut postings, each with a short red mark and the reason it was cut">
+        </picture>
+        <figcaption>Invented demo data.</figcaption>
+      </figure>
+    </section>
+
+    <section class="wrap feature">
+      <div class="copy">
+        <h2>Every number adds up</h2>
+        <p>Each pass shows what it listed, what it dropped and why, what it cut, and what is left. Nothing
+          disappears without a line that says where it went.</p>
+      </div>
+      <figure>
+        <picture>
+          <source srcset="images/activity-dark.png" media="(prefers-color-scheme: dark)">
+          <img src="images/activity.png" width="1280" height="1116" loading="lazy"
+               alt="The Activity page: the last pass, and an intake funnel from listings seen to kept">
+        </picture>
+      </figure>
+    </section>
+
+    <section class="wrap ai">
+      <h2>Your AI reads the same list</h2>
+      <p>A local MCP endpoint lets Claude Code, Codex, Gemini CLI, Claude Desktop and others read what is
+        kept, what was cut and why, and record what you applied to. A new chat, or another client, starts
+        from the same record. Ask, for example:</p>
+      <ul class="asks">
+        <li>What's new that I can apply to? Rank it against my resume.</li>
+        <li>Why was the Tidepool security job cut? Quote the line.</li>
+        <li>I applied to the first two. Record them.</li>
+      </ul>
+      <p class="small">A read key only lists and reads. A read-write key also records applications, changes
+        your profile and boards, and undoes cuts.</p>
+    </section>
+
+    <section class="wrap fit">
+      <div>
+        <h2>For you if</h2>
+        <ul>
+          <li>you need sponsorship, apply to many jobs, and already use an AI client in your search</li>
+          <li>you are fine with Docker and a terminal</li>
+          <li>you have a model for reading postings: an API key or local Ollama</li>
+        </ul>
+      </div>
+      <div>
+        <h2>Not for you if you want</h2>
+        <ul>
+          <li>a search over LinkedIn or Indeed</li>
+          <li>a tool that fills in and submits applications by itself</li>
+          <li>a hosted service, a phone app, or accounts for several people</li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="wrap install" id="install">
+      <h2>Try it with invented data</h2>
+      <p>No key and no job board. You need git, <code>make</code>, and Docker with Compose.</p>
+      <div class="term">
+        <pre><code>git clone https://github.com/drink970082/job-matchbook.git
+cd job-matchbook
+make demo</code></pre>
+        <button class="btn copy" type="button" aria-label="Copy the three commands"
+          data-copy="git clone https://github.com/drink970082/job-matchbook.git&#10;cd job-matchbook&#10;make demo">Copy<span class="copied" aria-live="polite"></span></button>
+      </div>
+      <p>Then open <code>http://127.0.0.1:3200</code>. <code>make demo-down</code> deletes it. For your own
+        install, run <code>make up</code> and follow the checklist in the web: nothing is sent to a model
+        before you confirm. <a href="https://github.com/drink970082/job-matchbook/blob/main/docs/SETUP.md">Setup guide</a></p>
+    </section>
+
+    <section class="wrap facts">
+      <div>
+        <h2>What leaves your machine</h2>
+        <ul>
+          <li>Requests to the job boards you add, and to the optional Simplify feed.</li>
+          <li>Each posting's text and the profile facts the check needs, to the model provider you choose.
+            With Ollama they stay on your machine.</li>
+          <li>Whatever MCP returns, to the AI client you connect.</li>
+        </ul>
+        <p>No telemetry. The web has no login: it listens on 127.0.0.1, so do not expose it.</p>
+      </div>
+      <div>
+        <h2>Know before you install</h2>
+        <ul>
+          <li>A model reads the postings and can be wrong. Accuracy was measured on one person's profile.</li>
+          <li>You add each company yourself, or ask your AI to. The rules are written for jobs in the US.</li>
+          <li>Tested on Linux x86-64 (WSL2); macOS and ARM are untested. Until a release publishes images, the first install builds from source.</li>
+          <li>One person maintains it in spare time. Much of the code was written with AI coding tools.</li>
+        </ul>
+        <p><a href="https://github.com/drink970082/job-matchbook#known-limitations">All known limitations</a></p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="wrap foot">
+    <a class="brand" href="./"><svg><use href="#logo"/></svg>Job Matchbook</a>
+    <span>MIT license</span>
+    <a href="https://github.com/drink970082/job-matchbook/blob/main/docs/SPEC.md">What it does, exactly</a>
+    <a href="https://github.com/drink970082/job-matchbook/blob/main/SECURITY.md">Security</a>
+    <a href="https://github.com/drink970082/job-matchbook">GitHub</a>
+  </footer>
+
+  <script>
+    // The one moment that runs by itself: the list is cut, row by row.
+    const rows = [...document.querySelectorAll('.book .row')]
+    const nCut = document.querySelector('.n-cut')
+    const nLeft = document.querySelector('.n-left')
+    let cut = 0
+    const cutRow = (r) => {
+      r.querySelector('.why').textContent = r.dataset.why
+      r.classList.add('is-cut')
+      cut += 1
+      nCut.textContent = cut
+      nLeft.textContent = rows.length - cut
+    }
+    const toCut = rows.filter((r) => r.dataset.why)
+    const start = () => toCut.forEach((r, i) => setTimeout(() => cutRow(r), 500 + i * 420))
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) toCut.forEach(cutRow)
+    else {
+      // Start when the list is in view, so it is seen.
+      const io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) { io.disconnect(); start() } }, { threshold: 0.4 })
+      io.observe(document.querySelector('.book'))
+    }
+
+    // Answers to a click: filter the list.
+    document.querySelectorAll('.book .seg button').forEach((b) => b.addEventListener('click', () => {
+      document.querySelectorAll('.book .seg button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)))
+      rows.forEach((r) => {
+        const isCut = Boolean(r.dataset.why)
+        const out = (b.dataset.f === 'kept' && isCut) || (b.dataset.f === 'cut' && !isCut)
+        r.classList.toggle('hidden', out)
+        r.toggleAttribute('aria-hidden', out)
+      })
+    }))
+
+    // Answers to a click: copy a command.
+    document.querySelectorAll('button[data-copy]').forEach((b) => b.addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText(b.dataset.copy) } catch { return }
+      const c = b.querySelector('.copied')
+      c.textContent = 'Copied'
+      setTimeout(() => { c.textContent = '' }, 1400)
+    }))
+  </script>
+</body>
+</html>

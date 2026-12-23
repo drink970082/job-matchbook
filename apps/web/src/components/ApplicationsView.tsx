@@ -19,6 +19,7 @@ import { LinkPostingsDialog } from './LinkPostingsDialog'
 import { Button } from '@/components/ui/button'
 import { Download, Link2, Upload } from 'lucide-react'
 import { toast } from 'sonner'
+import { PageHeader } from './PageHeader'
 
 interface ApplicationsViewProps {
     initialApps: ApplicationRow[]
@@ -321,20 +322,20 @@ export function ApplicationsView({
 
     return (
         <div className="space-y-6">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-                <KPIGrid stats={kpis} />
-                <div className="ml-auto flex gap-2">
-                    <Button variant="outline" size="sm" title="Link applications to postings" onClick={() => setLinking('all')}>
-                        <Link2 className="mr-1.5 h-4 w-4" /> Link postings
-                    </Button>
-                    <Button variant="outline" size="sm" title="Export CSV" aria-label="Export CSV" onClick={handleExportCSV}>
-                        <Download className="mr-1.5 h-4 w-4" /> Export
-                    </Button>
-                    <Button variant="outline" size="sm" title="Import CSV" aria-label="Import CSV" onClick={() => setImportDialogOpen(true)}>
-                        <Upload className="mr-1.5 h-4 w-4" /> Import
-                    </Button>
-                </div>
-            </div>
+            <PageHeader title="Applications" actions={<>
+                <Button variant="outline" size="sm" title="Link applications to postings" onClick={() => setLinking('all')}>
+                    <Link2 className="mr-1.5 h-4 w-4" /> Link postings
+                </Button>
+                <Button variant="outline" size="sm" title="Export CSV" aria-label="Export CSV" onClick={handleExportCSV}>
+                    <Download className="mr-1.5 h-4 w-4" /> Export
+                </Button>
+                <Button variant="outline" size="sm" title="Import CSV" aria-label="Import CSV" onClick={() => setImportDialogOpen(true)}>
+                    <Upload className="mr-1.5 h-4 w-4" /> Import
+                </Button>
+            </>}>
+                Every application you sent, whether you or your AI recorded it.
+            </PageHeader>
+            <KPIGrid stats={kpis} />
             {(failed.list || failed.charts) && (
                 <div role="alert" className="flex items-center justify-between gap-3 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm">
                     <p>

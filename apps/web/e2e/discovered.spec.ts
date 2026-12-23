@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { addOverride, seed, setDescription } from './helpers/seed.mjs'
+import { chooseState, stateChoice } from './helpers/state.mjs'
 
 test.beforeEach(async () => {
     await seed()
@@ -8,7 +9,7 @@ test.beforeEach(async () => {
 test('the Jobs page lists the remaining set by default, as job-board rows', async ({ page }) => {
     await page.goto('/jobs')
     await expect(page.getByText(/A posting still waiting for triage is in progress/)).toBeVisible()
-    await expect(page.getByLabel('State')).toHaveValue('kept')
+    await expect(stateChoice(page, 'kept')).toBeChecked()
     const acme = page.locator('tr', { hasText: 'Acme Robotics' })
     await expect(acme).toBeVisible()
     await expect(acme.getByTitle('2025-12-30')).toHaveText(/^\d+d ago$/)
@@ -60,22 +61,21 @@ test('a kept override rescues a requirements cut into the kept list', async ({ p
 
 test('the state filter lists every state; a cut shows its reason; Rescue and Undo', async ({ page }) => {
     await page.goto('/jobs')
-    const state = page.getByLabel('State')
 
     // In progress: the 31 postings triage has not judged, the 30 older rows among them.
-    await state.selectOption('in_progress')
+    await chooseState(page, 'in_progress')
     await expect(page.locator('tr', { hasText: 'Older Synthetic Company 01' })).toBeVisible()
     await expect(page.locator('tr', { hasText: 'Acme Robotics' })).toHaveCount(0)
     await expect(page.getByText(/of 31/)).toBeVisible()
     // None has a posted date: the age says first seen, and the order is by that day, not by id.
     await expect(page.locator('tbody tr').first()).toContainText(/Recent Synthetic Systems.*first seen \d+d ago/)
 
-    await state.selectOption('closed')
+    await chooseState(page, 'closed')
     const umbrella = page.locator('tr', { hasText: 'Umbrella Labs' })
     await expect(umbrella).toBeVisible()
     await expect(umbrella.getByRole('button', { name: /^(Rescue|Not interested)/ })).toHaveCount(0)
 
-    await state.selectOption('cut')
+    await chooseState(page, 'cut')
     const initech = page.locator('tr', { hasText: 'Initech Cloud' })
     await expect(initech).toContainText('Cut by your requirements: degree, requires a PhD')
     await expect(page.locator('tr', { hasText: 'Globex Analytics' })).toContainText('Cut by triage: preference_weak')
@@ -89,23 +89,22 @@ test('the state filter lists every state; a cut shows its reason; Rescue and Und
     // Rescued, it is in the remaining set, the human's reason on it.
     await initech.getByRole('button', { name: 'Rescue: Platform Engineer' }).click()
     await expect(initech).toHaveCount(0)
-    await state.selectOption('kept')
+    await chooseState(page, 'kept')
     await expect(page.locator('tr', { hasText: 'Initech Cloud' })).toContainText('Kept by you: Rescued')
 })
 
 test('rescuing your own cut of an unjudged posting puts it back in progress', async ({ page }) => {
     await page.goto('/jobs')
-    const state = page.getByLabel('State')
     const row = page.locator('tr', { hasText: 'Recent Synthetic Systems' })
-    await state.selectOption('in_progress')
+    await chooseState(page, 'in_progress')
     await page.getByPlaceholder(/search companies, roles, or locations/i).fill('Recent')
     await row.getByRole('button', { name: /^Not interested/ }).click()
     await expect(row).toHaveCount(0)
-    await state.selectOption('cut')
+    await chooseState(page, 'cut')
     await row.getByRole('button', { name: /^Rescue/ }).click()
     await expect(page.getByText('Rescued: it is in progress, not judged yet')).toBeVisible()
     await expect(row).toHaveCount(0)
-    await state.selectOption('in_progress')
+    await chooseState(page, 'in_progress')
     await expect(row).toBeVisible()
     await expect(row).not.toContainText('by you')
 })
@@ -133,13 +132,13 @@ test('a description can be read and decided on by keyboard in the dialog, in a s
     await expect(page.getByRole('region', { name: 'Jobs list' })).toBeFocused()
 
     // The same dialog rescues it from the cuts.
-    await page.getByLabel('State').selectOption('cut')
+    await chooseState(page, 'cut')
     await row.getByTitle('View JD').click()
     await dialog.getByRole('button', { name: 'Rescue' }).click()
     await expect(page.getByText('Rescued: it is in the kept list')).toBeVisible()
     await expect(row).toHaveCount(0)
 
-    await page.getByLabel('State').selectOption('closed')
+    await chooseState(page, 'closed')
     await page.locator('tr', { hasText: 'Umbrella Labs' }).getByTitle('View JD').click()
     await expect(page.getByRole('dialog').getByRole('button', { name: /Rescue|Not interested/ })).toHaveCount(0)
 })
@@ -171,7 +170,7 @@ test('the dialog of a rescued posting with no stored description says so (#441)'
 test('a toast is clickable over an open dialog, which closes only when its own posting moved', async ({ page }) => {
     await page.goto('/jobs')
     await page.locator('tr', { hasText: 'Acme Robotics' }).getByRole('button', { name: /^Not interested/ }).click()
-    await page.getByLabel('State').selectOption('cut')
+    await chooseState(page, 'cut')
     await page.locator('tr', { hasText: 'Globex Analytics' }).getByTitle('View JD').click()
     const dialog = page.getByRole('dialog')
     await expect(dialog).toContainText('Globex Analytics')
@@ -182,9 +181,9 @@ test('a toast is clickable over an open dialog, which closes only when its own p
     await expect(page.getByRole('region', { name: 'Jobs list' })).toBeFocused()
 
     // The same, over the dialog of the posting the Undo moves.
-    await page.getByLabel('State').selectOption('kept')
+    await chooseState(page, 'kept')
     await page.locator('tr', { hasText: 'Acme Robotics' }).getByRole('button', { name: /^Not interested/ }).click()
-    await page.getByLabel('State').selectOption('cut')
+    await chooseState(page, 'cut')
     await page.locator('tr', { hasText: 'Acme Robotics' }).getByTitle('View JD').click()
     await page.locator('[data-sonner-toast] [data-button]').click()
     await expect(dialog).toHaveCount(0)
@@ -204,8 +203,8 @@ test('an Undo pressed after leaving Jobs and coming back reads the list again', 
     await page.getByRole('navigation').getByRole('link', { name: 'Sources' }).click()
     await expect(page).toHaveURL(/\/sources$/)
     await page.getByRole('link', { name: 'Jobs' }).click()
-    await expect(page.getByLabel('State')).toBeVisible()
-    await page.getByLabel('State').selectOption('cut')
+    await expect(page.getByRole('radiogroup', { name: 'State' })).toBeVisible()
+    await chooseState(page, 'cut')
     await expect(row).toBeVisible()
     await page.getByRole('button', { name: 'Undo' }).click()
     await expect(page.getByText('Undone: it is in the kept list')).toBeVisible()

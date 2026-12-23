@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { AiClientSettings } from '@/components/AiClientSettings'
 import { createClientKey, getConnectedClients, revokeClientKey, revokeGrant, type ConnectedClient } from '@/lib/client-key-actions'
 import { checkPublicUrl, createConnectCode, getPublicUrl, setPublicUrl } from '@/lib/public-url-actions'
-import { getMcpTemplates } from '@/lib/mcp/templates'
+import { getMcpTemplates, mcpUrl } from '@/lib/mcp/templates'
 import { toast } from 'sonner'
 
 jest.mock('sonner', () => ({ toast: { error: jest.fn(), success: jest.fn() } }))
@@ -23,7 +23,7 @@ beforeEach(() => {
 })
 
 async function create() {
-    const view = render(<AiClientSettings templates={getMcpTemplates()} />)
+    const view = render(<AiClientSettings templates={getMcpTemplates()} url={mcpUrl()} />)
     await screen.findByText('No key or grant yet, so no client can connect.')
     fireEvent.change(screen.getByLabelText('Name of the new key'), { target: { value: 'Laptop' } })
     fireEvent.change(screen.getByLabelText('It may'), { target: { value: 'read' } })
@@ -57,7 +57,7 @@ it('a page the browser keeps in memory does not keep the key', async () => {
 
 it('a refused creation shows why and no key', async () => {
     jest.mocked(createClientKey).mockResolvedValue({ success: false, error: 'only from localhost' })
-    render(<AiClientSettings templates={getMcpTemplates()} />)
+    render(<AiClientSettings templates={getMcpTemplates()} url={mcpUrl()} />)
     fireEvent.change(await screen.findByLabelText('Name of the new key'), { target: { value: 'Laptop' } })
     fireEvent.click(screen.getByRole('button', { name: 'Create key' }))
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('only from localhost'))
@@ -69,7 +69,7 @@ it('lists what can connect; only a live key of the web has Revoke, after a confi
         row({ kind: 'env', id: null, name: 'ATS_API_KEY_READ', scope: 'read', created_at: null }),
         row({ last_used_at: '2026-12-02T15:00:00.000Z' }),
         row({ id: 2, name: 'Old', revoked_at: '2026-12-03T15:00:00.000Z' })])
-    render(<AiClientSettings templates={getMcpTemplates()} />)
+    render(<AiClientSettings templates={getMcpTemplates()} url={mcpUrl()} />)
     const line = async (name: string) => (await screen.findByText(name)).closest('tr')!
     expect(await line('ATS_API_KEY_READ')).toHaveTextContent('Key from .envRead onlynot recordedRemove it in .env')
     expect(await line('Laptop')).toHaveTextContent('12/2/2026')
@@ -91,7 +91,7 @@ it('a grant is listed by its client and redirect host, and revoked as a grant', 
         row({ kind: 'grant', id: 5, name: 'Unset one', redirect_host: 'chatgpt.com', inactive: 'no_url' }),
         // A key and a grant can share an id: each is its own row.
         row({ kind: 'key', id: 3, name: 'Key three' })])
-    render(<AiClientSettings templates={getMcpTemplates()} />)
+    render(<AiClientSettings templates={getMcpTemplates()} url={mcpUrl()} />)
     const line = (await screen.findByText(/^Claude via/)).closest('tr')!
     expect(line).toHaveTextContent('Claude via claude.aiSign-inRead and write')
     expect((await screen.findByText(/^Old one/)).closest('tr')!).toHaveTextContent('Sign-in, inactive while the public URL differs')
@@ -130,7 +130,7 @@ it('saving the public URL checks it, fills it into the claude.ai text, and clear
 
 it('a refused public URL says why and keeps what was typed', async () => {
     jest.mocked(setPublicUrl).mockResolvedValue({ success: false, error: 'Hosted AI clients reach port 443 only: leave the port out' })
-    render(<AiClientSettings templates={getMcpTemplates()} />)
+    render(<AiClientSettings templates={getMcpTemplates()} url={mcpUrl()} />)
     fireEvent.change(await screen.findByLabelText('Public URL'), { target: { value: 'https://box.example.ts.net:8443' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Hosted AI clients reach port 443 only: leave the port out'))
@@ -142,7 +142,7 @@ it('with a public URL, makes a connect code and shows it once with the server UR
     jest.mocked(getPublicUrl).mockResolvedValue('https://box.example.ts.net')
     jest.mocked(createConnectCode).mockResolvedValueOnce({ success: false, error: 'A connect code is made only from a page opened at localhost' })
         .mockResolvedValueOnce({ success: true, code: 'AB12-CD34', expires_at: '2026-12-22T10:10:00.000Z', server_url: 'https://box.example.ts.net/mcp' })
-    render(<AiClientSettings templates={getMcpTemplates()} />)
+    render(<AiClientSettings templates={getMcpTemplates()} url={mcpUrl()} />)
     const section = await screen.findByRole('region', { name: 'Connect a hosted AI client' })
     fireEvent.click(within(section).getByRole('button', { name: 'Make a connect code' }))
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('A connect code is made only from a page opened at localhost'))
@@ -153,7 +153,7 @@ it('with a public URL, makes a connect code and shows it once with the server UR
 })
 
 it('with no public URL there is no connect code to make', async () => {
-    render(<AiClientSettings templates={getMcpTemplates()} />)
+    render(<AiClientSettings templates={getMcpTemplates()} url={mcpUrl()} />)
     await screen.findByLabelText('Public URL')
     expect(screen.queryByRole('region', { name: 'Connect a hosted AI client' })).toBeNull()
 })

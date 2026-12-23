@@ -1,5 +1,5 @@
 import { DEGREES, FIELD_LABELS, PROFILE_FIELDS, SECURITY_CLEARANCES, WORK_AUTHORIZATIONS, type ProfileField } from '@/lib/candidate-profile'
-import { getMcpTemplates } from '@/lib/mcp/templates'
+import { getMcpTemplates, mcpUrl } from '@/lib/mcp/templates'
 
 // Line ends are layout: a rule may break across two.
 const t = Object.fromEntries(Object.entries(getMcpTemplates()).map(([name, text]) => [name, text.replace(/\s+/g, ' ')]))
@@ -89,4 +89,25 @@ test('the companies text reads what is watched, claims no sponsorship, guesses n
     ]) expect(text).toContain(rule)
     // The client judges which companies to propose; the text names no order or figure for them (direction N1).
     expect(text).not.toMatch(/\b(rank\w*|scor\w*|rating|top \d+)\b/i)
+})
+
+test('the address follows the published port, else the listener, else 3001; a value that is no port is ignored', () => {
+    expect(mcpUrl({})).toBe('http://127.0.0.1:3001/mcp')
+    expect(mcpUrl({ MCP_PUBLISH_PORT: '', MCP_PORT: '3001' })).toBe('http://127.0.0.1:3001/mcp')
+    expect(mcpUrl({ MCP_PORT: '3005' })).toBe('http://127.0.0.1:3005/mcp')
+    expect(mcpUrl({ MCP_PUBLISH_PORT: '3101', MCP_PORT: '3001' })).toBe('http://127.0.0.1:3101/mcp')
+    expect(mcpUrl({ MCP_PUBLISH_PORT: '1; rm -rf ~' })).toBe('http://127.0.0.1:3001/mcp')
+})
+
+test('every client text carries the published port', () => {
+    process.env.MCP_PUBLISH_PORT = '3101'
+    try {
+        const texts = getMcpTemplates()
+        for (const name of ['claude-code.txt', 'claude-desktop.json', 'codex.txt', 'gemini-cli.txt', 'chatgpt.txt'] as const) {
+            expect(texts[name]).toContain('http://127.0.0.1:3101/mcp')
+            expect(texts[name]).not.toContain(':3001/')
+        }
+    } finally {
+        delete process.env.MCP_PUBLISH_PORT
+    }
 })

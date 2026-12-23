@@ -1,0 +1,56 @@
+# The demo: the web and its MCP endpoint over invented data (apps/web/prisma/demo-data.json).
+# `make demo` starts it, `make demo-down` removes it with its data. It reads no `.env` key, no
+# ./db and no job board, runs no worker and calls no model, and it has its own project, image
+# names, volume and ports, so it runs beside a real install.
+name: matchbook-demo
+
+x-web: &web
+  image: matchbook-demo-web:local
+  environment:
+    DATABASE_URL: "file:/data/demo.db"
+    MCP_PUBLISH_PORT: "${DEMO_MCP_PORT:-3201}"
+    COMPOSE_PROFILES: "worker"
+    # A key anyone can read here: it opens the demo's invented data, on loopback only.
+    ATS_API_KEY_READ_WRITE: "matchbook-demo"
+  volumes:
+    - data:/data
+
+services:
+  # The web image carries the Prisma CLI. Runs as root to hand the new volume to the user the
+  # other two run as.
+  schema:
+    build:
+      context: ./apps/web
+    image: matchbook-demo-web:local
+    user: "0:0"
+    entrypoint: ["sh", "-c", "prisma db push --skip-generate && chown -R 1000:1000 /data"]
+    environment:
+      DATABASE_URL: "file:/data/demo.db"
+    volumes:
+      - data:/data
+
+  seed:
+    <<: *web
+    build:
+      context: ./apps/web
+    command: ["node", "prisma/demo-seed.mjs"]
+    depends_on:
+      schema:
+        condition: service_completed_successfully
+
+  web:
+    <<: *web
+    ports:
+      - "127.0.0.1:${DEMO_WEB_PORT:-3200}:3000"
+      - "127.0.0.1:${DEMO_MCP_PORT:-3201}:3001"
+    depends_on:
+      seed:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  data:

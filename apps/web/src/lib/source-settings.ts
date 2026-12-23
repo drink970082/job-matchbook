@@ -33,7 +33,7 @@ export function sourceFields(row: SourceRow | null): SourceFields {
 export const PASS_INTERVALS = [1, 2, 3, 4, 6, 8, 12, 24] as const
 export const DEFAULT_PASS_INTERVAL = 24
 // The feed's keep-list when none is stored (config.DEFAULT_FEED_CATEGORIES).
-export const DEFAULT_FEED_CATEGORIES = ['Software', 'AI/ML/Data', 'Quant']
+export const DEFAULT_FEED_CATEGORIES = ['Software', 'AI/ML/Data']
 // The most feed categories, and the longest name, either writer stores.
 export const MAX_FEED_CATEGORIES = 50
 export const MAX_FEED_CATEGORY_CHARS = 100

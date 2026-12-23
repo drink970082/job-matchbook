@@ -43,8 +43,8 @@ import) is.
 
 ## Current implementation limitations
 
-- `docker-compose.yml` fixes the container names, the `ats-*:local` image tags and
-  the ports 3000-3001, so a host runs one install and no test stack beside it.
+- `docker-compose.yml` fixes the container names and the `ats-*:local` image tags, so a
+  host runs one install and no test stack beside it. The published ports are settings.
 - Two source kinds cannot be set up in the web alone: a browser-source board needs
   `WORKER_TARGET` in `.env`, and a custom (recipe) board needs the `onboard-board` skill;
   MCP does not add custom boards.

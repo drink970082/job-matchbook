@@ -26,7 +26,7 @@ DEFAULT_SCHEDULE_HOURS = 24
 # The Simplify feed's category keep-list when the stored row names none. The keep-list
 # drops Product/Hardware; the requirements stage still judges sponsorship/location from
 # the posting text (the feed's flags are too sparse).
-DEFAULT_FEED_CATEGORIES = ("Software", "AI/ML/Data", "Quant")
+DEFAULT_FEED_CATEGORIES = ("Software", "AI/ML/Data")
 
 
 @dataclass(frozen=True)

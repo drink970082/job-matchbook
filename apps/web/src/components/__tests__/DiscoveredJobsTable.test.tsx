@@ -1,4 +1,4 @@
-import { render, screen, fireEvent } from '@testing-library/react'
+import { render, screen, fireEvent, within } from '@testing-library/react'
 import { useState } from 'react'
 import { makeInventoryPosting } from '@/test-utils/factories'
 import { DiscoveredJobsTable, ageLine, localDateDaysAgo, postedAgo, reasonLine, type JobTableFilters } from '@/components/DiscoveredJobsTable'
@@ -131,10 +131,10 @@ test('a closed row offers neither Rescue nor Not interested', () => {
 
 test('the state filter lists the four states, kept (the remaining set) by default', () => {
   const props = renderTable()
-  const select = screen.getByLabelText('State')
-  expect(select).toHaveValue('kept')
-  expect([...(select as HTMLSelectElement).options].map((o) => o.textContent)).toEqual(['Kept', 'In progress', 'Cut', 'Closed'])
-  fireEvent.change(select, { target: { value: 'cut' } })
+  const group = screen.getByRole('radiogroup', { name: 'State' })
+  expect(within(group).getAllByRole('radio').map((r) => r.closest('label')!.textContent)).toEqual(['Kept', 'In progress', 'Cut', 'Closed'])
+  expect(within(group).getByRole('radio', { name: 'Kept' })).toBeChecked()
+  fireEvent.click(within(group).getByRole('radio', { name: 'Cut' }))
   expect(props.onFilterChange).toHaveBeenLastCalledWith({ ...BASE, state: 'cut' })
 })
 

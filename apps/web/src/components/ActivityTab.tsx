@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { PageHeader } from './PageHeader'
 import { Button } from '@/components/ui/button'
 import { Funnel, latestPassTitle } from './IntakeFunnel'
 import { QuotaBar } from './QuotaBar'
@@ -120,6 +121,7 @@ export function ActivityTab({ status, initial, loadMore, putBack }: Props) {
 
     return (
         <div className="space-y-6">
+            <PageHeader title="Activity">What each pass did, and where each posting it listed went.</PageHeader>
             <Card>
                 <CardHeader className="pb-2"><CardTitle className="text-base">System status</CardTitle></CardHeader>
                 <CardContent className="space-y-4">
@@ -144,7 +146,7 @@ export function ActivityTab({ status, initial, loadMore, putBack }: Props) {
                             </ul>
                         )}
                     </div>
-                    <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+                    <div className="grid grid-cols-2 gap-3 @3xl:grid-cols-4">
                         <Stat label="New postings, 24h" value={String(status.new24h)} />
                         <Stat label="New postings, 7d" value={String(status.new7d)} />
                         <Stat label="In progress" value={String(status.inProgress)} />
@@ -158,7 +160,7 @@ export function ActivityTab({ status, initial, loadMore, putBack }: Props) {
                 <CardHeader className="pb-2"><CardTitle className="text-base">Intake funnel</CardTitle></CardHeader>
                 <CardContent className="space-y-3">
                     {!status.funnel.latest_pass ? <p className="text-sm text-muted-foreground">No pass has recorded its intake yet.</p> : (
-                        <div className="grid items-start gap-6 md:grid-cols-2">
+                        <div className="grid items-start gap-6 @3xl:grid-cols-2">
                             <Funnel title={latestPassTitle(status.funnel.latest_pass)} funnel={status.funnel.latest_pass} />
                             <Funnel title={`Last 7 days, passes: ${status.funnel.last_7_days.passes}`} funnel={status.funnel.last_7_days} />
                         </div>

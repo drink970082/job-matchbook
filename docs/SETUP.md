@@ -23,6 +23,19 @@ describes the deployment topology.
 A local GPU/Ollama and a résumé are not prerequisites. Subscription inference consumes allowance; metered APIs can incur separate
 bills.
 
+## Demo with invented data
+
+`make demo` builds the web and starts it over invented postings and applications
+(`apps/web/prisma/demo-data.json`), at `http://127.0.0.1:3200`, with MCP at
+`http://127.0.0.1:3201/mcp`, key `matchbook-demo`. It needs Docker with Compose and no key, job
+board or model. There is no worker, so "Run a pass now" waits and nothing new arrives; the
+verdicts and pass records are part of the data. It shares nothing with an install and can run
+beside one. The dates are written at the first start and grow old. `make demo-down` deletes the
+demo with its data; `DEMO_WEB_PORT` and `DEMO_MCP_PORT` move the ports.
+
+Without `make`: `docker compose -f docker-compose.demo.yml up --build -d --wait web`, and
+`docker compose -f docker-compose.demo.yml down --volumes`.
+
 ## Docker install (default)
 
 From a clone, compose builds the images. You need git and Docker with Compose; no host
@@ -31,9 +44,17 @@ Node or Python.
 ```bash
 git clone https://github.com/drink970082/job-matchbook.git
 cd job-matchbook
+make up     # the first build takes several minutes
+```
+
+On a new checkout `make up` writes `.env` from `.env.example` (the worker on, your user id) and
+creates `db/`; then it starts the stack and waits until the web is healthy. It never changes an
+existing `.env`, and writes none when `db/applications.db` exists. Without `make`:
+
+```bash
 cp .env.example .env     # sets COMPOSE_PROFILES=worker; set HOST_UID/HOST_GID if `id -u` is not 1000
-mkdir -p db
-docker compose up -d --build     # the first build takes several minutes
+mkdir -p db              # before the first start: Docker would create it owned by root
+docker compose up -d --build
 ```
 
 **From a release** (no checkout, no build): this applies from the first release that publishes
@@ -61,8 +82,10 @@ by UID ...`: set the two in `.env` to the owner that `ls -ln db` shows. Then `do
 up -d` again.
 
 The `schema` service creates the database in `db/` and exits; the web and the worker
-start after it, and only if it succeeded. The containers are named `ats-web`, `ats-worker` and `ats-autoheal`, and
-the web publishes `127.0.0.1:3000` and `127.0.0.1:3001`, so one host runs one install.
+start after it, and only if it succeeded. The containers are named `ats-web`, `ats-worker` and
+`ats-autoheal`, and the web publishes `127.0.0.1:3000` and `127.0.0.1:3001`. When a port is taken,
+set `WEB_PUBLISH_PORT` or `MCP_PUBLISH_PORT` in `.env`; Settings then shows the MCP address with that
+port. The container names are fixed, so one host runs one install.
 The worker runs a pass at launch; on a new install it has no board to fetch yet
 (`docker compose logs worker`).
 
@@ -319,6 +342,14 @@ Claude Desktop starts only stdio servers from `claude_desktop_config.json`, so i
 template runs the `mcp-remote` bridge, pinned to a release (0.1.49), through `npx` (Node
 required, nothing to install by hand) with the key in plain text in its `env`: see
 [`claude-desktop.json`](../apps/web/templates/mcp/claude-desktop.json).
+
+claude.ai connects from Anthropic's cloud, so it needs a public HTTPS address on port 443 that
+forwards to `127.0.0.1:3001`; you set that up yourself, with a tunnel or a reverse proxy. Forward only
+that port, never the web's 3000, which has no login. Anyone who reaches the address needs only the key,
+so use a read-only key unless you want the write tools, and revoke it in Settings if it leaks. Then, in
+claude.ai's [connector settings](https://support.claude.com/en/articles/11175166-getting-started-with-custom-connectors-using-remote-mcp),
+add a custom connector with `https://<your address>/mcp`, sign-in method "API key", sent as
+"Authorization: Bearer", and paste the key.
 
 ChatGPT, through [OpenAI Secure MCP Tunnel](https://developers.openai.com/api/docs/guides/secure-mcp-tunnels):
 install the tunnel client from the Platform tunnel settings (it needs a tunnel id, a

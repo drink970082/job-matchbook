@@ -45,11 +45,12 @@ The web app holds tracking, setup and the kept postings, the loopback write API
 
 **Non-goals**
 
-- **No auto-apply / auto-submit.** A human always performs the application.
+- **No auto-apply / auto-submit.** The product never submits an application. The user, or an
+  agent of theirs, applies elsewhere, and the application is recorded here.
 - **No multi-tenant SaaS, no user accounts, no public hosting.** Single-user, self-hosted.
 - **No source is fetched through a login, CAPTCHA solving, proxies or IP rotation, or
-  rate-limit evasion.** No aggregator product UI is scraped. LinkedIn is an unselected
-  exploration candidate (direction X4), not built.
+  rate-limit evasion.** No aggregator product UI is scraped. LinkedIn and Indeed are
+  unselected exploration candidates (direction X4), not built.
 - **The worker sends no recommendation and no notification.**
 - **No posting gets a score, a suitability tier or a model-produced order.** A stage
   stores a verdict and its reasons; the kept postings are listed by stored facts
@@ -253,6 +254,14 @@ The probe cannot see a break that happens after connect (reads go through the op
   is **no entrypoint watchdog**: the stock entrypoint exits on a failed Docker API call
   and `restart: unless-stopped` restarts it, while a PID-1 wrapper would outlive a dead
   autoheal loop and report healthy. The comments in `docker-compose.yml` hold the details.
+
+**The demo stack** (`docker-compose.demo.yml`, `make demo`) is a project of its own: `schema`,
+`seed` (`apps/web/prisma/demo-seed.mjs`, invented data, writes only to an empty database) and
+`web`, on a named volume and loopback ports 3200-3201. It has no worker and reaches no board or model.
+
+**`make up`** is the one-command install: with neither `.env` nor `db/applications.db` it writes
+`.env` from the template (worker profile on, the caller's uid and gid), then creates `db/`, starts
+the stack and runs `make health`. A database without a `.env` is a native-worker install and gets none.
 
 **`make health`** (invoked by `make up`) polls both containers for `healthy`, treats a
 missing healthcheck as failure, and waits out web's 40s `start_period`.
@@ -1031,8 +1040,9 @@ through Prisma and writes only through Server Actions.
   listener started by `src/instrumentation.ts` when `MCP_PORT` is set (bound to `MCP_HOST`,
   default `127.0.0.1`; it logs `MCP listening on host:port`, and a bind failure exits the
   process so the container restarts). The image sets `MCP_PORT=3001` and `MCP_HOST=0.0.0.0`; compose
-  publishes it on the host's `127.0.0.1:3001` only, so a tunnel pointed there reaches no
-  other web route. With no public URL set it takes the client keys above: none anywhere `503`, a
+  publishes it on the host's `127.0.0.1` only (port 3001, or `MCP_PUBLISH_PORT` in the root `.env`,
+  which the connection texts in Settings then show), so a tunnel pointed there reaches no other web
+  route. With no public URL set it takes the client keys above: none anywhere `503`, a
   missing, wrong or revoked key `401`; with one, it also takes OAuth access tokens and answers the
   paths of "OAuth" above. Each request builds a server for its key's scope (§9 "MCP
   key scope"). Both scopes list thirteen read tools: `get_ats_overview`, `list_jobs`, `get_job`,
@@ -1121,7 +1131,8 @@ through Prisma and writes only through Server Actions.
   broken or older file, is a snapshot with no numbers, never an error. The bar shows one
   block per snapshot: the numbers, "No usage recorded yet", or the login command.
 - **Routes.** `/applications` (`/` redirects there), `/jobs`, `/sources`, `/activity` and
-  `/settings`, each inside `AppShell`: the tab bar, the Jobs badge (kept postings first
+  `/settings`, each inside `AppShell`: the sidebar (a bar across the top on a narrow screen; it collapses
+  to a rail of icons, and the browser keeps the choice), the Jobs badge (kept postings first
   fetched in the last 24 hours), the pass problem line when the user has to act (§9) and, while
   setup is incomplete, the `Onboarding` checklist. `/activity` has no tab: Settings and the pass
   problem line link to it. Each page loads only its own data.
@@ -2593,6 +2604,10 @@ changes it.
 | The log of a refused database argument holds none of the call's values | `apps/web/src/__tests__/mcp.int.test.ts::the log of a refused database argument says what is wrong, without the values it was called with (#480)` |
 | MCP lists every cut with its reason in one call | `apps/web/src/__tests__/mcp.int.test.ts::list_jobs(state=cut) is every cut with its reason, in one call` |
 | A second pass on one database is refused, never queued | `apps/worker/tests/test_lock.py::test_a_second_pass_is_refused_while_the_first_holds_the_lock` |
+| `make up` writes `.env` on a new checkout only | `apps/worker/tests/test_make_up.py::test_a_new_checkout_gets_an_env_file_with_the_worker_on` |
+| The demo stack shares no name, volume or port with an install | `apps/worker/tests/test_compose.py::test_the_demo_stack_stays_clear_of_a_real_install` |
+| The demo's verdicts are those the requirements stage gives | `apps/worker/tests/test_demo_data.py::test_the_rules_that_need_no_model_agree` |
+| The demo seed leaves a database that holds data alone | `apps/web/src/__tests__/demo-seed.int.test.ts::a database that holds data is left alone` |
 | Compose starts the worker only under the profile `worker`, and mounts `./db` as a directory | `apps/worker/tests/test_compose.py::test_compose_starts_the_worker_only_under_its_profile` |
 | Compose starts web and the worker only after a schema push that exited 0 | `apps/worker/tests/test_compose.py::test_compose_starts_web_and_the_worker_only_after_a_schema_push_that_succeeded` |
 | Compose builds web, schema and worker from the checkout under local tags, run as `HOST_UID`/`HOST_GID` | `apps/worker/tests/test_compose.py::test_compose_builds_from_the_checkout_and_runs_as_the_host_user` |
@@ -2882,7 +2897,7 @@ native worker, the providers and MCP. The deployment topology is §6.
 `make help` lists every target; [EVALUATION](EVALUATION.md) covers `make eval-requirements`.
 
 - **`make check`** runs what CI runs on a pull request, except the Playwright e2e
-  (`make test-e2e`): the four guards below (`make check-scripts`, the target CI's Web job
+  (`make test-e2e`) and the Install job: the four guards below (`make check-scripts`, the target CI's Web job
   runs), web lint, `prisma generate`, the type check, and both suites with coverage.
 - **Web:** Jest unit (`jest.config.ts`, Prisma mocked via `jest-mock-extended`) +
   integration (`jest.integration.config.ts`, real Prisma over a throwaway SQLite) +
@@ -2894,7 +2909,14 @@ native worker, the providers and MCP. The deployment topology is §6.
   `pyproject.toml`, read by both `make test-coverage` and CI).
 - **CI** (`.github/workflows/ci.yml`): runs both suites and the Playwright
   e2e job on every PR, on pushes to `main` and nightly, with
-  coverage gates, `prisma generate`, web lint and type check, and the four guards below.
+  coverage gates, `prisma generate`, web lint and type check, and the four guards below. Its Install job
+  runs `make demo` and `make up` on a clean runner and checks each with
+  `tools/install_smoke.sh`: the pages, the worker, and MCP `initialize`, `tools/list` and
+  `list_jobs` on the demo. No key, board or model is involved.
+- **Pages** (`.github/workflows/pages.yml`): a push to `main` that touches `site/` or `docs/images/`
+  publishes the landing page, `site/` plus the logo and two screenshots (each in the light and the dark
+  theme) from `docs/images/`, to
+  `drink970082.github.io/job-matchbook`.
 - **Schema-drift guard:** `tools/check_schema_drift.mjs` fails if
   `apps/worker/tests/fixtures/schema.sql` and `apps/web/prisma/schema.prisma` differ in the
   names of their tables and columns or in their indexes (table, columns in order, unique or

@@ -47,6 +47,31 @@ def test_compose_passes_the_root_env_lines_the_web_reads():
         assert f"# {name}=" in (ROOT / ".env.example").read_text(encoding="utf-8").splitlines(), name
 
 
+def test_compose_publishes_on_ports_the_root_env_can_change():
+    web = _services(COMPOSE.read_text(encoding="utf-8"))["web"]
+    # MCP stays on loopback whatever WEB_BIND is; only its port moves.
+    assert '- "${WEB_BIND:-127.0.0.1}:${WEB_PUBLISH_PORT:-3000}:3000"' in web
+    assert '- "127.0.0.1:${MCP_PUBLISH_PORT:-3001}:3001"' in web
+    # The web shows the published port in the commands that connect a client.
+    assert 'MCP_PUBLISH_PORT: "${MCP_PUBLISH_PORT:-}"' in web
+    template = (ROOT / ".env.example").read_text(encoding="utf-8").splitlines()
+    for line in ("# WEB_PUBLISH_PORT=3000", "# MCP_PUBLISH_PORT=3001"):
+        assert line in template, line
+
+
+def test_the_demo_stack_stays_clear_of_a_real_install():
+    text = (ROOT / "docker-compose.demo.yml").read_text(encoding="utf-8")
+    services = _services(text)
+    assert set(services) == {"schema", "seed", "web"}
+    assert "name: matchbook-demo" in text.splitlines()
+    # Its data is a volume of its own: no ./db, no fixed container name, no image tag of an install.
+    assert "./db" not in "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
+    assert "container_name" not in text and "image: ats-" not in text
+    # Loopback only, on ports no install uses by default.
+    assert re.findall(r'- "(\S+:\d+)"', text) == [
+        "127.0.0.1:${DEMO_WEB_PORT:-3200}:3000", "127.0.0.1:${DEMO_MCP_PORT:-3201}:3001"]
+
+
 def test_compose_starts_web_and_the_worker_only_after_a_schema_push_that_succeeded():
     """SPEC section 6: a refused or failed push starts neither (#575)."""
     services = _services(COMPOSE.read_text(encoding="utf-8"))

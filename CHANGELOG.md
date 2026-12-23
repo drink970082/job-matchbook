@@ -7,6 +7,32 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **The README is rewritten** for someone deciding whether to install: what it does, who it is for and
+  not, the demo, the install, connecting an AI client, what leaves the machine and the known limits.
+  Its logo and screenshot follow GitHub's light or dark theme.
+- **A new look for the web.** Black on white (or the dark theme, following the system), with one
+  color, red, for a cut; Archivo replaces Inter. A sidebar replaces the tab row and collapses to a rail
+  of icons. Each page has its title on the canvas instead of inside a card, Jobs picks its state with
+  a segmented control, and a page lays out by the width it has, so Applications no longer squeezes
+  its form and table side by side on a narrow screen.
+- **A logo and a landing page.** The logo (`docs/images/logo.svg`: one match left between two cut
+  rows) is the web's favicon and app icon. `site/` is a one-page landing page that GitHub Pages
+  publishes from `main` (workflow Pages), with Archivo served from the page itself; `site/assets/social-preview.png`
+  is the repo's social image. `record-demo.mjs` takes each screenshot in the light and the dark theme.
+- SETUP Path D says how to connect claude.ai: your own HTTPS address and the existing key.
+- **CI installs the product on a clean runner** (job Install): `make demo` and `make up`, each checked
+  from outside by `tools/install_smoke.sh`, MCP queries included.
+- **`make up` is the whole Docker install**: on a new checkout it writes `.env` and creates `db/`
+  before it starts the stack. A checkout with a `.env` or a database is started as before.
+- `apps/web/scripts/record-demo.mjs` takes the screenshots (`docs/images/jobs-cut.png`,
+  `activity.png`) and records the demo video from `make demo`.
+- **`make demo` starts the web and MCP over invented data**, in a stack of its own: no key, no job
+  board, no model, no worker, beside a real install or without one. `make demo-down` deletes it.
+- **The published ports are settings**: `WEB_PUBLISH_PORT` and `MCP_PUBLISH_PORT` in the root `.env`
+  (default 3000 and 3001), and the texts that connect an AI client show the MCP port in use. An
+  install with no such line keeps its ports.
+- **The Simplify feed's default categories are Software and AI/ML/Data**; Quant is one to add. Stored
+  categories are not touched: the default applies only where none are stored.
 - **Two misses of the posting facts (#595)**: an hourly range on the line under a pay heading, and duties in one sentence
   with their label ("Job Duties: Design, ...").
 - **A list of kept postings says how to show it (#595)**: `list_jobs` answers with `how_to_show`, because one of three clients

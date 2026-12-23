@@ -56,10 +56,10 @@ export function ApplicationsTab({
 }: ApplicationsTabProps) {
     return (
         <>
-            {/* Form (4) + Table (8) side by side */}
-            <div className="grid grid-cols-12 gap-6">
+            {/* Form (4) + Table (8) side by side once the content is wide enough; else the form on top */}
+            <div className="grid gap-6 @5xl:grid-cols-12">
                 {/* Add Application Form */}
-                <div className="col-span-4">
+                <div className="min-w-0 @5xl:col-span-4">
                     <Card>
                         <CardHeader className="pb-3">
                             <CardTitle className="text-lg">Add Application</CardTitle>
@@ -71,7 +71,7 @@ export function ApplicationsTab({
                 </div>
 
                 {/* Table */}
-                <div className="col-span-8">
+                <div className="min-w-0 @5xl:col-span-8">
                     <ApplicationTable
                         data={apps}
                         failed={appsFailed}

@@ -486,7 +486,7 @@ describe('the Jobs search', () => {
     test('any other filter applies at once and takes the typed text with it', async () => {
         render(<JobsView {...jobProps} />)
         const changes: Array<[() => void, object]> = [
-            [() => fireEvent.change(screen.getByLabelText('State'), { target: { value: 'cut' } }), { state: 'cut' }],
+            [() => fireEvent.click(screen.getByRole('radio', { name: 'Cut' })), { state: 'cut' }],
             [() => fireEvent.change(screen.getByLabelText('Posted within'), { target: { value: '7' } }), { postedSince: expect.any(String) }],
             [() => fireEvent.click(screen.getByLabelText('Search in JD')), { searchScope: 'all_text' }],
         ]
