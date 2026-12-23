@@ -135,3 +135,14 @@ test('a quote never splits a character', () => {
     const [q] = of('years', `${'\u{1F600}'.repeat(100)} 5 years of experience ${'\u{1F600}'.repeat(100)}`)
     expect(q.isWellFormed()).toBe(true)
 })
+
+test('an hourly range under a pay heading is quoted, the same figures elsewhere are not', () => {
+    expect(of('pay', 'Pay range and Other Compensation & Benefits:\n$35.35 - $53.05')).toEqual(['$35.35 - $53.05'])
+    expect(of('pay', 'Commuter benefits:\n$35.35 - $53.05')).toEqual([])
+})
+
+test('duties behind their label in one sentence are the work; a line on other duties is not', () => {
+    expect(of('work', '<p>Entity: Acme, Inc.</p><p>Job Duties: Design, develop, troubleshoot and test software. May telecommute.</p>'))
+        .toEqual(['Design, develop, troubleshoot and test software.'])
+    expect(of('work', 'Acme makes software for banks.\nOther duties: as assigned by the manager from time to time.')).toEqual([])
+})
