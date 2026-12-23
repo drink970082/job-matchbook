@@ -429,12 +429,13 @@ revoke it there. It signs in again on its own every hour, without the code; a gr
 name themselves by a client metadata document their vendor publishes, which Job Matchbook reads
 from the vendor at sign-in and keeps for a day; the Gemini app, Gemini CLI and Antigravity's
 Remote Agents register instead. Sign-in accepts only these vendors' addresses and documents and
-clients on your own computer (`localhost`); another client cannot register. Signed in on a
-path-prefix public URL (2026-12-22): claude.ai and ChatGPT, both by their vendor's document. The
-Gemini app keeps one custom app per hostname: while a connector to another app on the same
-hostname exists, it reports the server as already connected and never calls Job Matchbook, so
-give Job Matchbook its own hostname if you use the Gemini app for both. Refresh rotation in the
-Gemini app is not yet seen; the vendor sees what its client reads, as with a key.
+clients on your own computer (`localhost`); another client cannot register. Signed in and
+refreshed (2026-12-22): claude.ai and ChatGPT by their vendor's document, on a path-prefix and on
+an own-hostname public URL; the Gemini app by registration, on an own hostname. The Gemini app
+keeps one custom app per hostname: while a connector to another app on the same hostname exists,
+it reports the server as already connected and never calls Job Matchbook, so an own hostname is
+what lets it reach Job Matchbook beside another app. The vendor sees what its client reads, as with
+a key.
 
 **claude.ai with a key.** In claude.ai, Customize, Connectors, Add, "Add custom connector":
 the server URL is the public URL followed by `/mcp`, the sign-in "No sign-in", and a request

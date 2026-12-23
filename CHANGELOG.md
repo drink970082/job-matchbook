@@ -7,6 +7,9 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **OAuth sign-in verified live (#421)**: claude.ai and ChatGPT sign in by their vendor's client
+  metadata document and the Gemini app by registration, and all three refresh their tokens on their
+  own; SETUP states the Gemini app's one-app-per-hostname limit.
 - **The local model reads sponsorship and citizenship better (#576)**: a `sponsor` sentence with no
   visa, immigration or work-authorization wording within one sentence of it (an executive sponsor,
   a sponsored event) is no longer sent to the model nor read by the phrase list, which now reads
