@@ -442,6 +442,7 @@ def test_run_once_threads_fetch_filters(monkeypatch):
                         lambda conn: [{"source": "greenhouse", "slug": "a", "name": "A"}])
 
     monkeypatch.setattr(run.db, "get_runtime_settings", lambda conn: {"provider_backend": "ollama"})
+    monkeypatch.setattr(run.db, "judged_since", lambda conn, at: True)
     run.run_once(db_path=":memory:")
     assert captured["max_age_days"] == 30
     assert captured["title_exclude"] == ["intern"]

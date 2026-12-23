@@ -100,9 +100,8 @@ export async function getSetupFlow() {
             stale: sources.some((s) => s.last_fetch_status === null)
                 || otherWords(readRun!.config.title_include, profile?.title_include) || otherWords(readRun!.config.title_exclude, profile?.title_exclude) },
         judged: !!judged,
-        // Why the run that judged left postings waiting: the provider, or one of its limits.
-        stopped: !judged ? null : counts.triage?.skipped || counts.triage?.stopped === 'breaker' || counts.triage?.stopped === 'unknown_charge' || counts.triage?.errors
-            ? 'provider' as const : counts.triage?.stopped ? 'limit' as const : null,
+        // Why the run that judged left postings waiting.
+        stopped: judged ? whyStopped(counts.triage) : null,
         boardsFailed: counts.fetch?.boards_failed ?? 0,
         kept: states.kept, cut: states.cut, waiting: states.in_progress, decided,
         why: [counts.fetch?.cut_by_reason, counts.requirements?.cut_by_reason, counts.triage?.cut_by_reason].reduce<Record<string, number>>((sum, by) => {
@@ -112,6 +111,12 @@ export async function getSetupFlow() {
     }
 }
 export type SetupFlow = Awaited<ReturnType<typeof getSetupFlow>>
+
+function whyStopped(triage: PassCounts['triage']): 'provider' | 'limit' | 'profile' | null {
+    if (triage?.skipped) return triage.skipped === 'context_too_large' ? 'profile' : 'provider'
+    if (triage?.stopped === 'limit' || triage?.stopped === 'max_usd') return 'limit'
+    return triage?.stopped || triage?.errors ? 'provider' : null
+}
 
 const otherWords = (then: unknown, now: string | undefined) => Array.isArray(then) && now !== undefined && JSON.stringify(then) !== JSON.stringify(JSON.parse(now))
 
@@ -126,10 +131,12 @@ async function fitting({ counts, config }: { counts: PassCounts; config: Record<
     const old = (at: string | null, days: number) => (today - Date.parse((at ?? '').slice(0, 10))) / 86_400_000 > days
     const limit: number = config.max_age_days ?? stored
     const fed = Object.values(counts.feed ?? {}).reduce((sum: number, f: any) => sum + (f?.inserted ?? 0), 0)
+    const kept = (days: number) => waiting.filter((p) => !days || !old(p.posted_at, days)).length
     const fits = (days: number) => {
-        if (limit === 0 || days !== 0 && days <= limit) return waiting.filter((p) => !days || !old(p.posted_at, days)).length
+        if (limit === 0 || days !== 0 && days <= limit) return kept(days)
         const boards = counts.fetch?.titled_within?.[days]
-        return boards === undefined ? null : boards + fed
+        // The feeds' older postings are in no count of this run: never fewer than are stored.
+        return boards === undefined ? null : Math.max(boards + fed, kept(limit))
     }
     return [...new Set([...AGES, stored])].sort((a, b) => (a || Infinity) - (b || Infinity)).map((days) => ({ days, fits: fits(days) }))
 }

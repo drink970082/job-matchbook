@@ -508,8 +508,8 @@ _SAVABLE = "p.application_id IS NULL AND p.verdict='in_progress'"
 # Still waiting for a stage: verdict in_progress, no application, not closed at the source.
 # The worker's own "in progress", beside the web's posting state (posting-state.mjs): no stage
 # decides from `overrides`, so a posting the human cut or kept while in progress is still
-# checked and judged, its state the override's. Only the requirements recheck and the waiting
-# count leave it out. tests/fixtures/posting-state-cases.json pins both sides.
+# checked and judged, its state the override's. Only the requirements recheck, the waiting
+# count and `undecided_postings` leave it out. tests/fixtures/posting-state-cases.json pins both sides.
 _PENDING = f"{_SAVABLE} AND p.source_state<>'closed'"
 
 
@@ -917,21 +917,26 @@ def judged_since(conn: sqlite3.Connection, confirmed_at: str | None) -> bool:
         (confirmed_at,)).fetchone() is not None
 
 
+# What the fetch stored and nobody decided: in progress, never judged, from a source, with no
+# application and no override.
+_UNDECIDED = (f"{_PENDING} AND p.added_by IS NULL AND NOT {_OVERRIDDEN} "
+              "AND NOT EXISTS (SELECT 1 FROM triage_verdicts j WHERE j.job_posting_id=p.id)")
+
+
 def undecided_postings(conn: sqlite3.Connection) -> list[dict]:
-    """What the fetch stored and nobody decided: in progress, never judged, from a source, with
-    no application and no override."""
+    """The postings `drop_postings` may delete (_UNDECIDED), with what the filters read."""
     return [dict(r) for r in conn.execute(
-        f"SELECT p.id, p.job_title, p.posted_at FROM job_postings p WHERE {_PENDING} "
-        f"AND p.added_by IS NULL AND NOT {_OVERRIDDEN} "
-        "AND NOT EXISTS (SELECT 1 FROM triage_verdicts j WHERE j.job_posting_id=p.id)")]
+        f"SELECT p.id, p.job_title, p.posted_at FROM job_postings p WHERE {_UNDECIDED}")]
 
 
-def drop_postings(conn: sqlite3.Connection, ids: list[int]) -> None:
+def drop_postings(conn: sqlite3.Connection, ids: list[int]) -> int:
     """Delete postings that no longer pass the title and age filters, as a fetch would have
-    dropped them. Only `undecided_postings` may be given: a decided one is never deleted."""
-    conn.executemany("DELETE FROM requirements_verdicts WHERE job_posting_id=?", [(i,) for i in ids])
-    conn.executemany("DELETE FROM job_postings WHERE id=?", [(i,) for i in ids])
+    dropped them, with their requirements results (the cascade). Returns how many. One that the
+    user or a client decided or applied to since it was read is not undecided any more, and stays."""
+    gone = sum(conn.execute(
+        f"DELETE FROM job_postings AS p WHERE p.id=? AND {_UNDECIDED}", (i,)).rowcount for i in ids)
     conn.commit()
+    return gone
 
 
 def newest_ok_config(conn: sqlite3.Connection) -> dict:

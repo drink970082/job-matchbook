@@ -188,6 +188,7 @@ function FirstFetch({ flow, go }: StepProps) {
             const res = await answer(startJudging(version, days))
             if (!res.success) {
                 setVersion(flow.version)
+                setDays(flow.maxAgeDays)
                 return setRefusal(res.error ?? 'Could not start')
             }
             run() // also while the answer about the first run is awaited: that run judged nothing
@@ -339,11 +340,13 @@ function Postings({ flow }: { flow: SetupFlow }) {
             <>
                 <PageHeader title={waiting === 1 ? '1 posting still waits' : `${n(waiting)} postings still wait`}>
                     {flow.stopped === 'provider' ? <>The AI provider did not answer as it should. <Link className="underline" href="/runs">Runs</Link> says why.</>
-                        : flow.stopped === 'limit' ? 'The run reached its limit. The next run goes on.' : 'The next run judges them.'}
+                        : flow.stopped === 'profile' ? 'Your profile is too long for the AI provider. Shorten its texts and lists.'
+                            : flow.stopped === 'limit' ? 'The run reached its limit. The next run goes on.' : 'The next run judges them.'}
                     {cut > 0 && ` ${n(cut)} cut so far.`}
                 </PageHeader>
                 <div className="flex flex-wrap gap-2">
-                    {flow.stopped && <Button asChild><Link href={settingsHref('provider')}>{flow.stopped === 'provider' ? 'Check the AI provider' : 'Change the limit'}</Link></Button>}
+                    {flow.stopped && <Button asChild><Link href={settingsHref(flow.stopped === 'profile' ? 'work' : 'provider')}>
+                        {{ provider: 'Check the AI provider', limit: 'Change the limit', profile: 'Shorten your profile' }[flow.stopped]}</Link></Button>}
                     <Button asChild variant="outline"><Link href="/runs">Open Runs</Link></Button>
                     {cut > 0 && seeCuts}
                 </div>

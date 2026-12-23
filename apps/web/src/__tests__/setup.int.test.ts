@@ -167,6 +167,9 @@ test('the age choices count what a run would judge: stored postings up to the fe
     await run('2026-01-01T00:00:00.000Z', 'ok', { fetch, feed: { simplify: { inserted: 2 } } }, { max_age_days: 30, ...words })
     const ages = async () => (await getSetupFlow()).fetched!.ages.map((a) => [a.days, a.fits])
     expect(await ages()).toEqual([[14, 2], [30, 3], [60, 9]])
+    // A second fetch inserts nothing: the choice past the limit is never below what is stored.
+    await run('2026-01-01T00:30:00.000Z', 'ok', { fetch: { ...fetch, titled_within: { 14: 1, 30: 1, 60: 1 } } }, { max_age_days: 30, ...words })
+    expect(await ages()).toEqual([[14, 2], [30, 3], [60, 3]])
     // No limit then: everything is stored, so a narrower choice is counted from it.
     await run('2026-01-01T01:00:00.000Z', 'ok', { fetch }, { max_age_days: 0, ...words })
     await prisma.candidate_profile.update({ where: { id: 1 }, data: { max_age_days: 0 } })
@@ -190,7 +193,7 @@ test('a run that left postings waiting says whether the provider or a limit stop
     await ready()
     await prisma.candidate_profile.update({ where: { id: 1 }, data: { confirmed_at: '2026-01-02T00:00:00.000Z' } })
     for (const [minute, triage, stopped] of [[1, { stopped: 'breaker', errors: 5 }, 'provider'], [2, { skipped: 'no_api_key' }, 'provider'],
-        [3, { stopped: 'limit', errors: 0 }, 'limit'], [4, { stopped: null, errors: 0 }, null]] as const) {
+        [3, { stopped: 'limit', errors: 1 }, 'limit'], [5, { skipped: 'context_too_large' }, 'profile'], [6, { stopped: null, errors: 0 }, null]] as const) {
         await run(`2026-01-02T00:0${minute}:00.000Z`, 'ok', { triage })
         expect((await getSetupFlow()).stopped).toBe(stopped)
     }

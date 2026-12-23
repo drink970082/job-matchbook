@@ -118,9 +118,7 @@ def run_rescope(conn, *, title_filter, title_exclude, max_age_days, now) -> int:
     inside = {p["id"] for p in prefilter_postings(
         rows, title_filter=title_filter, title_exclude=title_exclude,
         max_age_days=max_age_days, now=now)}
-    gone = [p["id"] for p in rows if p["id"] not in inside]
-    db.drop_postings(conn, gone)
-    return len(gone)
+    return db.drop_postings(conn, [p["id"] for p in rows if p["id"] not in inside])
 
 
 def run_fetch(conn, companies, title_filter, *, now, fetch_fn=None,

@@ -358,3 +358,14 @@ def test_once_a_pass_has_judged_a_narrower_age_drops_nothing_stored(tmp_path, bo
     _set_profile(dbfile, max_age_days=14)
     _pass(dbfile)
     assert _state(dbfile)["old"][0] == "in_progress"
+
+
+def test_a_posting_decided_after_it_was_read_is_not_dropped(tmp_path):
+    conn = db.connect(_boot(tmp_path / "a.db"))
+    db.upsert_postings(conn, [make_posting("a"), make_posting("b")], now=run._now())
+    ids = [p["id"] for p in db.undecided_postings(conn)]
+    conn.execute("INSERT INTO overrides (job_posting_id,decision,actor,created_at) VALUES (?,'kept','web','x')", (ids[0],))
+    assert db.drop_postings(conn, ids) == 1
+    assert [r["id"] for r in conn.execute("SELECT id FROM job_postings")] == [ids[0]]
+    assert conn.execute("SELECT count(*) FROM overrides").fetchone()[0] == 1
+    conn.close()

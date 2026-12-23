@@ -1249,7 +1249,7 @@ through Prisma and writes only through Server Actions.
     Setup is open (`open`: in the menu, and where `/` leads) until a requirement, a target role
     and a provider are stored, the profile is confirmed, and one run that started after the
     confirmation has ended `ok`.
-    Leaving the provider step asks for a run when none has read a board yet. The fetch step reads the
+    Leaving the provider step asks for a run when none has read a board yet or the figures are stale. The fetch step reads the
     newest `ok` run that did: what it listed, how many titles it dropped with up to three of them, and
     how many a run would judge at 14, 30 and 60 days and at the stored limit: up to the limit that run
     fetched under, the stored postings in progress; past it, `titled_within` (§9) and what the feeds
@@ -1262,7 +1262,7 @@ through Prisma and writes only through Server Actions.
     decided postings show one after another, a cut one struck, then shrunk and faded into the count;
     then the kept count with a link to them and to the cuts (`/jobs?state=cut`), or, with none kept,
     the requirement that cut most and the setting that changes it. While postings wait and none is
-    kept it says so instead, and whether the provider or one of the run's limits stopped it. Once the
+    kept it says so instead, and whether the provider, one of the run's limits or a profile too long stopped it. Once the
     profile is confirmed the fetch step shows the last step.
     MCP `get_setup_status` returns `steps`, `complete` and, between the first fetch and the
     confirmation, `intake` and `wouldCut`; `steps` is pinned by the `setup` cases of
@@ -2227,6 +2227,7 @@ changes it.
 | A form older than the stored profile keeps the fields it did not edit, and names them | `apps/web/src/components/__tests__/ProfileForm.test.tsx::a save keeps the fields it did not edit, shows them, and names them` |
 | Start judging confirms only the profile version its page was opened with; another is refused once | `apps/web/e2e/setup-flow.spec.ts::a profile changed behind the page is refused once, and nothing is confirmed unseen` |
 | The age and title words chosen after the first fetch apply to what it stored, never to a posting the user added or decided | `apps/worker/tests/test_evaluate_once.py::test_the_age_and_words_chosen_after_the_first_fetch_apply_to_what_it_stored` |
+| A posting decided after the filters read it is not dropped | `apps/worker/tests/test_evaluate_once.py::test_a_posting_decided_after_it_was_read_is_not_dropped` |
 | Once a pass has judged, a narrower age deletes nothing | `apps/worker/tests/test_evaluate_once.py::test_once_a_pass_has_judged_a_narrower_age_drops_nothing_stored` |
 | Setup's age choices count what a run would judge | `apps/web/src/__tests__/setup.int.test.ts::the age choices count what a run would judge: stored postings up to the fetched limit, the figures of the run past it (#603)` |
 | A failed provider is named on the last step of Setup, not the profile | `apps/web/src/components/__tests__/SetupFlowPage.test.tsx::a provider that failed is named, not the profile` |
@@ -2391,7 +2392,7 @@ changes it.
 | The stage queues take the postings never tried by id, the latest stored first | `apps/worker/tests/test_db.py::test_the_stage_queues_take_new_postings_highest_id_first` |
 | The closure re-check takes never-checked postings first, then the oldest attempt, each by id | `apps/worker/tests/test_pipeline.py::test_run_expire_checks_never_checked_rows_first_then_in_id_order` |
 | The waiting count and the recheck leave an overridden posting out | `apps/worker/tests/test_recheck_waiting.py::test_a_closed_applied_or_overridden_posting_is_left_alone` |
-| No worker module but `db` reads `overrides`, and there only the waiting count, the recheck, the closure checks and the rescued postings with no description | `apps/worker/tests/test_rescued_description.py::test_overrides_is_read_in_four_places_and_only_in_db` |
+| No worker module but `db` reads `overrides`, and there only the waiting count, the recheck, the undecided postings setup may drop, the closure checks and the rescued postings with no description | `apps/worker/tests/test_rescued_description.py::test_overrides_is_read_in_five_places_and_only_in_db` |
 | A rescued posting with no description gets it on its board's next fetch, and nothing else of it changes but its latest check | `apps/worker/tests/test_rescued_description.py::test_a_rescued_posting_gets_its_description_on_the_next_fetch_and_nothing_else_changes` |
 | A cut posting that is not rescued costs no detail call | `apps/worker/tests/test_rescued_description.py::test_a_cut_posting_that_is_not_rescued_costs_no_detail_call` |
 | A stored description is never overwritten | `apps/worker/tests/test_rescued_description.py::test_a_stored_description_is_never_overwritten` |
