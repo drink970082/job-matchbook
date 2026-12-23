@@ -2,6 +2,7 @@
  * The MCP server inside the web app (#257): JSON-RPC over streamable HTTP against the
  * throwaway integration DB: the read tools, auth, errors and output bounding.
  */
+import { randomUUID } from 'crypto'
 import { promises as fs, readFileSync } from 'node:fs'
 import type { AddressInfo } from 'node:net'
 import os from 'node:os'
@@ -396,6 +397,60 @@ test('list_jobs quotes what a posting says of pay, years and sponsorship, and na
     expect(row.facts_not_found).toEqual(['degree', 'clearance'])
     expect((await call('get_job', { job_id: row.id })).data).toMatchObject({ facts: row.facts, facts_not_found: row.facts_not_found })
     expect(row).not.toHaveProperty('applied_match')
+})
+
+test('kept is one row for a title at a company, the newest, with the others beside it (#595)', async () => {
+    const add = (o: object) => prisma.job_postings.create({ data: makeJobPosting({ external_id: randomUUID(), verdict: 'kept', company_name: 'Acme', job_title: 'Engineer', description: 'Text A', ...o }) })
+    const old = await add({ posted_at: '2026-01-01', location: 'Austin', job_url: 'https://example.com/a?token=secret' })
+    const other = await add({ posted_at: '2026-01-02', location: 'Boston', description: 'Text B', job_title: ' engineer ' })
+    const head = await add({ posted_at: '2026-01-03', location: 'Chicago' })
+    const alone = await add({ posted_at: '2026-01-04', company_name: 'Beta' })
+    // One in another state is no repeat of a kept one.
+    await add({ posted_at: '2026-01-05', verdict: 'cut' })
+    const { data } = await call('list_jobs')
+    expect(data).toMatchObject({ total: 4, titles: 2, has_more: false })
+    expect(data.items.map((r: any) => r.id)).toEqual([alone.id, head.id])
+    expect(data.items[0]).not.toHaveProperty('repeats')
+    expect(data.items[1].repeats.map((r: any) => [r.id, r.location, r.same_text])).toEqual([[other.id, 'Boston', false], [old.id, 'Austin', true]])
+    expect(data.items[1]).not.toHaveProperty('more_repeats')
+    expect(JSON.stringify(data)).not.toContain('secret')
+    // The rows are what is paged, and a repeat never comes back as a row of a later page.
+    const first = (await call('list_jobs', { limit: 1 })).data
+    expect([first.items.length, first.has_more]).toEqual([1, true])
+    const second = (await call('list_jobs', { limit: 1, page: 1 })).data
+    expect([second.items[0].id, second.has_more]).toEqual([head.id, false])
+    // A search that only an older one matches shows that one.
+    expect((await call('list_jobs', { search: 'Austin' })).data.items.map((r: any) => r.id)).toEqual([old.id])
+})
+
+test('a title with many postings lists ten others and counts the rest (#595)', async () => {
+    for (let i = 0; i < 13; i++) await prisma.job_postings.create({ data: makeJobPosting({ external_id: randomUUID(), verdict: 'kept', company_name: 'Acme', job_title: 'Engineer' }) })
+    const { data } = await call('list_jobs')
+    expect([data.total, data.titles, data.items[0].repeats.length, data.items[0].more_repeats]).toEqual([13, 1, 10, 2])
+})
+
+test('since_last_pass lists what the newest finished pass stored, or later (#595)', async () => {
+    expect((await call('list_jobs', { since_last_pass: true })).text).toContain('no pass has finished yet')
+    const pass = (started_at: string, status: string) => prisma.pass_records.create({ data: { started_at, status, config_json: '{}', counts_json: '{}' } })
+    await pass('2026-01-01T05:00:00.000Z', 'ok'); await pass('2026-01-02T05:00:00.000Z', 'ok'); await pass('2026-01-03T05:00:00.000Z', 'failed')
+    const add = (created_at: string, o: object = {}) => prisma.job_postings.create({ data: makeJobPosting({ external_id: randomUUID(), verdict: 'kept', job_title: created_at, created_at, ...o }) })
+    await add('2026-01-01T05:00:00.000Z')
+    const now = await add('2026-01-02T05:00:00.000Z')
+    const cut = await add('2026-01-02T05:00:00.000Z', { verdict: 'cut' })
+    const { data } = await call('list_jobs', { since_last_pass: true })
+    expect([data.since, data.total, data.items[0].id]).toEqual(['2026-01-02T05:00:00.000Z', 1, now.id])
+    expect((await call('list_jobs', { since_last_pass: true, state: 'cut' })).data.items.map((r: any) => r.id)).toEqual([cut.id])
+})
+
+test('stating keeps the postings whose text states a fact and counts the others (#595)', async () => {
+    const add = (job_title: string, description: string) => prisma.job_postings.create({ data: makeJobPosting({ external_id: randomUUID(), verdict: 'kept', job_title, description }) })
+    const paid = await add('A', 'Salary: $120,000 - $150,000\n3+ years of experience')
+    await add('B', '3+ years of experience'); await add('C', '')
+    const { data } = await call('list_jobs', { stating: ['pay', 'years'] })
+    expect([data.items.map((r: any) => r.id), data.total, data.not_stating]).toEqual([[paid.id], 1, 2])
+    expect((await call('list_jobs', { stating: ['clearance'] })).data).toMatchObject({ items: [], total: 0, titles: 0, not_stating: 3 })
+    expect((await call('list_jobs')).data).not.toHaveProperty('not_stating')
+    expect((await call('list_jobs', { stating: ['pay'], state: 'cut' })).text).toContain('state kept only')
 })
 
 test('list_jobs and the instructions say how to answer: plain words, not found is not absent, and what to say next (#595)', async () => {

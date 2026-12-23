@@ -7,6 +7,9 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **Kept postings grouped by title over MCP (#595)**: `list_jobs` with `kept` returns one row per title at a company,
+  with its other postings in `repeats`; `total` still counts postings, and the new `titles` counts the rows that are
+  paged. New filters: `since_last_pass`, and `stating` (for example `["pay"]`), which says how many it left out.
 - **MCP answers a person can decide on (#595)**: each `list_jobs` row now quotes what the posting says of pay,
   years, degree, work authorization, clearance and the work (`facts`), and names what was not found. Its
   bookkeeping fields moved out: `get_job` still has them, and `source_lifecycle.last_seen_at` is `last_seen_at`
