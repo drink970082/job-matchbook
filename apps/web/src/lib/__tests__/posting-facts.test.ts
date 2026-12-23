@@ -64,10 +64,15 @@ test.each([
 ])('a quote keeps its "no": %j', (text, quoted) => { expect(of('work_authorization', text)).toEqual([quoted]) })
 
 test.each([
-    ['We do not provide\nH-1B visa sponsorship.', 'We do not provide H-1B visa sponsorship.'],
-    ['We do not offer:\n- Visa sponsorship\n- Relocation', 'We do not offer: - Visa sponsorship'],
-    ['We do not offer:\n- Relocation\n- Visa sponsorship', 'We do not offer: - Visa sponsorship'],
-    ['What we cannot offer\nVisa sponsorship', 'What we cannot offer Visa sponsorship'],
+    ['We do not provide\nH-1B visa sponsorship.', 'We do not provide / H-1B visa sponsorship.'],
+    ['We do not offer:\n- Visa sponsorship\n- Relocation', 'We do not offer: / - Visa sponsorship'],
+    ['We do not offer:\n- Relocation\n- Visa sponsorship', 'We do not offer: / - Visa sponsorship'],
+    ['What we cannot offer\nVisa sponsorship', 'What we cannot offer / Visa sponsorship'],
+    ['We do not offer:\nRelocation\nVisa sponsorship', 'We do not offer: / Visa sponsorship'],
+    ['Visa Sponsorship\nWe do not offer it.', 'Visa Sponsorship We do not offer it.'],
+    // An unrelated "no" stays a line of its own.
+    ['No travel required\nWe sponsor H-1B visas', 'No travel required / We sponsor H-1B visas'],
+    ['We offer:\nRelocation\nVisa sponsorship', 'Visa sponsorship'],
 ])('a "no" on the line before comes along: %j', (text, quoted) => { expect(of('work_authorization', text)).toEqual([quoted]) })
 
 test('a refusal in a sentence past the longest one read keeps its "not"', () => {
@@ -78,16 +83,17 @@ test('a refusal in a sentence past the longest one read keeps its "not"', () => 
 test.each([
     'We are looking for someone with 5+ years of experience in Go.', 'We are hiring a developer with 3+ years of Python',
     'Every candidate needs 5+ years of experience', 'You have been in the industry for more than 5 years',
+    'We have an opening for an engineer with 5+ years of experience', '3+ years of experience (background check required)',
     '24 months of experience in the job offered',
 ])('years asked in a sentence about us or you are quoted: %s', (text) => { expect(of('years', text)).toEqual([text]) })
 
-test.each(['$150,000 per year', '$150,000/yr', 'US$120,000 a year', 'Zone A: $131,300 (min) $193,000 (max)', 'Salary: $150,000+', '$45/hour'])(
+test.each(['$150,000 per year', '$150,000/yr', 'US$120,000 a year', 'Zone A: $131,300 (min) $193,000 (max)', 'Salary: $150,000+', '$45/hour', 'Base: $150,000', 'Up to $180,000', 'Range: $120k', '120k-150k base salary'])(
     'a lone figure with a period is pay: %s', (text) => { expect(of('pay', text)).toEqual([text]) })
 test.each([
     'Full-time, 40 hours per week, competitive compensation.', 'Our customer base of 50,000 companies trusts us.', 'A knowledge base with 30,000 articles',
 ])('a figure beside a pay word is not yet pay: %s', (text) => { expect(of('pay', text)).toEqual([]) })
 
-test.each(['Employer sponsorship is not available for this role.', 'We do not offer company sponsorship.', 'Applicants who need to be sponsored will not be considered'])(
+test.each(['Visa: not provided', 'Employer sponsorship is not available for this role.', 'We do not offer company sponsorship.', 'Applicants who need to be sponsored will not be considered'])(
     'a refusal without the word visa is quoted: %s', (text) => { expect(of('work_authorization', text)).toEqual([text]) })
 test('Visa the company is no visa', () => {
     expect(of('work_authorization', 'Visa is a world leader in digital payments.\nVisa requires three days in the office.\nMust be authorized to work in the US.'))

@@ -59,17 +59,21 @@ const NEGATION = /\b(?:not?|cannot|never|unable|without|neither|nor)\b|n't\b/i
 const BULLET = /^[-*\u2022\u00b7\u25cf]/
 // The line that governs sentence `i` with a negation: the unfinished one before it, or the "...:" its list hangs on.
 function negatedBefore(all: string[], i: number) {
+    // A list keeps no bullets in most stored text: its items are the short lines with no full stop.
+    const item = (s: string) => BULLET.test(s) || (s.length < 60 && !/[.!?:;]$/.test(s))
     let n = i - 1
-    if (BULLET.test(all[i])) while (n >= 0 && n > i - 10 && BULLET.test(all[n])) n--
+    while (item(all[i]) && n >= 0 && n > i - 10 && item(all[n]) && !NEGATION.test(all[n])) n--
+    if (n < i - 1 && !/:$/.test(all[n] ?? '')) n = i - 1
     const line = all[n] ?? ''
     return NEGATION.test(line) && (/(?::|\.\.\.)$/.test(line) || !/[.!?;]$/.test(line)) ? line : ''
 }
 
 function quote(all: string[], i: number, at: number, whole: boolean) {
     let text = all[i]
-    if (i + 1 < all.length && (/[?:]$/.test(text) || (text.length < 45 && /^(?:yes|no|not|none|available|unavailable|required|n\/a)\b/i.test(all[i + 1])))) text += ` ${all[i + 1]}`
+    if (i + 1 < all.length && (/[?:]$/.test(text) || (text.length < 45 && (/^(?:yes|no|not|none|available|unavailable|required|n\/a)\b/i.test(all[i + 1])
+        || (whole && all[i + 1].length < 120 && !NEGATION.test(text) && NEGATION.test(all[i + 1]) && /\b(?:it|this|that|these|them)\b/i.test(all[i + 1])))))) text += ` ${all[i + 1]}`
     const chars = Array.from(text)
-    if (whole) return `${negatedBefore(all, i)} ${text}`.trim()
+    if (whole) return [negatedBefore(all, i), text].filter(Boolean).join(' / ')
     if (chars.length <= QUOTE_CHARS) return text
     const from = Math.max(0, Math.min(Array.from(text.slice(0, at)).length - 60, chars.length - QUOTE_CHARS))
     const to = Math.min(chars.length, from + QUOTE_CHARS)
@@ -97,7 +101,7 @@ const DASH = '\\s?(?:-|to|and|[\\u2010-\\u2015])\\s?'
 const AMOUNT = '\\d{1,3}(?:[,. ]\\d{3})+(?:[.,]\\d\\d)?(?!\\d)|\\d{1,6}(?:\\.\\d{1,2})?(?![\\d,])'
 const MONEY = new RegExp(`(${CURRENCY})?\\s?\\$?\\s?(${AMOUNT})\\s?([kK]\\b)?(?:\\s?${CURRENCY})?`
     + `(?:${DASH}(?:${CURRENCY})?\\s?\\$?\\s?(${AMOUNT})\\s?([kK]\\b)?)?(\\s?${CURRENCY})?`, 'g')
-const PAY_WORDS = /\bsalar(?:y|ies)\b|\bbase (?:pay|compensation|range)|\bpay (?:range|rate|scale|band|transparency)|\bcompensation\b|\bwages?\b|\bOTE\b|\bhiring range|\bpay:|\brange for this|\bannual(?:ized)? (?:pay|base)/i
+const PAY_WORDS = /\bsalar(?:y|ies)\b|\bbase (?:pay|compensation|range)|\bpay (?:range|rate|scale|band|transparency)|\bcompensation\b|\bwages?\b|\bOTE\b|\bhiring range|\bpay:|\brange for this|\bannual(?:ized)? (?:pay|base)|^\W*(?:base|range|up to):? ?(?=[$\u20ac\u00a3])/i
 const PAY_JUST_BEFORE = /(?:\bsalar(?:y|ies)|\bpay|\bcompensation|\bwages?|\brange)\b[^.]{0,30}$/i
 const A_YEAR = /^\s?(?:(?:per|a|an|each|\/)\s?(?:year|yr|annum)\b|annual|\((?:min|max))/i
 const AN_HOUR = /^\s?(?:(?:per|an|\/)\s?(?:hour|hr)\b|hourly)/i
@@ -116,6 +120,7 @@ const readPay: Reader = (s, before) => {
         const amount = value(low) * (lowK || (highK && value(low) < 1000) ? 1000 : 1)
         // A figure with no currency is pay only right behind a word that says so.
         const named = paid ? says : PAY_JUST_BEFORE.test(s.slice(0, m.index!)) || (says && !PAY_WORDS.test(s))
+            || /^\W{0,3}(?:annual |yearly )?(?:base|salary|compensation)\b/i.test(rest)
         const near = s.slice(m.index!, m.index! + m[0].length + 40)
         const hourly = AN_HOUR.test(rest) || (paid && (/\bhourly\b|\bper hour\b/i.test(`${before} ${s}`) || (/\bpay (?:range|rate)\b/i.test(s) && high !== undefined)))
         const period = /month/i.test(near) ? amount >= 1000 : /week/i.test(near) ? amount >= 300 : false
@@ -132,8 +137,8 @@ const YEARS = new RegExp(`(?<![\\d,.$])\\b${NUMBER}(?:\\s?\\(\\d{1,2}\\))?\\s?\\
 const YEARS_USED = /^'?\s(?:of (?!age|employment|service)|in\b|with\b|as\b|\w+ing\b|exp\b|[A-Z])/
 const NOT_ASKED = /\b(?:every|first|next|past|last|course of|their) $/i
 const COMPANY_YEARS = /\b(?:we(?:'ve| have)|our \w+ (?:has|have)|founded|history|has been|have been|for (?:over|more than|nearly))\b[^.]{0,40}$/i
-const ASKS = /\b(?:you|you've|your|candidates?|applicants?|someone|looking for|seeking|hiring|need|needs|requires?|required|must|minimum)\b/i
-const NOT_WORKED = /vacation|\bPTO\b|accru|anniversar|years? ago|background check|sabbatical/i
+const ASKS = /\b(?:you|you've|your|candidates?|applicants?|someone|looking for|seeking|hiring|need|needs|requires?|required|must|minimum|opening|role|position)\b/i
+const NOT_WORKED = /vacation|\bPTO\b|accru|anniversar|years? ago|sabbatical/i
 
 const readYears: Reader = (s) => {
     if (NOT_WORKED.test(s)) return null
@@ -158,7 +163,7 @@ const readDegree: Reader = (s) => {
 
 const EQUAL_OPPORTUNITY = /regardless of|without regard|on the basis of|discriminat|protected (?:by|status|class|characteristic|veteran)|national origin|marital|gender identity|know your rights|right to work poster/i
 // "Visa" with a capital is also the company: it counts beside a word of immigration only.
-const VISA = /\bvisas?\b|\bV(?:isa|ISA)s?\b(?= (?:[Ss]ponsor|[Ss]tatus|[Ss]upport|[Hh]older|[Tt]ransfer|[Rr]equirement|[Rr]estrict|[Aa]pplic|[Tt]ype|[Cc]ategor|or\b))|\b(?:[Ww]ork|[Ss]tudent|[Ee]mployment|[Ii]mmigration) Visas?\b|\bH-?1B\b|\b[Ii]mmigration (?:sponsor|support|case)/
+const VISA = /\bvisas?\b|\bV(?:isa|ISA)s?\b(?= (?:[Ss]ponsor|[Ss]tatus|[Ss]upport|[Hh]older|[Tt]ransfer|[Rr]equirement|[Rr]estrict|[Aa]pplic|[Tt]ype|[Cc]ategor|or\b))|\b(?:[Ww]ork|[Ss]tudent|[Ee]mployment|[Ii]mmigration) Visas?\b|\bVisa: |\bH-?1B\b|\b[Ii]mmigration (?:sponsor|support|case)/
 const SPONSOR = /\bsponsor(?:ship|ing)?\b|\b(?:be|being|been) sponsored\b/i
 const OTHER_SPONSOR = /sponsor(?:ed|s)? (?:ads|products|brands|sports|shopping|benefits|events?|of)\b|(?:company|employer)[- ]sponsored|(?:training|conference|event|executive)[- ]sponsor/i
 const STATUS = /\bcitizenship\b|\b(?:U\.?S\.?|United States|American|EU|UK|Canadian|an?|be) citizens?\b|\bcitizens? (?:or|only|and permanent)\b|\bgreen card|\bpermanent resident|\bU\.?S\.? persons?\b|\b(?:authori[sz]ed|eligible|permitted|authori[sz]ation|right|eligibility) to work\b|\bwork (?:authori[sz]ation|permit)/i

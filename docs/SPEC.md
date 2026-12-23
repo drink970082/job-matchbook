@@ -1073,7 +1073,7 @@ through Prisma and writes only through Server Actions.
   verdict); `facts_not_found` names the others, and means that no such sentence was found, not that the posting does not say it.
   A fact has at most two quotes, a refusal and a stated pay first, and says how many more there are; a sentence on work
   authorization or clearance is quoted whole, with the unfinished
-  line before it when that one holds a "not". Only the first 100,000 characters are read.
+  line before it, after a " / ", when that one holds a "not". Only the first 100,000 characters are read.
   On 90 stored postings (2026-12-23, a model's blind labels; all name a visa, a sponsor, citizenship or a clearance), a
   quote was found where one was labelled for pay in 52 of 54, years in 45 of 48, degree in 73 of 73, work authorization
   in 34 of 34 and clearance in 16 of 18.
