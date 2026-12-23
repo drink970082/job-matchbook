@@ -64,16 +64,18 @@ export function RunProvider({ initial, children }: { initial: RunState | null; c
     const follow = async (over: () => boolean) => {
         const asked = waiting
         if (!asked) return
+        // A newer request (Start judging, while the first run's answer is awaited) takes the wait over.
+        const left = () => over() || waiting !== asked
         setBusy(true)
         setState((s) => s && { ...s, request: 'asked' })
         let last: RunState | null = null
-        while (!over() && Date.now() < asked.until) {
+        while (!left() && Date.now() < asked.until) {
             await new Promise((r) => setTimeout(r, ASK_POLL_MS))
-            if (over()) return
+            if (left()) return
             last = await read(asked.id).catch(() => null)
             if (last && last.request !== 'asked') break
         }
-        if (over()) return
+        if (left()) return
         waiting = null
         setBusy(false)
         if (last?.request && last.request !== 'asked') toast(<span><Said state={last} /></span>)

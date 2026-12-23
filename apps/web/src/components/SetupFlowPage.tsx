@@ -111,9 +111,9 @@ function Companies({ flow, go }: StepProps) {
 }
 
 function Provider({ flow, go }: StepProps) {
-    const { state, busy, run } = useRun()
+    const { busy, run } = useRun()
     const start = () => {
-        if (!flow.fetched && !flow.running && state && !busy) run()
+        if (!flow.fetched && !flow.running && !busy) run()
         go('fetch')
     }
     return (
@@ -155,7 +155,7 @@ function StartRun({ title, failed }: { title: string; failed: boolean }) {
 const AGES = [14, 30, 60]
 
 function FirstFetch({ flow, go }: StepProps) {
-    const { state, busy, run } = useRun()
+    const { run } = useRun()
     const [days, setDays] = useState(flow.maxAgeDays)
     const [starting, setStarting] = useState(false)
     // The version the user had in view: another one, saved since, is refused once and then shown.
@@ -183,7 +183,7 @@ function FirstFetch({ flow, go }: StepProps) {
                 setVersion(flow.version)
                 return setRefusal(res.error ?? 'Could not start')
             }
-            if (state && !busy) run()
+            run() // also while the answer about the first run is awaited: that run judged nothing
             go('postings')
         } catch (e) {
             tellWriteFailed(e)
