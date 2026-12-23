@@ -128,7 +128,7 @@ const readPay: Reader = (s, before) => {
 
 const NUMBER = '(?:\\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten)'
 const YEARS = new RegExp(`(?<![\\d,.$])\\b${NUMBER}(?:\\s?\\(\\d{1,2}\\))?\\s?\\+?(?:${DASH}${NUMBER}(?:\\s?\\(\\d{1,2}\\))?\\s?\\+?)?`
-    + '(?:\\s(?:or more|plus|full))?[\\s-]?(?:years?|yrs?|YOE)\\b|\\b\\d{1,2}\\+? months(?='? (?:of )?(?:\\w+ ){0,2}experience)|\\byears of experience:?\\s?\\d{1,2}\\+?', 'gi')
+    + '(?:\\s(?:or more|plus|full))?[\\s-]?(?:years?|yrs?|YOE)\\b|\\b\\d{1,2}\\+? months(?=\'? (?:of )?(?:\\w+ ){0,2}experience)|\\byears of experience:?\\s?\\d{1,2}\\+?', 'gi')
 const YEARS_USED = /^'?\s(?:of (?!age|employment|service)|in\b|with\b|as\b|\w+ing\b|exp\b|[A-Z])/
 const NOT_ASKED = /\b(?:every|first|next|past|last|course of|their) $/i
 const COMPANY_YEARS = /\b(?:we(?:'ve| have)|our \w+ (?:has|have)|founded|history|has been|have been|for (?:over|more than|nearly))\b[^.]{0,40}$/i
