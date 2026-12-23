@@ -141,7 +141,7 @@ test('list_jobs with no argument is the remaining set: kept, open, not applied, 
     expect(rescued.reason).toEqual({ by: 'human', codes: [], text: 'remote is fine' })
     expect(kept.reason).toEqual({ by: 'triage', codes: ['role_match'], text: null })
     expect(givenUp.reason).toEqual({ by: 'triage', codes: ['triage_given_up'], text: null })
-    expect(kept.profile_version).toBe(3)
+    expect((await call('get_job', { job_id: kept.id })).data.profile_version).toBe(3)
     expect(kept.job_url).toContain('jobs.test/apply/1')
     expect(kept.job_url).not.toContain('private')
     expect(kept).not.toHaveProperty('description')
@@ -317,7 +317,7 @@ test('kept is described as not known to be closed, never as open, to both keys (
     for (const key of [READ, RW]) {
         const text = await instructions(key)
         expect(text).toContain('kept is the remaining set: not known to be closed, not applied to, and not cut. '
-            + 'source_lifecycle.last_seen_at says when its source last listed it: check the job_url before recommending one not seen recently.')
+            + 'last_seen_at says when its source last listed it: check the job_url before recommending one not seen recently.')
         expect(text + tool.description).not.toMatch(/remaining set: open|open at its source/)
     }
 })
@@ -371,17 +371,38 @@ test('a posting has exactly these fields in every tool that returns one (#480)',
     const job = await prisma.job_postings.create({ data: makeJobPosting({ verdict: 'kept', company_slug: 'acme' }) })
     await prisma.applications.create({ data: makeApplication() })
     const fields = ['application_id', 'applied_match', 'company_name', 'company_slug', 'created_at', 'description_chars',
-        'description_is_null', 'description_read_tool', 'external_id', 'has_description', 'id', 'job_title', 'job_url', 'location', 'posted_at',
+        'description_is_null', 'description_read_tool', 'external_id', 'facts', 'facts_not_found', 'has_description', 'id', 'job_title', 'job_url', 'location', 'posted_at',
         'profile_version', 'reason', 'source', 'source_lifecycle', 'state']
     const posting = (await call('get_job', { job_id: job.id })).data
     expect(Object.keys(posting).sort()).toEqual(fields)
-    expect(Object.keys((await call('list_jobs')).data.items[0]).sort()).toEqual(fields)
+    // A row of the list is what one decides on; the rest is in get_job.
+    expect(Object.keys((await call('list_jobs')).data.items[0]).sort()).toEqual(['applied_match', 'company_name', 'created_at', 'facts',
+        'facts_not_found', 'has_description', 'id', 'job_title', 'job_url', 'last_checked_at', 'last_seen_at', 'location', 'posted_at', 'reason'])
     expect(Object.keys(posting.source_lifecycle).sort()).toEqual(['added_by_client_at', 'last_check_attempted_at',
         'last_check_error_category', 'last_check_outcome', 'last_checked_at', 'last_seen_at', 'source_read', 'state'])
     expect(Object.keys(posting.applied_match).sort()).toEqual(
         ['application_url', 'company_name', 'date_applied', 'id', 'job_title', 'match', 'status'])
     const [{ suggestions }] = (await call('suggest_application_links')).data.applications
     expect(Object.keys(suggestions[0]).sort()).toEqual(['company_name', 'created_at', 'job_id', 'job_title', 'job_url', 'location', 'match', 'posted_at'])
+})
+
+test('list_jobs quotes what a posting says of pay, years and sponsorship, and names what was not found (#595)', async () => {
+    await prisma.job_postings.create({ data: makeJobPosting({ verdict: 'kept', description:
+        'What you will do\nYou will build payment services in Go for merchants.\nRequirements\n3+ years of experience with Go.\n'
+        + 'We are unable to sponsor visas for this role.\nThe base salary range is $120,000 - $150,000.' }) })
+    const [row] = (await call('list_jobs')).data.items
+    expect(row.facts).toEqual({ pay: ['The base salary range is $120,000 - $150,000.'], years: ['3+ years of experience with Go'],
+        work_authorization: ['We are unable to sponsor visas for this role'], work: ['You will build payment services in Go for merchants.'] })
+    expect(row.facts_not_found).toEqual(['degree', 'clearance'])
+    expect((await call('get_job', { job_id: row.id })).data).toMatchObject({ facts: row.facts, facts_not_found: row.facts_not_found })
+    expect(row).not.toHaveProperty('applied_match')
+})
+
+test('list_jobs and the instructions say how to answer: plain words, not found is not absent, and what to say next (#595)', async () => {
+    const tool = (await listTools(READ)).find((t) => t.name === 'list_jobs')!
+    for (const rule of ['never a field, state or stage name', 'newest first is not a recommendation', 'say "not found"',
+        'Do not guess why a posting was kept', 'things they can say next']) expect(tool.description).toContain(rule)
+    for (const key of [READ, RW]) expect(await instructions(key)).toContain('Answer in plain words, never field or state names')
 })
 
 test('errors are actionable and never carry the database path', async () => {

@@ -33,7 +33,7 @@ scores or ranks a posting.
   dropped, cut (by reason) and kept. When a pass fails, the worker stops or a stage is
   skipped, every page says so.
 - **Work through your AI client (MCP):** the web app serves MCP over HTTP on a loopback
-  port. Read tools list the postings of one state with their reasons (`list_jobs`), the
+  port. Read tools list the postings of one state with their reasons and what each says of pay, years and sponsorship (`list_jobs`), the
   full description in chunks, applications and the watchlist; a read-write key adds tools
   to log applications, update statuses and notes, cut or rescue a posting, manage the
   watchlist and set the candidate profile. The
