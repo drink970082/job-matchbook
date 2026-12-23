@@ -61,17 +61,19 @@ export function RunProvider({ initial, children }: { initial: RunState | null; c
     const gone = useRef(false)
 
     const read = (id?: number) => answer(getRunState(id)).then((s) => { if (!gone.current) setState(s); return s })
-    const follow = async () => {
+    const follow = async (over: () => boolean) => {
+        const asked = waiting
+        if (!asked) return
         setBusy(true)
         setState((s) => s && { ...s, request: 'asked' })
         let last: RunState | null = null
-        while (!gone.current && waiting && Date.now() < waiting.until) {
+        while (!over() && Date.now() < asked.until) {
             await new Promise((r) => setTimeout(r, ASK_POLL_MS))
-            if (gone.current) return
-            last = await read(waiting.id).catch(() => null)
+            if (over()) return
+            last = await read(asked.id).catch(() => null)
             if (last && last.request !== 'asked') break
         }
-        if (gone.current) return
+        if (over()) return
         waiting = null
         setBusy(false)
         if (last?.request && last.request !== 'asked') toast(<span><Said state={last} /></span>)
@@ -79,8 +81,10 @@ export function RunProvider({ initial, children }: { initial: RunState | null; c
     }
     useEffect(() => {
         gone.current = false
-        if (waiting) follow()
-        return () => { gone.current = true }
+        let left = false
+        follow(() => left)
+        return () => { left = true; gone.current = true }
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- on mount only: a wait the page before left
     }, [])
     // A page read again brings a newer state; what the worker answered here stays.
     useEffect(() => { if (initial) setState((s) => ({ ...initial, request: s?.request ?? null })) }, [initial])
@@ -101,7 +105,7 @@ export function RunProvider({ initial, children }: { initial: RunState | null; c
             if (!gone.current) setBusy(false)
             return
         }
-        if (!gone.current) await follow()
+        if (!gone.current) await follow(() => gone.current)
     }
     return <Context.Provider value={{ state, busy, run }}>{children}</Context.Provider>
 }

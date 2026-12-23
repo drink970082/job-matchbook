@@ -34,9 +34,9 @@ export async function AppShell({ active, children }: { active: TabPath; children
             <RunProvider initial={run}>
                 <div className="shell min-h-screen" data-menu={inSettings ? 'sections' : 'pages'}>
                     <aside className="border-b border-sidebar-border bg-sidebar text-sidebar-foreground md:sticky md:top-0 md:h-screen md:border-b-0 md:border-r">
-                        <div className="flex items-center gap-1 overflow-x-auto px-3 py-2 md:h-full md:flex-col md:items-stretch md:gap-3 md:overflow-x-visible md:overflow-y-auto md:px-2 md:py-4">
-                            <h1 className={`flex shrink-0 items-center px-1.5 pb-1 ${inSettings ? '' : 'md:justify-center'}`} title="Job Matchbook">
-                                <Logo className="size-7 shrink-0" /><span className="sr-only">Job Matchbook</span>
+                        <div className="flex items-center gap-0.5 overflow-x-auto px-2 py-2 md:h-full md:flex-col md:items-stretch md:gap-3 md:overflow-x-visible md:overflow-y-auto md:px-2 md:py-4">
+                            <h1 className={`flex shrink-0 items-center px-1 md:px-1.5 md:pb-1 ${inSettings ? '' : 'md:justify-center'}`} title="Job Matchbook">
+                                <Logo className="size-6 shrink-0 md:size-7" /><span className="sr-only">Job Matchbook</span>
                             </h1>
                             {inSettings ? <SettingsMenu /> : (
                                 <nav aria-label="Pages" className="flex shrink-0 gap-0.5 md:gap-1 md:flex-col">

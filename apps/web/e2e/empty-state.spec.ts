@@ -79,5 +79,17 @@ test('on a phone the menu shows every page and Run now, none over another', asyn
         expect(box.x).toBeGreaterThanOrEqual(end)
         end = box.x + box.width
     }
+    expect(end).toBeLessThanOrEqual(390)
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+})
+
+test('under the setup checklist, an opened section comes into view', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 700 })
+    await page.goto('/settings')
+    await expect(page.getByText('Get set up')).toBeVisible()
+    const menu = page.getByRole('navigation', { name: 'Settings' })
+    for (const name of ['Categories', 'Work you want']) { // from a short one to a long one
+        await menu.getByRole('link', { name }).click()
+        await expect(page.getByRole('heading', { name, exact: true })).toBeInViewport()
+    }
 })

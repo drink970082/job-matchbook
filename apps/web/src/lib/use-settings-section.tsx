@@ -6,7 +6,6 @@ import { useSearchParams } from 'next/navigation'
 import { settingsHref, type SettingsSection, settingsSection } from './settings-sections'
 
 const OPENED = 'settings-section'
-export const SECTION_TOP = 'settings-section'
 const openSection = (id: SettingsSection) => window.dispatchEvent(new CustomEvent(OPENED, { detail: id }))
 const plain = (e: React.MouseEvent) => !(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)
 
@@ -35,14 +34,31 @@ export function useSectionInAddress(section: SettingsSection) {
     })
 }
 
+// Brings the top of the section into view when one is opened: after it is on the page, whose height
+// limits the scroll. With nothing above the section that is the top of the page, menu included; with the setup
+// checklist above, the section itself.
+export function useSectionInView(top: React.RefObject<HTMLElement | null>) {
+    const [opened, setOpened] = useState(0)
+    useEffect(() => {
+        if (window.location.search || window.location.hash) setOpened(1) // a link to a section, from another page
+        const open = () => setOpened((n) => n + 1)
+        window.addEventListener(OPENED, open)
+        return () => window.removeEventListener(OPENED, open)
+    }, [])
+    useEffect(() => {
+        const at = top.current?.getBoundingClientRect().top
+        if (!opened || at === undefined) return
+        if (at + window.scrollY < 200) window.scrollTo(0, 0)
+        else if (at < 0 || at > window.innerHeight / 3) top.current?.scrollIntoView()
+    }, [opened, top])
+}
+
 // One line of the Settings menu: switches in place.
 export function SectionLink({ section, ...rest }: { section: SettingsSection } & Omit<React.ComponentProps<typeof Link>, 'href'>) {
     return <Link {...rest} href={settingsHref(section)} onClick={(e) => {
         if (!plain(e)) return
         e.preventDefault()
         openSection(section)
-        // Past the setup checklist, when it is above.
-        document.getElementById(SECTION_TOP)?.scrollIntoView()
     }} />
 }
 

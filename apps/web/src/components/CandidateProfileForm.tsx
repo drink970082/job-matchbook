@@ -400,7 +400,8 @@ export function CandidateProfileForm({ section }: { section?: ProfileSection }) 
                         form: save again to replace the stored value, or discard your changes.
                     </p>
                 )}
-                {news && <p role="status" className="text-sm">{news} The form shows what is stored there now.</p>}
+                {news && <p role="status" className="text-sm">{news} The form shows what is stored there now.{' '}
+                    <button type="button" className="underline" onClick={() => setNews(null)}>OK</button></p>}
                 {lostNote && !unsure && (
                     <p role="status" className="text-sm">
                         The save that got no answer is not stored so far. It can still arrive: if you need to be sure,
