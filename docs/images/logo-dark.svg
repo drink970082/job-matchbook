@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" role="img" aria-label="Job Matchbook">
+  <style>
+    .cut { stroke: #F0555A; }
+    .stick { stroke: #8C857D; }
+    .head { fill: #ECECEE; }
+  </style>
+  <path class="cut" d="M3 5h18"/>
+  <path class="stick" d="M4 15 15.2 10.6" stroke-linecap="butt"/>
+  <ellipse class="head" cx="17.4" cy="9.75" rx="3" ry="1.65" transform="rotate(-21.4 17.4 9.75)"/>
+  <path class="cut" d="M3 19h18"/>
+</svg>

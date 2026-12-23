@@ -940,7 +940,8 @@ through Prisma and writes only through Server Actions.
   broken or older file, is a snapshot with no numbers, never an error. The bar shows one
   block per snapshot: the numbers, "No usage recorded yet", or the login command.
 - **Routes.** `/applications` (`/` redirects there), `/jobs`, `/sources`, `/activity` and
-  `/settings`, each inside `AppShell`: the tab bar, the Jobs badge (kept postings first
+  `/settings`, each inside `AppShell`: the sidebar (a bar across the top on a narrow screen; it collapses
+  to a rail of icons, and the browser keeps the choice), the Jobs badge (kept postings first
   fetched in the last 24 hours), the pass problem line when the user has to act (§9) and, while
   setup is incomplete, the `Onboarding` checklist. `/activity` has no tab: Settings and the pass
   problem line link to it. Each page loads only its own data.

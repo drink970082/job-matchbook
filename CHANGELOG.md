@@ -7,8 +7,13 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
-- **A logo and a landing page.** The logo (`docs/images/logo.svg`, a matchbook with two matches torn
-  out) is the web's favicon and app icon. `site/` is a one-page landing page that GitHub Pages
+- **A new look for the web.** Black on white (or the dark theme, following the system), with one
+  color, red, for a cut; Archivo replaces Inter. A sidebar replaces the tab row and collapses to a rail
+  of icons. Each page has its title on the canvas instead of inside a card, Jobs picks its state with
+  a segmented control, and a page lays out by the width it has, so Applications no longer squeezes
+  its form and table side by side on a narrow screen.
+- **A logo and a landing page.** The logo (`docs/images/logo.svg`: one match left between two cut
+  rows) is the web's favicon and app icon. `site/` is a one-page landing page that GitHub Pages
   publishes from `main` (workflow Pages); `site/assets/social-preview.png` is the repo's social image.
 - SETUP Path D says how to connect claude.ai: your own HTTPS address and the existing key.
 - **CI installs the product on a clean runner** (job Install): `make demo` and `make up`, each checked

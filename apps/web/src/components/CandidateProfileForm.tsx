@@ -381,7 +381,7 @@ export function CandidateProfileForm() {
                     maximum you set is cut too. Triage runs once you name a target role; until then those postings
                     wait, in progress. In the three lists you can paste several entries at once, one per line.
                 </p>
-                <div className="grid gap-4 sm:grid-cols-3">
+                <div className="grid gap-4 @2xl:grid-cols-3">
                     <ListEditor id="j-target" max={MAX_PREFERENCES} label="Target roles" items={d.target_roles} onChange={(v) => set('target_roles', v)}
                         placeholder="e.g. Backend engineer" help="The roles you want most." />
                     <ListEditor id="j-open" max={MAX_PREFERENCES} label="Open to" items={d.open_to} onChange={(v) => set('open_to', v)}

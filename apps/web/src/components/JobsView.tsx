@@ -5,7 +5,7 @@ import { cutJob, getJobPostings, markJobApplied, rescueJob, undoOverride } from 
 import type { InventoryPosting, PostingState } from '@/lib/job-actions'
 import { linkApplication } from '@/lib/link-actions'
 import { answer, tellWriteFailed } from '@/lib/answer'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { PageHeader } from './PageHeader'
 import { DiscoveredJobsTable, type JobTableFilters } from './DiscoveredJobsTable'
 import { JobDetailModal } from './JobDetailModal'
 import { ApplyCategoryDialog } from './ApplyCategoryDialog'
@@ -232,14 +232,10 @@ export function JobsView({ initialJobPostings, totalJobPostings, categoryOptions
     })
 
     return (
-        <Card>
-            <CardHeader className="pb-3">
-                <CardTitle className="text-lg">Jobs</CardTitle>
-                <p className="text-sm text-muted-foreground">
-                    Kept lists the postings nothing cut. A posting still waiting for triage is in progress.
-                </p>
-            </CardHeader>
-            <CardContent>
+        <div className="space-y-6">
+            <PageHeader title="Jobs">
+                Kept lists the postings nothing cut. A posting still waiting for triage is in progress.
+            </PageHeader>
             <div ref={listRef} role="region" aria-label="Jobs list" tabIndex={-1} className="outline-none">
             <DiscoveredJobsTable
                 data={jobPostings}
@@ -280,7 +276,6 @@ export function JobsView({ initialJobPostings, totalJobPostings, categoryOptions
                 onClose={() => setApplyJob(null)}
                 onCloseAutoFocus={focusAfterDialog}
             />
-            </CardContent>
-        </Card>
+        </div>
     )
 }

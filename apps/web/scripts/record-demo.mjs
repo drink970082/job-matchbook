@@ -6,6 +6,7 @@ import { mkdtempSync, copyFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { chromium } from '@playwright/test'
+import { chooseState } from '../e2e/helpers/state.mjs'
 
 const out = path.resolve(process.argv[2] ?? '.')
 const WEB = process.env.DEMO_WEB_URL ?? 'http://127.0.0.1:3200'
@@ -27,7 +28,7 @@ const browser = await chromium.launch()
 const shots = await browser.newPage({ viewport: { width: 1280, height: 800 } })
 const listed = async (page, state) => {
     await page.goto(`${WEB}/jobs`)
-    await page.getByLabel('State').selectOption(state)
+    await chooseState(page, state)
     await page.getByText(/Showing 1/).waitFor()
     await page.waitForTimeout(600)
 }
@@ -65,7 +66,7 @@ const escape = (s) => String(s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '
 const started = Date.now()
 shown = 'Most of these jobs were never open to you.'
 await go(`${WEB}/jobs`)
-await page.getByLabel('State').selectOption('cut')
+await chooseState(page, 'cut')
 await hold(5)
 
 await caption('Every cut says why.')

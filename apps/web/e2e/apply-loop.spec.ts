@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test'
 import { PrismaClient } from '@prisma/client'
 import { DATABASE_URL } from './helpers/db-path.mjs'
 import { addOverride, closePosting, seed } from './helpers/seed.mjs'
+import { chooseState, stateChoice } from './helpers/state.mjs'
 
 // Recorded by hand, not linked: the same job as the seeded Acme posting (#241).
 async function seedUnlinkedApplication() {
@@ -31,7 +32,7 @@ test('an application still being written when Applications opens appears there w
     // First the request is held until that page is shown, then about as long as the page takes to open.
     for (const [company, held] of [['Acme Robotics', true], ['Initech Cloud', false]] as const) {
         await page.goto('/jobs')
-        if (!held) await page.getByLabel('State').selectOption('cut')
+        if (!held) await chooseState(page, 'cut')
         await page.locator('tr', { hasText: company }).getByRole('button', { name: /^Mark applied/ }).click()
         let release = () => {}
         const wait = new Promise<void>((resolve) => { release = resolve })
@@ -63,7 +64,7 @@ test('a posting that closed after the list loaded can still be marked applied', 
     await row.getByRole('button', { name: /^Mark applied/ }).click()
     await page.getByRole('dialog').getByRole('button', { name: 'Mark Applied' }).click()
     await expect(page.getByText('Marked as applied')).toBeVisible()
-    await page.getByLabel('State').selectOption('closed')
+    await chooseState(page, 'closed')
     await expect(page.locator('tr', { hasText: 'Umbrella Labs' })).toBeVisible()
     await expect(row).toHaveCount(0)
 })
@@ -71,7 +72,7 @@ test('a posting that closed after the list loaded can still be marked applied', 
 test('marking the last row of the last page applied steps back to the page before it', async ({ page }) => {
     for (let i = 1; i <= 5; i++) await addOverride(`Older Synthetic Company 0${i}`, 'cut')   // 26 in progress: a page and one row
     await page.goto('/jobs')
-    await page.getByLabel('State').selectOption('in_progress')
+    await chooseState(page, 'in_progress')
     await expect(page.getByText(/1.25 of 26/)).toBeVisible()
     await page.getByRole('button', { name: 'Page 2' }).click()
     await expect(page.locator('tbody tr')).toHaveCount(1)
@@ -86,7 +87,7 @@ test('marking the last row of the last page applied steps back to the page befor
     await expect(page.getByText(/1.25 of 25/)).toBeVisible()
     await expect(page.locator('tbody tr')).toHaveCount(25)
     await expect(last).toHaveCount(0)
-    await expect(page.getByLabel('State')).toHaveValue('in_progress')
+    await expect(stateChoice(page, 'in_progress')).toBeChecked()
 })
 
 test('a posting already applied to by hand links to that application from Mark applied', async ({ page }) => {

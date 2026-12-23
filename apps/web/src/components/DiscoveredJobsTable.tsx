@@ -3,6 +3,7 @@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Segmented } from '@/components/ui/segmented'
 import { Pagination } from './Pagination'
 import { safeHref } from '@/lib/utils'
 import { useNow } from '@/lib/use-now'
@@ -113,6 +114,8 @@ export function DiscoveredJobsTable({
     return (
         <div className="space-y-4">
             <div className="flex flex-row flex-wrap gap-3 items-center">
+                <Segmented label="State" options={STATE_OPTIONS} value={filters.state ?? 'kept'}
+                    onChange={(state) => updateFilters({ state })} />
                 <div className="flex-1 min-w-[16rem]">
                     <Input placeholder="Search companies, roles, or locations..." maxLength={200}
                         value={filters.search ?? ''} onChange={(e) => updateFilters({ search: e.target.value })} />
@@ -122,11 +125,6 @@ export function DiscoveredJobsTable({
                         onChange={(e) => updateFilters({ searchScope: e.target.checked ? 'all_text' : 'metadata' })} />
                     Search in JD
                 </label>
-                <select aria-label="State" value={filters.state ?? 'kept'}
-                    onChange={(e) => updateFilters({ state: e.target.value as PostingState })}
-                    className="h-9 rounded-md border bg-transparent px-3 text-sm">
-                    {STATE_OPTIONS.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
-                </select>
                 <select aria-label="Posted within" value={within}
                     onChange={(e) => updateFilters({ postedSince: e.target.value ? localDateDaysAgo(Number(e.target.value)) : undefined })}
                     className="h-9 rounded-md border bg-transparent px-3 text-sm">
@@ -168,7 +166,11 @@ export function DiscoveredJobsTable({
                                         <div className="text-xs text-amber-700">You may have applied already (application #{job.applied_match.id})</div>
                                     )}
                                     {reasonLine(job.state, job.reason) && (
-                                        <div className="text-xs text-muted-foreground">{reasonLine(job.state, job.reason)}</div>
+                                        <div className="flex items-start gap-1.5 text-xs text-muted-foreground">
+                                            {/* Red is the cut: a short mark, the reason stays grey. */}
+                                            {job.state === 'cut' && <span aria-hidden="true" className="mt-[0.55em] h-0.5 w-2.5 shrink-0 bg-destructive" />}
+                                            {reasonLine(job.state, job.reason)}
+                                        </div>
                                     )}
                                     {now != null && unseenDays(job, now) != null && (
                                         <div className="text-xs text-muted-foreground"
@@ -193,7 +195,7 @@ export function DiscoveredJobsTable({
                                                 </a>
                                             </Button>
                                         )}
-                                        <Button variant="ghost" size="icon" className="h-7 w-7 text-emerald-600 hover:text-emerald-600"
+                                        <Button variant="ghost" size="icon" className="h-7 w-7"
                                             title="Mark applied" aria-label={`Mark applied: ${job.job_title}`} onClick={() => onMarkApplied(job.id)}>
                                             <CheckCircle2 className="h-3.5 w-3.5" />
                                         </Button>
