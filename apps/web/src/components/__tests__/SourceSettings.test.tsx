@@ -20,21 +20,21 @@ it('shows the stored feed, browser sources and interval, and saves only what was
     expect(await screen.findByLabelText('Simplify feed')).toBeChecked()
     expect(screen.getByText('Quant')).toBeInTheDocument()
     expect(screen.getByLabelText('Browser sources')).not.toBeChecked()
-    expect(screen.getByLabelText('Pass interval')).toHaveValue('6')
+    expect(screen.getByLabelText('Run interval')).toHaveValue('6')
     fireEvent.click(screen.getByLabelText('Simplify feed'))      // disabling the feed
-    fireEvent.change(screen.getByLabelText('Pass interval'), { target: { value: '12' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Save sources' }))
+    fireEvent.change(screen.getByLabelText('Run interval'), { target: { value: '12' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save fetching' }))
     await waitFor(() => expect(saveSourceSettings).toHaveBeenCalledWith({
         feeds_enabled: false, pass_interval_hours: 12 }))
-    expect(toast.success).toHaveBeenCalledWith('Sources saved; they apply from the next pass')
+    expect(toast.success).toHaveBeenCalledWith('Fetching saved; it applies from the next run')
 })
 
 it('a new install starts with no feed, no browser sources and every 24 hours', async () => {
     jest.mocked(getSourceSettings).mockResolvedValue(loaded() as any)
     render(<SourceSettings />)
     expect(await screen.findByLabelText('Simplify feed')).not.toBeChecked()
-    expect(screen.getByLabelText('Pass interval')).toHaveValue('24')
-    expect(Array.from((screen.getByLabelText('Pass interval') as HTMLSelectElement).options).map((o) => o.value))
+    expect(screen.getByLabelText('Run interval')).toHaveValue('24')
+    expect(Array.from((screen.getByLabelText('Run interval') as HTMLSelectElement).options).map((o) => o.value))
         .toEqual(['1', '2', '3', '4', '6', '8', '12', '24'])
 })
 
@@ -43,7 +43,7 @@ it('the feed on with every category removed is refused before the server', async
         feeds_enabled: true, feed_categories: '["Software"]', browser_sources: false, pass_interval_hours: null } }) as any)
     render(<SourceSettings />)
     fireEvent.click(await screen.findByRole('button', { name: 'Remove Software' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Save sources' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save fetching' }))
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/^feed_categories:/)))
     expect(saveSourceSettings).not.toHaveBeenCalled()
 })
@@ -53,8 +53,8 @@ it('an untouched form keeps a stored null interval (no change is audited the use
         feeds_enabled: false, feed_categories: null, browser_sources: false, pass_interval_hours: null } }) as any)
     jest.mocked(saveSourceSettings).mockResolvedValue({ success: true, data: { unchanged: true } } as any)
     render(<SourceSettings />)
-    expect((await screen.findByLabelText('Pass interval') as HTMLSelectElement).value).toBe('24')
-    fireEvent.click(screen.getByRole('button', { name: 'Save sources' }))
+    expect((await screen.findByLabelText('Run interval') as HTMLSelectElement).value).toBe('24')
+    fireEvent.click(screen.getByRole('button', { name: 'Save fetching' }))
     await waitFor(() => expect(saveSourceSettings).toHaveBeenCalledWith({}))
 })
 
@@ -63,9 +63,9 @@ it('a save that threw says so and opens the form again', async () => {
     jest.mocked(saveSourceSettings).mockRejectedValue(Object.assign(new Error('x'), { digest: '1' }))
     render(<SourceSettings />)
     fireEvent.click(await screen.findByLabelText('Simplify feed'))
-    fireEvent.click(screen.getByRole('button', { name: 'Save sources' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save fetching' }))
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('The change could not be saved'))
-    expect(screen.getByRole('button', { name: 'Save sources' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Save fetching' })).toBeEnabled()
 })
 
 it('browser sources on where the last pass found no Playwright says so', async () => {

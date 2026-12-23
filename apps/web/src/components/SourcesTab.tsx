@@ -58,10 +58,10 @@ const ATTENTION: readonly BoardHealth[] = ['fetch_failed', 'stopped_listing', 'e
 
 const FAILED_HINT: Record<string, string> = {
     bot_wall: 'The site answers the worker with a Cloudflare challenge page: not a rate limit and not a wrong slug. ' +
-        'The worker does not try to get around it, and asks once more on each pass',
-    http_429: 'The site limits how often the worker may ask: not a wrong slug. A later pass asks again',
-    detail_breaker: 'Its detail requests kept failing, further down the list too, so the worker stopped reading this board for the pass. ' +
-        'What it read before is stored; a later pass reads the rest. Throttled or down, not a wrong slug',
+        'The worker does not try to get around it, and asks once more on each run',
+    http_429: 'The site limits how often the worker may ask: not a wrong slug. A later run asks again',
+    detail_breaker: 'Its detail requests kept failing, further down the list too, so the worker stopped reading this board for the run. ' +
+        'What it read before is stored; a later run reads the rest. Throttled or down, not a wrong slug',
 }
 
 // What became of the listed postings not counted as stored, as the pass counted them (#556). Null
@@ -83,8 +83,8 @@ function lastWell(s: WatchlistRow) {
 function LastFetch({ s }: { s: WatchlistRow }) {
     const recipe = (RECIPE_SOURCES as readonly string[]).includes(s.source)
     const why = theRest(s)
-    const at = s.last_fetched_at ? `Last pass ${s.last_fetched_at}`
-        : `Fetched on the next worker pass${s.source === 'browser' ? ' if browser sources are on' : ''}`
+    const at = s.last_fetched_at ? `Last run ${s.last_fetched_at}`
+        : `Fetched on the next run${s.source === 'browser' ? ' if browser sources are on' : ''}`
     const reached = reachedHydration(s)
     const lost = [s.last_detail_failed ? `${s.last_detail_failed} detail failed` : '',
         s.last_bodyless ? `${s.last_bodyless} without a description` : ''].filter(Boolean).join(', ')
@@ -101,7 +101,7 @@ function LastFetch({ s }: { s: WatchlistRow }) {
             `or no job is open now. If its careers page shows jobs, remove the board and set it up again with the same slug, with ${RECIPE_SETUP}`],
         empty: [s.ever_listed === 0 ? 'Listed nothing since it was added: check its address' : 'Board listed nothing', 'text-amber-600',
             `${at}. ${recipe ? 'No posting of this board is stored either: its recipe may match nothing, or no job is open now'
-                : s.ever_listed ? 'It listed postings on an earlier pass: no job may be open now, or the company moved platforms'
+                : s.ever_listed ? 'It listed postings on an earlier run: no job may be open now, or the company moved platforms'
                     : 'Usually a wrong slug, or the company moved platforms: Edit changes the address'}`],
         details_failed: [`Detail pages failing: ${s.last_detail_failed} of ${reached}`, 'text-red-600',
             `${at}. The board listed ${s.last_fetched}, but their detail requests returned nothing: throttled or down, not a wrong slug`],
@@ -109,7 +109,7 @@ function LastFetch({ s }: { s: WatchlistRow }) {
             `${at}. Postings came back with no description: a detail page failing or a moved description selector, not your filters`],
         stored_zero: [`${s.last_fetched} listed, 0 stored${why ? `: ${why}` : ''}`, 'text-muted-foreground',
             `${at}. Each posting was dropped by your title or age filters, cut by a requirement as it was fetched (those are stored, but not counted here), or already closed. ` +
-            'One stored on an earlier pass is counted here by what this pass made of it, and stays stored'],
+            'One stored on an earlier run is counted here by what this run made of it, and stays stored'],
         teaser: [`Teaser descriptions (median ${s.last_desc_median} chars)`, 'text-amber-600',
             `${at}. The board serves summaries, not full descriptions; it may need a detail step`],
         ok: [`${s.last_fetched} listed, ${s.last_stored} stored, ${s.last_new} new`, 'text-muted-foreground', why ? `${at}. The rest: ${why}` : at],
@@ -163,7 +163,7 @@ function AddBoard({ onAdded }: { onAdded: () => void }) {
             const result = await addToWatchlist({ url, name })
             if (!result.success) return toast.error(result.error)
             if (result.data?.warning) toast.warning(`Added ${name}. ${result.data.warning}`)
-            else toast.success(`Added ${name}: fetched on the next worker pass`)
+            else toast.success(`Added ${name}: fetched on the next run`)
             setUrl('')
             setName('')
             setNameEdited(false)
@@ -240,7 +240,7 @@ function AddBoards({ watched, onAdded }: { watched: ReadonlySet<string>; onAdded
             const added = await addToWatchlist({ url: line, name })
             if (!added.success) return { line, is: 'refused', text: added.error }
             const warning = added.data?.warning
-            return { line, is: warning ? 'warned' : 'added', text: `${name}: ${warning ?? 'fetched on the next worker pass'}` }
+            return { line, is: warning ? 'warned' : 'added', text: `${name}: ${warning ?? 'fetched on the next run'}` }
         } catch (err: any) {
             return { line, is: 'refused', text: err?.message ?? 'no answer from the server' }
         }
@@ -343,7 +343,7 @@ function EditBoard({ board: was, onClose, onSaved }: { board: WatchlistRow; onCl
         try {
             const result = await editBoard(was.id, { ...(renamed && { name }), ...(moved && { address: { url, from: { source: was.source, slug: was.slug } } }) })
             if (!result.success) return toast.error(result.error)
-            toast.success(moved ? `Changed the address of ${name.trim()}: fetched on the next worker pass` : `Saved ${name.trim()}`)
+            toast.success(moved ? `Changed the address of ${name.trim()}: fetched on the next run` : `Saved ${name.trim()}`)
             onSaved()
         } catch (err) {
             tellWriteFailed(err)
@@ -468,8 +468,8 @@ export function SourcesTab({ sources }: { sources: WatchlistRow[] }) {
 
     return (
         <div className="space-y-6">
-            <PageHeader title="Sources">
-                Company boards the worker fetches each pass, with postings fetched in the last 30 days.
+            <PageHeader title="Companies">
+                Company boards the worker fetches each run, with postings fetched in the last 30 days.
             </PageHeader>
             <div className="space-y-4">
                 <AddBoard onAdded={() => router.refresh()} />

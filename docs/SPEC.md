@@ -118,7 +118,7 @@ applied to, in none, derived from its stored facts (§[9](#9-behaviors-and-invar
   stage does not bring back a posting dropped at intake.
 - The MCP tools and `/api/v1/watchlist` call the server actions the UI uses, so each rule has one
   implementation, and every write records its `actor` (`web` / `mcp`). The web is
-  read-only except Applications, Settings, Sources add/remove, and the Jobs page's
+  read-only except Applications, Settings, Companies add/remove, and the Jobs page's
   Mark Applied, "Not interested" and Rescue.
 - The product keeps no delivery state. A chat does not wake on database changes; a
   scheduled client task reads whatever the last pass stored. Application history is the
@@ -322,7 +322,7 @@ modules are pure and dependency-injected; real services are wired only in `run.p
        and a pass killed before reaching a board still had it on its watchlist, so each
        board added is owed one pass.
     7. The stored interval has passed since the last counted pass started that the web did not
-       ask for (`interval_start`): a pass runs. A requested pass ("Run a pass now", below) counts for
+       ask for (`interval_start`): a pass runs. A requested pass ("Run now", below) counts for
        rules 4 to 6 but not here, so a daily pass keeps its hour; when every counted pass was
        requested, the interval counts from the first one.
   - A **counted** pass is a pass record row of any status except `failed` with
@@ -401,7 +401,7 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     a provider that needs a key has none stored; its `ollama` row asks the stored base URL.
     While browser sources are on, its `browser extra` row names a missing `playwright`, else a
     missing `playwright-stealth`.
-  - **Run a pass now (#551).** The web inserts a `pass_requests` row; the daemon's own 5 s poll
+  - **Run now (#551).** The web inserts a `pass_requests` row; the daemon's own 5 s poll
     (`polls.answer_pass_requests`, started after the schedule is wired) claims the ones made in the
     last 40 s, and claims every other unclaimed one `expired` (older, or more than 40 s ahead
     of its clock), so no request ever starts a pass later. One poll makes at most one attempt, on a
@@ -423,7 +423,7 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     pass that fails is handled as a scheduled one: recorded, logged, and the daemon and its polls
     go on (a `SystemExit` included). MCP has no way to ask for a pass.
   - **Board check (#231, #257).** On its own 5 s poll, `answer_board_checks` answers the
-    web's `board_checks` rows, MCP `add_source`'s and the Sources tab's, while they are younger
+    web's `board_checks` rows, MCP `add_source`'s and the Companies page's, while they are younger
     than 40 s: the web waits no longer. An answer is one read of the board's list (`source_check.verify_board` over `fetch.board_has_listings`, no
     detail call), storing the refusal reason or NULL when the board lists a posting. Each
     row is claimed before its fetch, so an answer that cannot be written is not fetched
@@ -453,7 +453,7 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     the pipeline selects by set, never by a board's name.
   - **Postings without a date.** icims and pinpoint return no posted date
     (`fetch.UNDATED_SOURCES`, from the `posted_dates` capability; the reason is in the adapter), and
-    `custom` and `browser` return one only when the recipe maps `posted_at`. The Sources tab says of
+    `custom` and `browser` return one only when the recipe maps `posted_at`. The Companies page says of
     such a board "No posted dates: the age limit does not apply", and MCP `list_sources` returns
     `posted_dates: false` (`lib/sources.ts` `givesPostedDates`). A last-updated or a closing date is
     never used as one, nor workable's draft date. smartrecruiters dates the list stub, so its age
@@ -824,7 +824,7 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     - In a pass where a watchlist board failed, stopped early or listed nothing, `run_expire`
       also holds the company's postings stored under another address, except those of a board
       that was read: the company may have moved to the one that was not. The tally is
-      `closures`' `company_unread`, and Activity names it. A board that is not read on any pass
+      `closures`' `company_unread`, and Runs names it. A board that is not read on any pass
       holds them until it is fixed or removed.
     - Such a listing stamps the posting as seen, whatever address it is stored under, and
       reopens a closed one; a smartrecruiters stub stamps an open one and reopens none.
@@ -864,7 +864,7 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     ago first, until a pass has met ten walls. The first ten walls come on top of the 50 and
     any more count toward it, so the re-check sends at most 60 checks a pass, however many
     hosts are walled; one the pacer remembers costs nothing. The pass record counts the
-    postings passed over (`walled`), and the Activity strip names them.
+    postings passed over (`walled`), and the Runs strip names them.
   - **`run_feed`** is specified in §9 "Feed ingestion". Its network calls run in a thread
     pool; every database read and write stays on the calling thread.
   - **`run_requirements`** and **`run_triage`**: the evaluation lifecycle in
@@ -1070,7 +1070,7 @@ through Prisma and writes only through Server Actions.
   reads or sets the AI provider, its keys or its caps. `add_source` and `remove_source` return the row with its recipe only as
   `has_recipe`. `list_sources` is paged by name (`page`, `limit`, `total`), with a literal `search` in name, slug and source, a `health` filter, and
   `health_counts` over what `search` matches; `suggest_application_links` is paged by application, ten a page. `get_ats_overview` counts postings per state (`getStateCounts`),
-  applications per status and watchlist boards, and returns the Activity page's last pass,
+  applications per status and watchlist boards, and returns the Runs page's last pass,
   last failure, 24h/7d counts and intake funnel (`getActivityStatus`); `last_pass` has the
   page's `problem` and stage `lines` (`stage`, `text`, `warn`), from the same `describePass`, and
   `login_problem` names a subscription that needs a new login (§9 "The pass problem line"). Each read calls
@@ -1130,12 +1130,15 @@ through Prisma and writes only through Server Actions.
   (§7.1 `usage.py`, read by `lib/quota.ts`), each with its own `as_of`. A used backend with no entry, and a missing,
   broken or older file, is a snapshot with no numbers, never an error. The bar shows one
   block per snapshot: the numbers, "No usage recorded yet", or the login command.
-- **Routes.** `/applications` (`/` redirects there), `/jobs`, `/sources`, `/activity` and
-  `/settings`, each inside `AppShell`: the sidebar (a bar across the top on a narrow screen; it collapses
-  to a rail of icons, and the browser keeps the choice), the Jobs badge (kept postings first
+- **Routes.** `/jobs`, `/applications` (`/` redirects there), `/companies`, `/runs` and
+  `/settings`, each inside `AppShell` (`/sources` and `/activity` redirect to `/companies` and `/runs`).
+  Its sidebar (a bar across the top on a narrow screen) is narrow, each page an icon over its name;
+  inside Settings it holds the sections of Settings instead (`SettingsMenu`), under Back, which leads
+  to the page before. Its last item on every page is "Run now" (`RunNow`), with how long ago the last
+  pass started; the worker's answer comes as a message. Around it: the Jobs badge (kept postings first
   fetched in the last 24 hours), the pass problem line when the user has to act (§9) and, while
-  setup is incomplete, the `Onboarding` checklist. `/activity` has no tab: Settings and the pass
-  problem line link to it. Each page loads only its own data.
+  setup is incomplete, the `Onboarding` checklist. Each page loads only its own data. The web, MCP's texts
+  and the user docs call a pass a run; the code, the tables and MCP's field names say pass.
   - **Applications** (`ApplicationsView`): the tracker. Add, edit, status changes with
     history, delete, CSV import and export, link to postings and unlink, the KPI grid and two
     charts (the timeline heatmap and the status flow Sankey, hand-rolled in SVG). The status flow
@@ -1165,10 +1168,11 @@ through Prisma and writes only through Server Actions.
     "Add several boards" takes up to 40 URLs, one per line (`lib/board-list.ts`), and runs the
     same check and add for each board in turn, named from its address; it reports every line,
     and stops at a check no worker took or at Cancel.
-  - **Activity** (`ActivityTab`): the latest pass from the pass record
+  - **Runs** (`ActivityTab`): the latest pass from the pass record
     (`lib/pass-record.ts`), its problems, the intake funnel (§9), the quota bar, and the
-    timeline (`lib/audit-actions.ts`, §9): what the user and the AI client changed. "Run a pass now"
-    (`RunPassButton`, `lib/pass-request-actions.ts`, §7.1 `run.py`) sits in the status card, and in
+    timeline (`lib/audit-actions.ts`, §9): what the user and the AI client changed. "Run now"
+    (`RunPassButton`, `lib/pass-request-actions.ts`, §7.1 `run.py`; one state with the sidebar's, `RunProvider`)
+    sits in the status card, and in
     the setup checklist at the first fetch and once the profile is confirmed: it says it uses the caps in
     Settings and what the last pass spent on a metered triage provider, then "Asked the worker to start", "Running since
     14:02" (off while the newest pass runs, within its interval, whoever started it), the refusal with
@@ -1177,15 +1181,20 @@ through Prisma and writes only through Server Actions.
     it where it runs (a container, else native). The newest
     removal of a board that is off the watchlist has "Put back" on its line; pressing it keeps the
     loaded pages and leaves the focus on the line.
-  - **Settings**: a link to Activity, the AI client (`AiClientSettings`, below), the AI provider (`ProviderSettings`, below), the sources
-    (`SourceSettings`, below), the one candidate profile
-    form (`CandidateProfileForm`) and the application categories (`CategoriesEditor`). A save
-    makes no model call and asks no cost confirmation; a line beside it says what a changed
-    requirement costs (§9 "A posting waiting for triage"). The profile form's sections are
-    the scope, the requirements (the minimum salary among them), the background (education rows with a degree
-    select, experience rows; the derived highest degree shown), and the
-    preferences (target roles / open to / not interested) with the maximum required years
-    (blank = no experience cut, told apart from 0); it says that work in neither
+  - **Settings** (`SettingsSections`, the list in `lib/settings-sections.ts`): one section at a time, at
+    `/settings?section=<id>`: What you need, Work you want, Background (the three parts of the one candidate
+    profile form, `CandidateProfileForm`), AI provider (`ProviderSettings`, below), AI client
+    (`AiClientSettings`, below), Fetching (`SourceSettings`, below) and Categories (`CategoriesEditor`, the
+    application categories). A switch is the page's own state, never a navigation (`lib/use-settings-section.tsx`): Next drops the
+    server actions still running when it navigates. Every section stays mounted, so unsaved
+    edits stay; the menu marks a profile section that holds some. A field has at most one short
+    note; the rest opens with its "?". A save
+    makes no model call and asks no cost confirmation; the "?" of What you need says what a changed
+    requirement costs (§9 "A posting waiting for triage"). What you need holds
+    the requirements (the minimum salary among them) and the maximum required years
+    (blank = no experience cut, told apart from 0); Work you want the
+    preferences (target roles / open to / not interested) and the scope; Background education rows with a degree
+    select and experience rows, with the derived highest degree. The form says that work in neither
     target roles nor open to, or one main duty in not interested, can be cut, and that
     triage waits for a target role. A block pasted into one of the three lists adds one entry per line, without a leading bullet or number, up to 30 entries; the form says how many it left out. One Save sends the fields the user edited
     through `setCandidateProfile` (actor `web`; §9 "A profile save"); it loads with
@@ -1220,7 +1229,7 @@ through Prisma and writes only through Server Actions.
     `run.py`), so the web never holds a key. A claimed row with no result is still running
     until that wait ends; only then does the form report the result as lost. With no
     answer it gives the `--test-connection` command of the deploy, the container's or the native one.
-  - **Sources** (`SourceSettings`, `lib/source-settings-actions.ts`, the rules in
+  - **Fetching** (`SourceSettings`, `lib/source-settings-actions.ts`, the rules in
     `lib/source-settings.ts`): the Settings form and MCP `set_source_settings` write `runtime_settings`' source
     columns, both through `saveSourceSettings`: the Simplify feed on or off with its category keep-list (a JSON array of at most 50 names of 100 characters; the
     feed on with none is refused), browser sources on or off (with how the worker
@@ -1231,7 +1240,7 @@ through Prisma and writes only through Server Actions.
     `playwright: false`, the form says browser-source boards fail until it is installed.
     A save sends only what the user changed, and a setting left out keeps its stored value, so
     neither writer undoes the other's change to another setting. The watchlist
-    boards themselves are on the Sources page.
+    boards themselves are on the Companies page.
   - **Setup checklist** (`Onboarding`, `lib/setup-actions.ts`, which MCP
     `get_setup_status` returns; pinned by the `setup` cases of `candidate-profile-cases.json`, which the worker's
     `requirements_candidate()` and `triage_inputs()` also run):
@@ -1249,8 +1258,8 @@ through Prisma and writes only through Server Actions.
     rendered with, and a refresh of that page moves it. After a refusal the form and the
     checklist re-read what is stored. The second click of a double click does nothing. The AI client step links to the Settings
     section below and holds no copy of it.
-  - **Connect an AI client** (`AiClientSettings`, the first section of Settings, at
-    `/settings#ai-client`, whether or not setup is complete): `ConnectedClients` makes a client key
+  - **Connect an AI client** (`AiClientSettings`, at
+    `/settings?section=ai-client`, whether or not setup is complete): `ConnectedClients` makes a client key
     from a name and a scope, and shows it once, inside each client's text; it is in the component's
     state alone, so leaving the page loses it. "Connected clients" lists every key and OAuth grant
     (name, kind, scope, created, last used): one from `.env` as that, with nothing to revoke; a grant
@@ -1258,7 +1267,7 @@ through Prisma and writes only through Server Actions.
     set, and revoked with its tokens; a revoked row last. "Public URL, for hosted clients" (`PublicUrlSettings`)
     saves or clears the public URL, checks it on save and on request, and fills it into the claude.ai
     text; while one is set, "Connect a hosted AI client" makes a connect code and shows it once with
-    its expiry and the server URL. Below are the copy-paste texts of
+    its expiry and the server URL. The "Set me up" text is open at the top; the rest are folded. They are the copy-paste texts of
     `apps/web/templates/mcp/` (`lib/mcp/templates.ts`). The connection templates each point at
     `http://127.0.0.1:3001/mcp` with a bearer key (Claude Desktop through `npx mcp-remote`,
     ChatGPT through the tunnel, Claude Code, the Codex CLI and Gemini CLI by a one-time terminal
@@ -1438,12 +1447,12 @@ to other adapters.
   per pass (and, on `unknown_charge`, an uncounted charge), shown as waiting. The pass
   record's triage tally names the skip or stop reason and `waiting`, the postings still
   in progress for triage after the stage (one owed a requirements recheck included, an
-  overridden one not); the Activity strip shows both in the pass's triage line, and for
+  overridden one not); the Runs strip shows both in the pass's triage line, and for
   `no_profile` says to add a target role. A skip reason no version writes any more
   (`invalid_packs`) shows as stored.
 
 - **The audit log keeps what it stored.** Snapshots of the candidate profile written by
-  earlier versions can hold a custom triage context. The Activity timeline shows a profile
+  earlier versions can hold a custom triage context. The Runs timeline shows a profile
   change as one line without its payload, and MCP and the worker read no profile snapshot.
 
 - **The timeline** (`getActivityTimeline`) reads `audit_log` alone, newest first by write time,
@@ -1631,7 +1640,7 @@ to other adapters.
 **Watchlist** (table `watchlist`):
 
 - **DB-owned, single source of truth.** The worker only reads `watchlist`; the
-  web's Sources page and MCP `add_source`/`remove_source` write it. An empty table
+  web's Companies page and MCP `add_source`/`remove_source` write it. An empty table
   fetches no board and is never refilled. Dedup on `(source, slug)`.
 - **Adds, edits and removes are audited.** `addToWatchlist`, `editBoard` and
   `removeFromWatchlist` write an `audit_log` row (actor, full row as JSON; an edit
@@ -1640,7 +1649,7 @@ to other adapters.
 - **A removed board can be put back, recipe included (#558).** `putBackBoard` takes the
   removal's `audit_log` row, reads the board from its payload on the server and stores it again,
   without a board check, under the slug it had even if today's rule for a new slug refuses it. The web
-  offers it in the removal message and in Activity, also for a board an AI client removed. The board
+  offers it in the removal message and in Runs, also for a board an AI client removed. The board
   starts at `never_fetched`. MCP cannot put a board back.
 - **A board's address can be changed (#558).** `editBoard` (web only) changes the name or
   the `(source, slug)` of the same row, and with a new address clears the `last_*` columns. The page
@@ -1659,7 +1668,7 @@ to other adapters.
   prints, or a failed fetch's closed error category with NULL counts, and the pass goes on
   to the next board (PRINCIPLES 6). A board stopped early (phenom, workday, smartrecruiters or oracle, once its first list page was read)
   stores what it walked and records the stopping error's category with the figures; the
-  web Sources tab shows it as `fetch_failed` (any status but `ok`), though its postings
+  web Companies page shows it as `fetch_failed` (any status but `ok`), though its postings
   were stored. `fetched` is what the board listed (a stub-gate board: the stubs the gate
   judged); `stored` is postings stored with a description — a gate cut is stored as a
   requirements miss and is not counted here, nor is a bodyless posting; `new` is how many
@@ -1674,8 +1683,8 @@ to other adapters.
   while in scope, `dropped_age` once it is too old. Two columns outlive the pass: `last_ok_at`, when
   a pass last ended `ok`, and `ever_listed`, 0 while no pass has seen the board list a posting since
   it was added, 1 after. Both are filled from the previous record where a row is older than the columns,
-  and are NULL, "not known yet", where that does not say. A new address clears them too. The Sources
-  tab shows them: a failed board's "last fetched well" day, from `last_ok_at`, the counts beside "0 stored", and "Listed
+  and are NULL, "not known yet", where that does not say. A new address clears them too. The Companies
+  page shows them: a failed board's "last fetched well" day, from `last_ok_at`, the counts beside "0 stored", and "Listed
   nothing since it was added: check its address". A
   failed write of the record itself (a locked DB) is logged `health not recorded` and
   changes nothing else. A `browser` row skipped while browser sources are off is recorded
@@ -1689,7 +1698,7 @@ to other adapters.
   posting was dropped by the title or age filter, cut by the gate, or reported closed by
   its detail); with some stored, `details_failed` or `bodyless` when that cause is over
   half of what reached hydration (stored + bodyless + detail_failed); `teaser` (median
-  under 1500 chars); `ok` — in the web (`lib/board-health.ts`, for the Sources tab and MCP
+  under 1500 chars); `ok` — in the web (`lib/board-health.ts`, for the Companies page and MCP
   `list_sources`), pinned by `worker/tests/fixtures/board-health-cases.json`. The worker
   stores the figures and reads no state from them; its health line flags a teaser by the
   same threshold.
@@ -1710,8 +1719,8 @@ to other adapters.
   guess (add or changed address, `/api/v1/watchlist` included) only when the board's latest check of the
   last hour passed: no "Add anyway", no `add_anyway`. The refusal says that the site was tried as Phenom only
   when the site answered, never after a bot wall, an error or no answer.
-- **A board is checked before it is added, the same way everywhere (#558).** The Sources
-  tab, MCP `add_source` and onboard-board's
+- **A board is checked before it is added, the same way everywhere (#558).** The Companies
+  page, MCP `add_source` and onboard-board's
   `add_watched.py` read a known-ATS board's list once and add it only if it lists a
   posting, never making a per-posting detail call. `add_watched.py` runs on the host,
   reads the key from `ATS_API_KEY` or `~/.config/ats-mcp/api-key`, never opens the DB,
@@ -1722,7 +1731,7 @@ to other adapters.
   takes every figure from that: a posting with no public detail address keeps the list's
   description, one whose detail page was not saved is read from the saved page with the median
   result, and one the worker would drop counts as 0. Board text is printed escaped, and detail
-  addresses quoted for a shell. The web cannot fetch, so for the Sources tab and MCP the worker
+  addresses quoted for a shell. The web cannot fetch, so for the Companies page and MCP the worker
   daemon reads the board (`board_checks`, §7.1). A 404, an empty list, a fetch error or no answer
   within 40 s stops the add, and the reason is given. The user can then take the board
   all the same: "Add anyway" in the web ("Change anyway" for a new address), `add_anyway` in MCP.
@@ -1730,7 +1739,7 @@ to other adapters.
   no answer, and says in its answer that the board was added without a passing check; else it runs the check.
   A duplicate, one added at the same moment included, or a malformed slug can never be forced.
   `/api/v1/watchlist` checks nothing: its caller has.
-- **Several boards at once are single adds in turn (#585).** The Sources tab's "Add several boards"
+- **Several boards at once are single adds in turn (#585).** The Companies page's "Add several boards"
   takes up to 40 non-empty lines per submit. A line that is not an http(s) URL, a site no rule
   names, a board already watched and a second line naming the same board (source and slug compared
   exactly, as the server does) are reported without a check. Each other line is checked and added
@@ -1740,7 +1749,7 @@ to other adapters.
   the run, and Cancel stops it before the next line: the lines left are "Not checked" and stay in
   the form. Leaving the page adds no line after the one being checked.
 - **A browser board added while browser sources are off is warned about, not refused
-  (#233).** `addToWatchlist` (Sources tab, `/api/v1/watchlist`, dry run included) reads
+  (#233).** `addToWatchlist` (Companies page, `/api/v1/watchlist`, dry run included) reads
   the flag from the latest pass record (`pass_records.config_json.browser_sources`) and
   returns a `warning` unless that pass recorded it on. Neither the URL form nor
   MCP `add_source` can add a recipe board today, so the caller that sees it is an
@@ -2023,7 +2032,7 @@ worker natively never gets a second one from `docker compose up`. Every service 
 
 - **A cut is rescued by an override, not by re-evaluation:** `kept` over a `cut` verdict makes the posting's
   state `kept` ("The posting state" above). It is set
-  through MCP `override_job` or the web's Rescue on a cut row ("Override writes"). The Activity intake funnel counts cuts by reason.
+  through MCP `override_job` or the web's Rescue on a cut row ("Override writes"). The Runs intake funnel counts cuts by reason.
 - **A provider failure is not a verdict, and a dead provider circuit-breaks triage.** A failed
   call is stored as a retryable `provider_error` with a closed category, and the posting stays in
   progress; the requirements cuts made by code stand. Which failures count as an attempt, and when
@@ -2101,7 +2110,7 @@ by closed category; a pass that raises is marked `failed` at once with its categ
 (`profile_invalid`, `settings_invalid`, else `crashed`); a killed
 pass stays `running` until the daemon starts again or the next pass, either of which marks it `failed` / `abandoned` under the pass lock. The recorded config never contains a secret.
 A stored provider key appears in no web or MCP read, pass record or audit row, and no MCP
-tool reads or sets the provider settings. The Activity strip
+tool reads or sets the provider settings. The Runs strip
 reads the pass record, not posting timestamps: a `failed` row newer than the last `ok`
 one (named by its `error_category`, even while a newer pass runs), a `running` row older
 than the pass interval, no pass within the interval (the longer of the one the last pass ran
@@ -2144,7 +2153,7 @@ an old key is left out of the lines, never shown as 0. A requirements tally with
 "recorded by an earlier version".
 
 **The pass problem line** (`needsAction`, beside `describePass`; read by `lib/page-problem.ts`).
-Every page shows one line above its content, with a link to Activity, when the user has to act:
+Every page shows one line above its content, with a link to Runs, when the user has to act:
 the pass record's `problem`, and each subscription the worker found logged out (`auth_required`,
 §7.1 `usage.py`). Otherwise there is no line. While setup is incomplete it leaves out what the
 checklist says: no pass yet; `settings_invalid` on a confirmed profile while no provider is stored; a triage skipped for
@@ -2157,7 +2166,7 @@ two hours after the save, plus the pass interval when an earlier pass can count 
 exceptions: they say what the last pass found, and the checklist is another tool's answer
 (`get_setup_status`). A key added or a login renewed since shows with the next pass. A read that fails is logged and shows no line.
 
-**Intake funnel** (#248; web `lib/intake-funnel.ts` on the Activity page and in the setup checklist, MCP
+**Intake funnel** (#248; web `lib/intake-funnel.ts` on the Runs page and in the setup checklist, MCP
 `get_ats_overview.intake_funnel`, one rule in both, pinned by
 `apps/web/src/__tests__/fixtures/intake-funnel-cases.json`): `latest_pass`, the newest pass with
 intake figures, and `last_7_days`, the passes started in that time. Each is a list of stages with
@@ -2224,7 +2233,7 @@ changes it.
 | A pass on a schema the worker does not write fails before its first write | `apps/worker/tests/test_pass_records.py::test_a_pass_on_a_schema_it_does_not_write_writes_nothing` |
 | An oversized triage request keeps the posting at once with the reason | `apps/worker/tests/test_triage.py::test_an_oversized_request_is_kept_at_once_with_the_reason` |
 | Both stages take every pending posting, whatever its age; nothing ages out | `apps/worker/tests/test_evaluate_once.py::test_an_old_posting_is_evaluated_and_nothing_ages_out` |
-| The Activity strip counts the postings in progress, whatever they wait for | `apps/web/src/__tests__/activity.int.test.ts::the status strip counts the new postings and the ones in progress, whatever they wait for` |
+| The Runs strip counts the postings in progress, whatever they wait for | `apps/web/src/__tests__/activity.int.test.ts::the status strip counts the new postings and the ones in progress, whatever they wait for` |
 | The 7-day triage cost is the sum of the pass records, and a record with no amount adds none | `apps/web/src/__tests__/activity.int.test.ts::the 7-day triage cost is the sum of what the passes of those days recorded` |
 | Setup is not complete without triage | `apps/web/src/__tests__/setup.int.test.ts::setup is complete once the provider, requirements, triage, a board, a posting and the confirmation exist; the AI client is optional` |
 | A profile edit re-queues no posting with a verdict | `apps/worker/tests/test_evaluate_once.py::test_editing_the_profile_requeues_nothing` |
@@ -2239,8 +2248,8 @@ changes it.
 | The committed questions are the ones code reads, each a closed choice | `apps/worker/tests/test_triage.py::test_the_committed_questions_are_the_ones_code_reads` |
 | Without a target role triage runs no call and stores no attempt, and the postings wait | `apps/worker/tests/test_evaluate_once.py::test_a_pass_whose_triage_cannot_run_keeps_nothing_and_counts_the_wait` |
 | The preference question is sent the three preference lists by name, empty or not | `apps/worker/tests/test_profile.py::test_the_preference_question_reads_the_three_preference_lists_by_name_empty_or_not` |
-| An old profile snapshot's context or pack text reaches neither the Activity timeline nor MCP | `apps/web/src/__tests__/mcp.int.test.ts::an audited profile that held packs or a context shows as one line, never their text, on the web and MCP (#433)` |
-| The Activity strip says what to do without a target role, and still shows a skip reason no version writes | `apps/web/src/lib/__tests__/pass-record.test.ts::a skipped triage and what waits, a triage stopped early` |
+| An old profile snapshot's context or pack text reaches neither the Runs timeline nor MCP | `apps/web/src/__tests__/mcp.int.test.ts::an audited profile that held packs or a context shows as one line, never their text, on the web and MCP (#433)` |
+| The Runs strip says what to do without a target role, and still shows a skip reason no version writes | `apps/web/src/lib/__tests__/pass-record.test.ts::a skipped triage and what waits, a triage stopped early` |
 | The timeline has a line for every kind of audit row, earlier versions' included | `apps/web/src/__tests__/audit-timeline.int.test.ts::every kind of audit row reads as one line, the ones earlier versions wrote too` |
 | An audit row with an unreadable or empty payload still has its line | `apps/web/src/__tests__/audit-timeline.int.test.ts::a row whose payload cannot be read or names nothing still reads as a line, with its id` |
 | The timeline reads the audit log only | `apps/web/src/__tests__/audit-timeline.int.test.ts::only the audit log is read: an application or a status with no audit row has no line` |
@@ -2418,7 +2427,7 @@ changes it.
 | A board's counts are the pass's own and add up to what it listed, stored postings included | `apps/worker/tests/test_pipeline.py::test_a_boards_counts_say_where_every_listed_posting_went` |
 | The day a board was last fetched well outlives its failures, and so does whether it ever listed a posting | `apps/worker/tests/test_pipeline.py::test_the_last_good_fetch_and_ever_listed_outlive_a_pass` |
 | On a row older than the columns, both are unknown rather than false | `apps/worker/tests/test_pipeline.py::test_a_row_older_than_the_columns_gets_only_what_its_record_says` |
-| The Sources tab says when a failing board was last fetched well, why nothing was stored, and that it never listed anything | `apps/web/src/components/__tests__/SourcesTab.test.tsx::says when a failing board was last fetched well, why nothing was stored, and that it never listed a posting (#556)` |
+| The Companies page says when a failing board was last fetched well, why nothing was stored, and that it never listed anything | `apps/web/src/components/__tests__/SourcesTab.test.tsx::says when a failing board was last fetched well, why nothing was stored, and that it never listed a posting (#556)` |
 | MCP `list_sources` names every health state | `apps/web/src/__tests__/mcp.int.test.ts::sources, profile, setup status and link suggestions read through the web actions` |
 | The worker's and the web's teaser thresholds are the same | `apps/worker/tests/test_source_enums_sync.py::test_teaser_threshold_matches_web` |
 | The web's MCP `add_source` refuses a board the worker's check cannot verify, or that no worker answers | `apps/web/src/__tests__/mcp-write.int.test.ts::add_source refuses, adding nothing, when no worker answers the board check` |
@@ -2428,10 +2437,10 @@ changes it.
 | Board text cannot print a line in the recipe check's output | `apps/worker/tests/test_check_recipe.py::test_board_text_cannot_print_a_line_of_its_own` |
 | The recipe check's estimate is what `custom.fetch` returns on the same responses | `apps/worker/tests/test_check_recipe.py::test_the_estimate_is_what_the_worker_stores_on_generated_boards` |
 | The recipe check measures a `detail` block on the saved detail responses | `apps/worker/tests/test_check_recipe.py::test_a_detail_block_is_measured_on_the_saved_detail_responses` |
-| The Sources tab adds a board that did not pass its check only with "Add anyway" | `apps/web/src/components/__tests__/SourcesTab.test.tsx::is not added, says why, and is added only with "Add anyway"` |
-| Leaving the Sources page during a check adds nothing | `apps/web/src/components/__tests__/SourcesTab.test.tsx::leaving the page stops the check, and nothing is added` |
-| The Sources tab adds several boards one check at a time and reports every line | `apps/web/src/components/__tests__/SourcesTab.test.tsx::checks and adds one line after another, and reports every line` |
-| The Sources tab's several-board add stops when no worker takes a check | `apps/web/src/components/__tests__/SourcesTab.test.tsx::a check no worker took leaves the remaining lines not checked, and in the list` |
+| The Companies page adds a board that did not pass its check only with "Add anyway" | `apps/web/src/components/__tests__/SourcesTab.test.tsx::is not added, says why, and is added only with "Add anyway"` |
+| Leaving the Companies page during a check adds nothing | `apps/web/src/components/__tests__/SourcesTab.test.tsx::leaving the page stops the check, and nothing is added` |
+| The Companies page adds several boards one check at a time and reports every line | `apps/web/src/components/__tests__/SourcesTab.test.tsx::checks and adds one line after another, and reports every line` |
+| The Companies page's several-board add stops when no worker takes a check | `apps/web/src/components/__tests__/SourcesTab.test.tsx::a check no worker took leaves the remaining lines not checked, and in the list` |
 | MCP `add_anyway` works only after a refused or unanswered check of that board | `apps/web/src/__tests__/mcp-write.int.test.ts::add_anyway with no recent refusal of that board runs the check first (#558)` |
 | A guessed Phenom board is stored only after a passing check, whoever calls | `apps/web/src/__tests__/watchlist.int.test.ts::an add without one is refused: none, a refused one, one of another board, an old one, or one a refusal followed` |
 | A removed board is put back with its recipe | `apps/web/src/__tests__/watchlist.int.test.ts::restores it as it was, recipe included, and audits the add` |
@@ -2709,10 +2718,10 @@ changes it.
 | Browser sources on without Playwright are reported in the output and the pass record | `apps/worker/tests/test_run.py::test_browser_sources_on_without_playwright_are_reported` |
 | No module under the worker names `config.yaml` | `apps/worker/tests/test_run.py::test_nothing_in_the_worker_names_config_yaml` |
 | Test connection: one call, ok or a closed category, never a key | `apps/worker/tests/test_provider_check.py::test_the_api_check_goes_through_the_adapter_with_the_stored_key` |
-| The Activity strip reads the pass record, not posting times | `apps/web/src/__tests__/activity.int.test.ts::the status strip reads the latest pass record, not the newest posting` |
+| The Runs strip reads the pass record, not posting times | `apps/web/src/__tests__/activity.int.test.ts::the status strip reads the latest pass record, not the newest posting` |
 | A failed pass newer than the last `ok` one is shown while a newer pass runs | `apps/web/src/__tests__/activity.int.test.ts::a failed pass newer than the last ok pass is reported while a newer pass runs` |
 | The overdue rule follows the longer of the stored interval and the last pass's | `apps/web/src/lib/__tests__/pass-record.test.ts::overdue follows the interval stored in Settings once it is the longer one` |
-| MCP `get_ats_overview` gives the problem and the stage lines the Activity strip shows | `apps/web/src/__tests__/mcp.int.test.ts::get_ats_overview gives the problem and the stage lines the Activity page shows (#447)` |
+| MCP `get_ats_overview` gives the problem and the stage lines the Runs strip shows | `apps/web/src/__tests__/mcp.int.test.ts::get_ats_overview gives the problem and the stage lines the Activity page shows (#447)` |
 | Every page names a failed pass, a stopped or hung worker, a skipped stage and a logout | `apps/web/src/lib/__tests__/pass-record.test.ts::the user has to act on a failed pass, a stopped or hung worker, a skipped stage and a logout` |
 | No pass problem line for failing boards, a failed feed download or stage errors | `apps/web/src/lib/__tests__/pass-record.test.ts::a healthy pass with failing boards, a dead feed and stage errors asks nothing of the user` |
 | The pass problem line does not repeat the setup checklist | `apps/web/src/lib/__tests__/pass-record.test.ts::what the setup checklist already says is not repeated, the rest is` |
@@ -2753,7 +2762,7 @@ changes it.
   and issues no DDL. A CI schema-drift guard keeps the worker's SQL fixture honest.
 - **Server Actions, not REST.** The UI mutates through Server Actions. The
   one `/api/v1` route exists for a script (onboard-board's add) and wraps the action the
-  Sources tab and MCP call, so there is one write path; `GET /api/health` is an HTTP-status probe for the Docker
+  Companies page and MCP call, so there is one write path; `GET /api/health` is an HTTP-status probe for the Docker
   healthcheck.
 - **The model reads, code decides.** Triage's call answers closed questions about what the posting
   states; CODE applies the candidate's constraints, so every provider behaves alike and no model
@@ -2791,7 +2800,7 @@ changes it.
   §6/§10 describe — safe under low write-contention, not a guarantee under sustained
   dual-write load.
 - **Performance:** one provider call per posting; on a local 4B model with an 8 GB GPU, 1-2 s.
-  Every page that reads the database (`/applications`, `/jobs`, `/sources`, `/activity`,
+  Every page that reads the database (`/applications`, `/jobs`, `/companies`, `/runs`,
   `/settings`) is `force-dynamic` (no stale cache); the root page only redirects.
 - **Time zone:** the heatmap, the Jobs posted age and the Applications
   date's current-year check use the browser's local "today", computed only after mount

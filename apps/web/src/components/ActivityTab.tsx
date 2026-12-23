@@ -13,22 +13,14 @@ import type { getActivityStatus } from '@/lib/activity-actions'
 import type { AuditItem, AuditPage } from '@/lib/audit-actions'
 import { describePass } from '@/lib/pass-record'
 import { useNow } from '@/lib/use-now'
-import { historyDay } from '@/lib/utils'
+import { ago, historyDay } from '@/lib/utils'
 
 export type ActivityStatus = Awaited<ReturnType<typeof getActivityStatus>>
-
-// "3h ago" for an ISO time or a YYYY-MM-DD date.
-export function ago(at: string | null, now = Date.now()): string {
-    const t = at ? Date.parse(at) : NaN
-    if (Number.isNaN(t)) return at ?? ''
-    const m = Math.max(0, Math.floor((now - t) / 60_000))
-    return m < 60 ? `${m}m ago` : m < 1440 ? `${Math.floor(m / 60)}h ago` : `${Math.floor(m / 1440)}d ago`
-}
 
 function Stat({ label, value }: { label: string; value: string }) {
     return (
         <div className="rounded-md border px-3 py-2">
-            <div className="text-xs text-muted-foreground">{label}</div>
+            <div className="text-sm text-muted-foreground">{label}</div>
             <div className="text-sm font-medium">{value}</div>
         </div>
     )
@@ -103,7 +95,7 @@ export function ActivityTab({ status, initial, loadMore, putBack }: Props) {
             const result = await putBack(item.id)
             if (!result.success) toast.error(result.error ?? 'Could not put the board back')
             else if (result.data?.warning) toast.warning(`The board is on the watchlist again. ${result.data.warning}`)
-            else toast.success('The board is on the watchlist again: fetched on the next worker pass')
+            else toast.success('The board is on the watchlist again: fetched on the next run')
             const first = await loadMore()
             const fresh = new Map(first.items.map((i) => [i.id, i]))
             if (first.hasMore && !items.some((i) => fresh.has(i.id))) {
@@ -121,14 +113,14 @@ export function ActivityTab({ status, initial, loadMore, putBack }: Props) {
 
     return (
         <div className="space-y-6">
-            <PageHeader title="Activity">What each pass did, and where each posting it listed went.</PageHeader>
+            <PageHeader title="Runs">What each run did, and where each posting it listed went.</PageHeader>
             <Card>
-                <CardHeader className="pb-2"><CardTitle className="text-base">System status</CardTitle></CardHeader>
+                <CardHeader className="pb-0"><CardTitle className="text-base">System status</CardTitle></CardHeader>
                 <CardContent className="space-y-4">
                     {/* The latest pass record (#249): what it did and what it ran with. Settings shows the configured values. */}
                     <div className="space-y-1 text-sm">
                         <div className="flex flex-wrap items-baseline gap-2">
-                            <span className="font-medium">Last pass</span>
+                            <span className="font-medium">Last run</span>
                             {status.lastPass && (
                                 <span className="text-muted-foreground" title={status.lastPass.startedAt} suppressHydrationWarning>
                                     {ago(status.lastPass.startedAt)}
@@ -136,10 +128,10 @@ export function ActivityTab({ status, initial, loadMore, putBack }: Props) {
                             )}
                             <span className={pass.problem ? 'text-amber-600' : ''} suppressHydrationWarning>{pass.state}</span>
                         </div>
-                        {pass.problem && <p className="text-xs text-amber-600" suppressHydrationWarning>{pass.problem}</p>}
-                        {pass.ranWith && <p className="text-xs text-muted-foreground">Ran with: {pass.ranWith}</p>}
+                        {pass.problem && <p className="text-sm text-amber-600" suppressHydrationWarning>{pass.problem}</p>}
+                        {pass.ranWith && <p className="text-sm text-muted-foreground">Ran with: {pass.ranWith}</p>}
                         {pass.lines.length > 0 && (
-                            <ul className="space-y-0.5 text-xs">
+                            <ul className="space-y-0.5 text-sm">
                                 {pass.lines.map((l) => (
                                     <li key={l.text} className={l.warn ? 'text-amber-600' : ''}>{l.text}</li>
                                 ))}
@@ -157,27 +149,27 @@ export function ActivityTab({ status, initial, loadMore, putBack }: Props) {
                 </CardContent>
             </Card>
             <Card>
-                <CardHeader className="pb-2"><CardTitle className="text-base">Intake funnel</CardTitle></CardHeader>
+                <CardHeader className="pb-0"><CardTitle className="text-base">Intake funnel</CardTitle></CardHeader>
                 <CardContent className="space-y-3">
-                    {!status.funnel.latest_pass ? <p className="text-sm text-muted-foreground">No pass has recorded its intake yet.</p> : (
+                    {!status.funnel.latest_pass ? <p className="text-sm text-muted-foreground">No run has recorded its intake yet.</p> : (
                         <div className="grid items-start gap-6 @3xl:grid-cols-2">
                             <Funnel title={latestPassTitle(status.funnel.latest_pass)} funnel={status.funnel.latest_pass} />
-                            <Funnel title={`Last 7 days, passes: ${status.funnel.last_7_days.passes}`} funnel={status.funnel.last_7_days} />
+                            <Funnel title={`Last 7 days, runs: ${status.funnel.last_7_days.passes}`} funnel={status.funnel.last_7_days} />
                         </div>
                     )}
                     {status.funnel.last_7_days.passes_without_intake > 0 && (
-                        <p className="text-xs text-amber-600">
-                            Passes not counted, stopped before recording their intake: {status.funnel.last_7_days.passes_without_intake}
+                        <p className="text-sm text-amber-600">
+                            Runs not counted, stopped before recording their intake: {status.funnel.last_7_days.passes_without_intake}
                         </p>
                     )}
-                    <p className="text-xs text-muted-foreground">
+                    <p className="text-sm text-muted-foreground">
                         From In progress on, the figures say where those postings are now, your own decisions (Not
                         interested, Rescue) included. A posting can fail several requirements.
                     </p>
                 </CardContent>
             </Card>
             <Card>
-                <CardHeader className="pb-2"><CardTitle className="text-base">Timeline</CardTitle></CardHeader>
+                <CardHeader className="pb-0"><CardTitle className="text-base">Timeline</CardTitle></CardHeader>
                 <CardContent>
                     {items.length === 0 ? <p className="text-sm text-muted-foreground">Nothing yet.</p> : (
                         <ul className="space-y-1.5 text-sm">

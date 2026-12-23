@@ -165,7 +165,7 @@ read the card structure, and write CSS selectors:
     detail: { url_field: job_url, fields: { description: "[data-career-details-description]" } }
 ```
 
-`browser` rows also need browser sources turned on (web Settings, Sources) and the
+`browser` rows also need browser sources turned on (web Settings, Fetching) and the
 Playwright extra on the worker (`requirements-browser.txt`) — call this out to the user,
 since it's off by default.
 
@@ -229,8 +229,8 @@ instead (see below).
 
 ## Step 4 — add it (the watchlist is a DB, not a file)
 
-The watchlist lives in the DB table `watchlist`, which the web **Sources tab**
-shows and the Sources tab (add by careers URL, remove) and MCP `add_source`/`remove_source` tools write; a custom/browser recipe row is only added here. There is no config file. Add the board with the bundled helper, which
+The watchlist lives in the DB table `watchlist`, which the web **Companies page**
+shows and the Companies page (add by careers URL, remove) and MCP `add_source`/`remove_source` tools write; a custom/browser recipe row is only added here. There is no config file. Add the board with the bundled helper, which
 goes through the web's write API (`POST /api/v1/watchlist`): the web validates it, refuses a
 duplicate `(source, slug)`, and audits the add. **Never insert the row into the database
 yourself.** It needs the web app running and its write key, from `ATS_API_KEY` or
@@ -251,7 +251,7 @@ user's to fix: relay the reason and stop. Then **tell the user the outcome in on
 line** — added / already there — and, for a `browser` row, that it needs
 browser sources turned on in the web + the Playwright extra to actually run (relay any `warning:`
 line). **No success report.**
-The board now shows in the Sources tab; the worker fetches it next cycle. (The user can also
+The board now shows in the Companies page; the worker fetches it next cycle. (The user can also
 add or remove boards through their AI client's MCP tools — this skill is the repo-side path.)
 
 Optional repo hygiene (only if the user wants a committed regression test): save the trimmed

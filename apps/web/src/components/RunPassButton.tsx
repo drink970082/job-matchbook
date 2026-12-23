@@ -1,10 +1,13 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
+import { Play } from 'lucide-react'
+import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { answer, tellWriteFailed } from '@/lib/answer'
 import { getRunState, requestPass, type RunState } from '@/lib/pass-request-actions'
+import { ago } from '@/lib/utils'
 
 const ASK_POLL_MS = 1000
 const RUNNING_POLL_MS = 10_000
@@ -19,7 +22,7 @@ function Said({ state }: { state: RunState }) {
     if (request === 'asked') return <>Asked the worker to start</>
     if (request === 'too_soon' && lastStarted) {
         const minutes = Math.max(0, Math.floor((Date.now() - Date.parse(lastStarted)) / 60_000))
-        return <>The last pass started {minutes} minute{minutes === 1 ? '' : 's'} ago. Try again at {clock(Date.parse(lastStarted) + REPEAT_WAIT_MS)}</>
+        return <>The last run started {minutes} minute{minutes === 1 ? '' : 's'} ago. Try again at {clock(Date.parse(lastStarted) + REPEAT_WAIT_MS)}</>
     }
     if (request === 'no_answer') {
         return (
@@ -29,59 +32,95 @@ function Said({ state }: { state: RunState }) {
             </>
         )
     }
-    if (request === 'started') return <>The worker started the pass</>
-    if (request === 'already_running') return <>A pass is already running</>
-    if (request === 'not_started') return <>The worker started no pass: its log says why</>
+    if (request === 'started') return <>The worker started the run</>
+    if (request === 'already_running') return <>A run is already going</>
+    if (request === 'not_started') return <>The worker started no run: its log says why</>
     return null
 }
 
-// "Run a pass now" (#551): on Activity, and in the setup checklist. The worker decides: it runs
-// one pass at a time, and none within 15 minutes of the last start unless one is due anyway.
-export function RunPassButton() {
+interface Run { state: RunState | null; busy: boolean; run: () => Promise<RunState | null> }
+const Context = createContext<Run | null>(null)
+const useRun = () => {
+    const shared = useContext(Context)
+    if (!shared) throw new Error('useRun needs a RunProvider (AppShell)')
+    return shared
+}
+
+// "Run now" (#551), shared by the sidebar, Runs and the setup checklist. The worker decides: it runs
+// one at a time, and none within 15 minutes of the last start unless one is due anyway.
+// `initial` comes with the page, so opening one asks the server nothing.
+export function RunProvider({ initial, children }: { initial: RunState | null; children: React.ReactNode }) {
     const router = useRouter()
-    const [state, setState] = useState<RunState | null>(null)
+    const [state, setState] = useState(initial)
     const [busy, setBusy] = useState(false)
     const gone = useRef(false)
 
     const read = (id?: number) => answer(getRunState(id)).then((s) => { if (!gone.current) setState(s); return s })
     useEffect(() => {
         gone.current = false
-        read().catch(() => {})
         return () => { gone.current = true }
     }, [])
-    // While a pass runs, ask now and then whether it is over.
+    // A page read again brings a newer state; what the worker answered here stays.
+    useEffect(() => { if (initial) setState((s) => ({ ...initial, request: s?.request ?? null })) }, [initial])
+    // While it runs, ask now and then whether it is over.
     useEffect(() => {
         if (!state?.running) return
         const timer = setInterval(() => read().then((s) => { if (!s.running) router.refresh() }).catch(() => {}), RUNNING_POLL_MS)
         return () => clearInterval(timer)
     }, [state?.running, router])
 
+    // The worker's answer, or null when none was read.
     const run = async () => {
         setBusy(true)
         try {
             const { id } = await answer(requestPass())
             setState((s) => s && { ...s, request: 'asked' })
             const until = Date.now() + GIVE_UP_MS
+            let last: RunState | null = null
             while (!gone.current && Date.now() < until) {
                 await new Promise((r) => setTimeout(r, ASK_POLL_MS))
-                const s = await read(id).catch(() => null)
-                if (s && s.request !== 'asked') break
+                last = await read(id).catch(() => null)
+                if (last && last.request !== 'asked') break
             }
             router.refresh()
+            return last
         } catch (e) {
             tellWriteFailed(e)
+            return null
         } finally {
             if (!gone.current) setBusy(false)
         }
     }
+    return <Context.Provider value={{ state, busy, run }}>{children}</Context.Provider>
+}
 
+// In the sidebar of every page: what the worker answered comes as a message.
+export function RunNow() {
+    const { state, busy, run } = useRun()
+    const running = !!state?.running
+    const press = async () => {
+        const s = await run()
+        if (s?.request && s.request !== 'asked') toast(<span><Said state={s} /></span>)
+    }
+    return (
+        <button type="button" onClick={press} disabled={!state || busy || running} className="rail-item disabled:cursor-default">
+            <Play className={`size-5 ${running || busy ? 'motion-safe:animate-pulse' : ''}`} aria-hidden="true" />
+            {running ? 'Running' : busy ? 'Asking' : 'Run now'}
+            {state?.lastStarted && !running && !busy && <span className="hidden md:block" suppressHydrationWarning>Last {ago(state.lastStarted)}</span>}
+        </button>
+    )
+}
+
+// On Runs and in the setup checklist: the same button with what it spends and what it answered.
+export function RunPassButton() {
+    const { state, busy, run } = useRun()
     const running = !!state?.running
     return (
         <div className="space-y-1 text-sm">
             <div className="flex flex-wrap items-center gap-3">
-                <Button type="button" size="sm" variant="outline" onClick={run} disabled={!state || busy || running}>Run a pass now</Button>
+                <Button type="button" size="sm" variant="outline" onClick={run} disabled={!state || busy || running}>Run now</Button>
                 <span className="text-muted-foreground">
-                    Uses the caps in Settings.{state?.spentUsd ? ` The last pass spent USD ${state.spentUsd}.` : ''}
+                    Uses the caps in Settings.{state?.spentUsd ? ` The last run spent USD ${Number(Number(state.spentUsd).toFixed(4))}.` : ''}
                 </span>
             </div>
             {state && (running || state.request) && (

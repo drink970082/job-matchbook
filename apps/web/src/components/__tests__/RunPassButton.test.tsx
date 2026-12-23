@@ -1,14 +1,15 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
-import { RunPassButton } from '@/components/RunPassButton'
+import { RunNow, RunPassButton, RunProvider } from '@/components/RunPassButton'
+import { toast } from 'sonner'
 import { getRunState, requestPass, type RunState } from '@/lib/pass-request-actions'
 
 const refresh = jest.fn()
 jest.mock('next/navigation', () => ({ useRouter: () => ({ refresh }) }))
-jest.mock('sonner', () => ({ toast: { error: jest.fn(), success: jest.fn() } }))
+jest.mock('sonner', () => ({ toast: Object.assign(jest.fn(), { error: jest.fn(), success: jest.fn() }) }))
 jest.mock('@/lib/pass-request-actions')
 
 const idle: RunState = { request: null, lastStarted: '2026-12-04T13:00:00.000Z', running: false, spentUsd: null, container: true }
-const button = () => screen.getByRole('button', { name: 'Run a pass now' })
+const button = () => screen.getByRole('button', { name: 'Run now' })
 
 beforeEach(() => {
     jest.resetAllMocks()
@@ -18,10 +19,9 @@ beforeEach(() => {
 afterEach(() => jest.useRealTimers())
 
 async function click(answers: RunState[]) {
-    jest.mocked(getRunState).mockResolvedValueOnce(idle)
     for (const a of answers) jest.mocked(getRunState).mockResolvedValueOnce(a)
-    render(<RunPassButton />)
-    await act(async () => {})
+    render(<RunProvider initial={idle}><RunPassButton /></RunProvider>)
+    expect(getRunState).not.toHaveBeenCalled()
     expect(button()).toBeEnabled()
     fireEvent.click(button())
     await act(async () => {})
@@ -43,7 +43,7 @@ it('asked, then running: the button is off and says since when', async () => {
 it('refused: says when the last pass started and when to try again', async () => {
     await click([{ ...idle, request: 'too_soon', lastStarted: '2026-12-04T14:02:00.000Z' }])
     const at = new Date('2026-12-04T14:17:00.000Z').toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-    expect(screen.getByRole('status')).toHaveTextContent(`The last pass started 6 minutes ago. Try again at ${at}`)
+    expect(screen.getByRole('status')).toHaveTextContent(`The last run started 6 minutes ago. Try again at ${at}`)
     expect(button()).toBeEnabled()
 })
 
@@ -58,14 +58,25 @@ it('no answer from a native worker names its own command', async () => {
 })
 
 it('a pass running already, whoever started it, leaves the button off; the spend of a metered pass is named', async () => {
-    jest.mocked(getRunState).mockResolvedValue({ ...idle, running: true, spentUsd: '0.0123' })
-    render(<RunPassButton />)
+    render(<RunProvider initial={{ ...idle, running: true, spentUsd: '0.0123' }}><RunPassButton /></RunProvider>)
     await act(async () => {})
     expect(button()).toBeDisabled()
-    expect(screen.getByText(/Uses the caps in Settings\. The last pass spent USD 0\.0123\./)).toBeInTheDocument()
+    expect(screen.getByText(/Uses the caps in Settings\. The last run spent USD 0\.0123\./)).toBeInTheDocument()
     // It ends: the page is read again.
     jest.mocked(getRunState).mockResolvedValue(idle)
     await act(async () => { await jest.advanceTimersByTimeAsync(10_000) })
     expect(button()).toBeEnabled()
     expect(refresh).toHaveBeenCalled()
+})
+
+test('the sidebar button says how long ago the last run was, and answers with a message', async () => {
+    jest.useFakeTimers({ now: Date.parse('2026-12-04T15:00:00.000Z') })
+    render(<RunProvider initial={idle}><RunNow /></RunProvider>)
+    const inSidebar = screen.getByRole('button', { name: /Run now/ })
+    expect(inSidebar).toHaveTextContent('Last 2h ago')
+    jest.mocked(getRunState).mockResolvedValue({ ...idle, request: 'no_answer' })
+    await act(async () => { fireEvent.click(inSidebar) })
+    await act(async () => { await jest.advanceTimersByTimeAsync(1000) })
+    expect(toast).toHaveBeenCalledTimes(1)
+    jest.useRealTimers()
 })

@@ -12,7 +12,8 @@ import { getSetupStatus } from '@/lib/setup-actions'
 // confirm only what the form shows. The page is the real AppShell; router.refresh()
 // re-renders it, as Next does, keeping the client components' state.
 const refresh = jest.fn()
-jest.mock('next/navigation', () => ({ useRouter: () => ({ refresh }) }))
+jest.mock('next/navigation', () => ({ useRouter: () => ({ refresh }), useSearchParams: () => new URLSearchParams(window.location.search) }))
+jest.mock('@/lib/pass-request-actions', () => ({ getRunState: async () => null }))
 jest.mock('sonner', () => ({ toast: { error: jest.fn(), success: jest.fn() } }))
 jest.mock('@/lib/setup-actions')
 jest.mock('@/lib/page-problem', () => ({ pageProblem: async () => null }))

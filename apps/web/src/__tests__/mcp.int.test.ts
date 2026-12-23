@@ -433,7 +433,7 @@ test('a title with many postings lists ten others and the ids of the rest (#595)
 })
 
 test('since_last_pass lists what the newest finished pass stored or judged, or later (#595)', async () => {
-    expect((await call('list_jobs', { since_last_pass: true })).text).toContain('no pass has finished yet')
+    expect((await call('list_jobs', { since_last_pass: true })).text).toContain('no run has finished yet')
     const pass = (started_at: string, status: string) => prisma.pass_records.create({ data: { started_at, status, config_json: '{}', counts_json: '{}' } })
     await pass('2026-01-01T05:00:00.000Z', 'ok'); await pass('2026-01-02T05:00:00.000Z', 'ok'); await pass('2026-01-03T05:00:00.000Z', 'failed')
     const add = (created_at: string, o: object = {}) => prisma.job_postings.create({ data: makeJobPosting({ external_id: randomUUID(), verdict: 'kept', job_title: created_at, created_at, ...o }) })
@@ -682,7 +682,7 @@ test('get_ats_overview gives the problem and the stage lines the Activity page s
         triage: { skipped: 'no_api_key', waiting: 2 } })
     const skipped = (await call('get_ats_overview')).data.last_pass
     expect(skipped).toMatchObject({ status: 'ok', problem:
-        'Triage was skipped in the last pass (no_api_key: no OpenRouter key was stored; add one in Settings).' })
+        'Triage was skipped in the last run (no_api_key: no OpenRouter key was stored; add one in Settings).' })
     expect(skipped.lines).toEqual([
         { stage: 'fetch', warn: false, text: 'Fetch: 2 boards, 0 failed; 3 new postings' },
         { stage: 'closures', warn: true, text: 'Closures: 0 closed of 4 re-checked, 4 inconclusive (a closed posting may still '
@@ -695,14 +695,14 @@ test('get_ats_overview gives the problem and the stage lines the Activity page s
 
     await pass(10, 'failed', {}, 'settings_invalid')
     const failed = (await call('get_ats_overview')).data.last_pass
-    expect(failed.problem).toBe('Last pass failed: settings_invalid (no provider is set, or a runtime setting is invalid; '
+    expect(failed.problem).toBe('Last run failed: settings_invalid (no provider is set, or a runtime setting is invalid; '
         + 'the worker log names the setting).')
     expect(failed).toMatchObject(await shown())
 
     // The failure is still a problem while the next pass runs, and that pass has done nothing yet.
     await pass(1, 'running', {})
     const running = (await call('get_ats_overview')).data.last_pass
-    expect(running.problem).toMatch(/^A pass failed since the last finished one, 10m \d+s ago: settings_invalid/)
+    expect(running.problem).toMatch(/^A run failed since the last finished one, 10m \d+s ago: settings_invalid/)
     expect(running.lines).toEqual((await shown()).lines)
 })
 

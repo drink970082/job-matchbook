@@ -14,7 +14,7 @@ describes the deployment topology.
 | Node 24+ | Web development/tests or running web without Docker |
 | Python 3.11+ | Native worker (advanced) |
 | Configured public job sources/network access | Discovery |
-| One AI provider (Settings, AI provider): an OpenRouter key, a subscription CLI, an API key or Ollama | Confirming the profile, and every pass after it. Fetching needs none |
+| One AI provider (Settings, AI provider): an OpenRouter key, a subscription CLI, an API key or Ollama | Confirming the profile, and every run after it. Fetching needs none |
 | Target roles in the candidate profile | Triage (keep or cut); without it, postings that passed the requirements stage wait in progress |
 | An MCP client that speaks streamable HTTP (Claude Code, Codex, or ChatGPT via a tunnel; Claude Desktop through `npx mcp-remote`, which needs Node; claude.ai through a public URL) | An AI assistant reading local ATS data |
 | A tunnel with a stable hostname on port 443 (Tailscale Funnel, for example) | claude.ai and other clients that call from their vendor's cloud |
@@ -28,8 +28,8 @@ bills.
 `make demo` builds the web and starts it over invented postings and applications
 (`apps/web/prisma/demo-data.json`), at `http://127.0.0.1:3200`, with MCP at
 `http://127.0.0.1:3201/mcp`, key `matchbook-demo`. It needs Docker with Compose and no key, job
-board or model. There is no worker, so "Run a pass now" waits and nothing new arrives; the
-verdicts and pass records are part of the data. It shares nothing with an install and can run
+board or model. There is no worker, so "Run now" waits and nothing new arrives; the
+verdicts and run records are part of the data. It shares nothing with an install and can run
 beside one. The dates are written at the first start and grow old. `make demo-down` deletes the
 demo with its data; `DEMO_WEB_PORT` and `DEMO_MCP_PORT` move the ports.
 
@@ -86,7 +86,7 @@ start after it, and only if it succeeded. The containers are named `ats-web`, `a
 `ats-autoheal`, and the web publishes `127.0.0.1:3000` and `127.0.0.1:3001`. When a port is taken,
 set `WEB_PUBLISH_PORT` or `MCP_PUBLISH_PORT` in `.env`; Settings then shows the MCP address with that
 port. The container names are fixed, so one host runs one install.
-The worker runs a pass at launch; on a new install it has no board to fetch yet
+The worker starts a run at launch; on a new install it has no board to fetch yet
 (`docker compose logs worker`).
 
 Open `http://127.0.0.1:3000` and work through the setup checklist:
@@ -94,23 +94,23 @@ Open `http://127.0.0.1:3000` and work through the setup checklist:
 1. **Candidate profile** (Settings): the title filters, the maximum posting age, at least
    one requirement, and at least one target role for triage. Put all other work you would
    accept in "Open to": triage can cut work that is in neither list.
-2. **A board** (Sources): paste a careers URL, such as `https://boards.greenhouse.io/acme`.
+2. **A board** (Companies): paste a careers URL, such as `https://boards.greenhouse.io/acme`.
    The worker reads the board's list once, which takes seconds, and the board is added if it lists
    postings. If not, or if no worker daemon answers within 40 seconds, the page says why;
    "Add anyway" adds it all the same.
-3. **The first fetch**: comes at the next hourly tick once a board is set (or press "Run a
-   pass now" in the checklist). It fetches and applies your filters; no model reads a posting
+3. **The first fetch**: comes at the next hourly tick once a board is set (or press "Run
+   now" in the checklist). It fetches and applies your filters; no model reads a posting
    before you confirm, so it needs no provider.
 4. **AI provider** (Settings): see the providers below; a provider that needs a key asks
    for it under Keys. You cannot confirm without one.
 5. **Confirm**: the checklist shows what your profile let through. Confirm it, and the
-   daemon evaluates the waiting postings at the next hourly tick, or at once with "Run a pass
-   now" (Activity).
+   daemon evaluates the waiting postings at the next hourly tick, or at once with "Run now"
+   (in the menu of every page).
 
-After that the daemon runs a pass every interval (Settings, Sources), counted from the hour
-the last pass started in, on the provider set under Settings, AI provider.
-`docker compose logs -f worker` shows each pass and, at start, when the next one is
-expected, in `TZ` from `.env` (UTC when unset). Set your zone: a daily pass then keeps its
+After that the daemon starts a run every interval (Settings, Fetching), counted from the hour
+the last run started in, on the provider set under Settings, AI provider.
+`docker compose logs -f worker` shows each run and, at start, when the next one is
+expected, in `TZ` from `.env` (UTC when unset). Set your zone: a daily run then keeps its
 hour when the clocks change.
 
 - **Providers**: `openrouter-native` (JEV through OpenRouter), `api` (any OpenAI-compatible
@@ -132,11 +132,11 @@ hour when the clocks change.
   `0.0.0.0`** or a LAN address: anyone who reaches the port can use the whole app.
   Under Docker Desktop the address is the one of the Windows or macOS host, not of WSL.
   The MCP port 3001 stays on `127.0.0.1` whatever it is set to.
-- **A hand-run pass**: `docker compose run --rm worker --once` (the daemon keeps
-  its schedule; the pass lock beside the database refuses a second pass at once).
+- **A run by hand**: `docker compose run --rm worker --once` (the daemon keeps
+  its schedule; the pass lock beside the database refuses a second run at once).
 - **Stopping**: the worker stops on SIGINT (`stop_signal`). Idle, it exits at once; a
-  pass the daemon is running can be killed at the end of the stop timeout and the next pass
-  records it abandoned, so stop between passes. A hand-run pass that is stopped records
+  run the daemon has going can be killed at the end of the stop timeout and the next run
+  records it abandoned, so stop between runs. A run by hand that is stopped records
   itself failed.
 - **Test connection** is answered by the worker container.
 - **Upgrading**: before anything else, read the upgrade notes of the new version in the
@@ -162,7 +162,7 @@ hour when the clocks change.
   - **A database that still has a table `watched_companies` or `worker_runs`** (one of
     v2.0.0, or of a version between it and this one) goes through the CHANGELOG list
     "Upgrading past the never-evaluated postings" first. Never accept data loss there:
-    the push would empty the watchlist and the pass records.
+    the push would empty the watchlist and the run records.
   - Pass the flag `--accept-data-loss` only when the upgrade notes of the version say so,
     or when they name every table and column of the warning as deleted for good. Back
     up `db/` first, with the stack stopped, so the WAL sidecars are included; then
@@ -204,16 +204,16 @@ The two `echo` lines point the web and the worker at the database the Docker web
 without `DB_PATH` (or `--db`), or with a path that has no file yet, the worker does not start,
 and says so. `make setup` creates the database.
 
-Set the watchlist (Sources page), the candidate profile and the sources (Settings) in the
+Set the watchlist (Companies page), the candidate profile and the sources (Settings) in the
 web first; there is no config file. `make setup` copies only `apps/worker/.env.example`
 to `apps/worker/.env` and does not overwrite an existing one. The root `.env.example` is
 the Docker install's template: copying it to the root `.env` (for example for the MCP
 keys of Path D) turns the worker profile on, and `docker compose up` then starts a second
 worker beside the native one. Delete its `COMPOSE_PROFILES` line on a native install.
 `make doctor` fails only on a missing core prerequisite (the worker deps, the database);
-a provider row reporting `no` is information. The daemon runs a pass at launch (unless one started within
-the last interval), then one every interval set under Settings, Sources; `--once` runs
-one pass and exits.
+a provider row reporting `no` is information. The daemon starts a run at launch (unless one started within
+the last interval), then one every interval set under Settings, Fetching; `--once` does
+one run and exits.
 
 For the `ollama` provider, run `ollama pull qwen3.5:4b && ollama serve` on the host
 first; no other backend needs Ollama. For anything unattended, install the systemd user
@@ -221,7 +221,7 @@ unit (`deploy/ats-worker.service.example`) instead of a shell: a shell-run daemo
 with the terminal, is not restarted, and does not appear in `make doctor`'s daemon row.
 The daemon needs `apscheduler` from `requirements.txt` (`--once` never imports it);
 `make doctor` flags a missing one on its `daemon dep` row.
-The daemon checks on the hour, every hour, whether a pass is due, and says at startup when
+The daemon checks on the hour, every hour, whether a run is due, and says at startup when
 the next one is expected:
 
 ```
@@ -229,17 +229,17 @@ the next one is expected:
 [schedule] next pass expected at 2026-12-16 12:00 EST (every 4h; checked every hour on the hour)
 ```
 
-There is no setting for the time of day: the interval counts from the hour the last pass
-started in, a hand-run one included, but not a pass started with "Run a pass now" in the web.
-To move a daily pass, run `--once` at the hour you want.
-After the computer sleeps or the worker is down past that time, one pass runs when it is
+There is no setting for the time of day: the interval counts from the hour the last run
+started in, a hand-run one included, but not a run started with "Run now" in the web.
+To move a daily run, run `--once` at the hour you want.
+After the computer sleeps or the worker is down past that time, one run starts when it is
 back, and the next ones count from there. The zone is the host's; `TZ=America/New_York` in
 the environment overrides it.
 
 ## The AI provider
 
-Until you confirm the profile a pass only fetches and needs no provider. The confirmation
-needs one, and so does every pass after it, else the pass fails `settings_invalid`. You set one
+Until you confirm the profile a run only fetches and needs no provider. The confirmation
+needs one, and so does every run after it, else the run fails `settings_invalid`. You set one
 provider, once, in the web under Settings, AI provider; its caps are there too, under "Advanced"
 (empty is no cap). The worker reads them from the database only: no flag and no `.env` value sets
 one, and it refuses to start on a flag it does not know. Keys are entered there too, and never
@@ -489,9 +489,9 @@ but not the AI provider, its keys or its caps, and it cannot confirm the profile
 | Setting | Location | Lifecycle |
 |---|---|---|
 | Candidate profile (title filters, max age, requirements, background, preferences) | DB | Settings, or MCP `set_candidate_profile` |
-| Pass interval, Simplify feed, browser sources | DB | Settings, Sources, or MCP `set_source_settings`; applies from the next pass (the interval from the next hour), no restart. Browser sources need Playwright on the worker: the `worker-browser` image, or natively `pip install -r requirements-browser.txt && playwright install chromium`. Both include `playwright-stealth`; without it a site behind a bot wall may not answer. A pass that renders a browser board without it says so, and `make doctor` names it. Without Playwright itself every browser board fails with the install command. With browser sources on, a Workday board behind a bot wall is also read through its career page in Chromium |
-| Watchlist | DB | The web Sources page (paste a careers URL, edit, remove, put back), MCP (`add_source`/`remove_source`), or the onboard-board skill for custom/browser recipes: in a coding agent (such as Claude Code or Codex) on this machine, with the checkout and Python; a hosted AI client cannot run it |
-| AI provider, models, caps and provider keys | DB | Settings, AI provider; applies from the next pass, no restart |
+| Run interval, Simplify feed, browser sources | DB | Settings, Fetching, or MCP `set_source_settings`; applies from the next run (the interval from the next hour), no restart. Browser sources need Playwright on the worker: the `worker-browser` image, or natively `pip install -r requirements-browser.txt && playwright install chromium`. Both include `playwright-stealth`; without it a site behind a bot wall may not answer. A run that renders a browser board without it says so, and `make doctor` names it. Without Playwright itself every browser board fails with the install command. With browser sources on, a Workday board behind a bot wall is also read through its career page in Chromium |
+| Watchlist | DB | The web Companies page (paste a careers URL, edit, remove, put back), MCP (`add_source`/`remove_source`), or the onboard-board skill for custom/browser recipes: in a coding agent (such as Claude Code or Codex) on this machine, with the checkout and Python; a hosted AI client cannot run it |
+| AI provider, models, caps and provider keys | DB | Settings, AI provider; applies from the next run, no restart |
 | Client keys (MCP, `/api/v1/watchlist`) | DB (hashes only) | Settings, "Connect an AI client"; a revocation holds from the next request. The two `ATS_API_KEY_` lines of the root `.env`, if set, apply after a restart of the web |
 | Public URL (hosted clients through a tunnel) | DB (`app_settings`) | Settings, "Connect an AI client"; applies from the next request. Unset, MCP answers `/mcp` alone |
 | `WEB_HOSTS`, the addresses besides localhost at which a client key can be created or the public URL set | root `.env` | `docker compose up -d` |

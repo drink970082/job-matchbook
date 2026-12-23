@@ -56,8 +56,8 @@ async function browserWarning(source: string): Promise<string | null> {
     if (source !== 'browser') return null
     const on = (await latestPass())?.config.browser_sources
     if (on === true) return null
-    return (on === false ? 'Browser sources were off in the latest worker pass'
-        : 'The latest worker pass did not record whether browser sources are on, or none has run')
+    return (on === false ? 'Browser sources were off in the latest run'
+        : 'The latest run did not record whether browser sources are on, or none has run')
         + ': the worker skips this board unless browser sources are on (Settings, Sources).'
 }
 

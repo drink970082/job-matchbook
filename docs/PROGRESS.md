@@ -14,7 +14,8 @@ These references reserve unfinished work; they do not claim the branches are cur
 executing or establish merge readiness. Inspect actual refs/worktrees and coordinate
 before changing them. No older research authorization schedules new provider calls.
 
-None.
+- **Setup and Settings rework (#603, #604)**, branch `feat/web-menu-settings`: the menu, Runs and the sections of
+  Settings. After it: the setup flow (#603), then the code's "pass" becomes "run".
 
 ## Do next — the pick order
 

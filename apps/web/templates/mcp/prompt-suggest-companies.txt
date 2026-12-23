@@ -12,5 +12,5 @@ Wait for me to edit the list. Then, if you have the tool add_source, add each co
 kept, one at a time: each add reads the board once first, which can take up to 40 seconds.
 Tell me for each one: added, already watched, or refused with the reason. List the sites
 that need a custom recipe. If you do not have the tool, print the careers URLs one per line,
-for me to paste under "Add several boards" in Sources.
-Each board adds requests to every pass, so keep only the companies I want.
+for me to paste under "Add several boards" in Companies.
+Each board adds requests to every run, so keep only the companies I want.

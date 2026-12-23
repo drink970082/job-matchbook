@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { SettingsLink } from '@/lib/use-settings-section'
 import { ConfirmProfileButton } from './ConfirmProfileButton'
 import { RunPassButton } from './RunPassButton'
 import { Funnel, latestPassTitle } from './IntakeFunnel'
@@ -31,7 +32,7 @@ export function Onboarding({ steps, intake, wouldCut = null, profileVersion }:
             <CardHeader className="pb-2"><CardTitle className="text-lg">Get set up</CardTitle></CardHeader>
             <CardContent>
                 <ol className="space-y-3">
-                    <Step done={steps.aiClient} title={<>Connect an AI client in <Link className="underline" href="/settings#ai-client">Settings</Link> (recommended)</>}>
+                    <Step done={steps.aiClient} title={<>Connect an AI client in <SettingsLink section="ai-client">Settings</SettingsLink> (recommended)</>}>
                         <p>
                             The intended way to set up and run this tool is an AI client (ChatGPT, Claude, Codex or
                             Gemini CLI): it can interview you for your requirements, add boards, log applications and
@@ -39,7 +40,7 @@ export function Onboarding({ steps, intake, wouldCut = null, profileVersion }:
                             give it. Everything below also works here without one.
                         </p>
                     </Step>
-                    <Step done={steps.requirements && steps.triage} title={<>Say what you need and what you want in <Link className="underline" href="/settings">Settings</Link></>}>
+                    <Step done={steps.requirements && steps.triage} title={<>Say what you need and what you want in <SettingsLink section="requirements">Settings</SettingsLink></>}>
                         <p>
                             What you need: at least one requirement, such as your places, work authorization or
                             highest degree. A posting that states it fails one is cut.
@@ -50,13 +51,13 @@ export function Onboarding({ steps, intake, wouldCut = null, profileVersion }:
                             the most years of experience a posting may require.
                         </p>
                     </Step>
-                    <Step done={steps.sources} title={<>Add at least one company board in <Link className="underline" href="/sources">Sources</Link></>} />
-                    <Step done={steps.provider} title={<>Choose one AI provider in <Link className="underline" href="/settings">Settings</Link></>}>
+                    <Step done={steps.sources} title={<>Add at least one company board in <Link className="underline" href="/companies">Companies</Link></>} />
+                    <Step done={steps.provider} title={<>Choose one AI provider in <SettingsLink section="provider">Settings</SettingsLink></>}>
                         One provider and, if it needs one, its key: it reads each new posting against your profile.
                         The worker fetches without one, but you need it before you can confirm your profile.
                     </Step>
                     <Step done={steps.first_fetch} title="Wait for the first fetch">
-                        <p>The worker fetches your boards on its next pass; postings then show under Jobs.</p>
+                        <p>The worker fetches your boards on its next run; postings then show under Jobs.</p>
                         <div className="mt-2"><RunPassButton /></div>
                     </Step>
                     <Step done={steps.confirmed} title="Review what your profile lets through, then confirm it">
@@ -65,14 +66,14 @@ export function Onboarding({ steps, intake, wouldCut = null, profileVersion }:
                             posting and no requirement cuts one. Your title filters and maximum posting age do
                             apply: a posting outside them is dropped, not stored. Check what was dropped and why
                             below, then adjust the profile in{' '}
-                            <Link className="underline" href="/settings">Settings</Link>. After you confirm, the waiting
+                            <SettingsLink section="requirements">Settings</SettingsLink>. After you confirm, the waiting
                             postings are evaluated once, under the profile you confirmed.
                         </p>
                         {intake?.latest_pass ? (
                             <div className="my-3 max-w-md text-foreground">
                                 <p className="mb-2 font-medium">
                                     Your filters let {intake.in_progress.toLocaleString('en-US')} posting(s)
-                                    through so far; they are evaluated after you confirm, a capped number per pass.
+                                    through so far; they are evaluated after you confirm, a capped number per run.
                                     {wouldCut ? ` Your current requirements would cut ${wouldCut.toLocaleString('en-US')} of them for free first.` : ''}
                                 </p>
                                 <Funnel title={latestPassTitle(intake.latest_pass)} funnel={intake.latest_pass} />

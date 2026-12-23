@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Help } from './ProfileEditors'
+import { Field, Help, SectionHead } from './ProfileEditors'
 import {
     type CheckResult, clearProviderKey, getConnectionTest, getProviderSettings, requestConnectionTest,
     saveProviderSettings, setProviderKey,
@@ -63,8 +63,7 @@ function ModelField({ choice, value, onChange }: { choice: string; value: string
     const [typing, setTyping] = useState(false)
     const other = typing || !listed.includes(value)
     return (
-        <div className="space-y-1">
-            <Label htmlFor={listed.length ? 'p-model' : 'p-model-name'}>Model</Label>
+        <Field id={listed.length ? 'p-model' : 'p-model-name'} label="Model">
             {listed.length > 0 && <select id="p-model" value={other ? OTHER : value} className={SELECT}
                 onChange={(e) => { setTyping(e.target.value === OTHER); if (e.target.value !== OTHER) onChange(e.target.value) }}>
                 {listed.map((m) => <option key={m} value={m}>{modelLabel(choice, m)}</option>)}
@@ -73,7 +72,7 @@ function ModelField({ choice, value, onChange }: { choice: string; value: string
             {other && <Input id="p-model-name" aria-label={listed.length ? 'Model name' : undefined} value={value}
                 placeholder={choice === 'openrouter' ? 'vendor/model' : listed.length ? `empty: ${modelLabel(choice, '')}` : 'the model name'}
                 onChange={(e) => { setTyping(true); onChange(e.target.value) }} />}
-        </div>
+        </Field>
     )
 }
 
@@ -91,8 +90,8 @@ function KeyField({ name, status, bound, reload }: { name: 'api' | 'openrouter';
     return (
         <fieldset aria-label={`${name} key`} className="space-y-1">
             <Label htmlFor={`k-${name}`}>New {name} key</Label>
-            <div className="flex items-center gap-2">
-                <Input id={`k-${name}`} type="password" autoComplete="off" value={value} className="max-w-sm"
+            <div className="flex flex-wrap items-center gap-2">
+                <Input id={`k-${name}`} type="password" autoComplete="off" value={value} className="w-64"
                     onChange={(e) => setValue(e.target.value)} />
                 <Button type="button" variant="outline" disabled={!value.trim()}
                     onClick={() => act(() => setProviderKey(name, value), `${name} key saved`)}>{status ? 'Replace' : 'Set'}</Button>
@@ -150,7 +149,7 @@ export function ProviderSettings() {
         try {
             const r = await saveProviderSettings(input())
             if (!r.success) return toast.error(r.error)
-            toast.success(r.data?.unchanged ? 'AI provider: nothing changed' : 'AI provider saved; it applies from the next pass')
+            toast.success(r.data?.unchanged ? 'AI provider: nothing changed' : 'AI provider saved; it applies from the next run')
             if (r.data?.keyCleared) toast.success('The base URL changed, so its key was cleared')
             await load()
             router.refresh() // the setup checklist re-reads the provider step
@@ -178,54 +177,46 @@ export function ProviderSettings() {
     }
 
     return (
-        <section className="space-y-4">
-            <div className="space-y-1">
-                <h2 className="text-xl font-semibold">AI provider</h2>
-                <p className="text-sm text-muted-foreground">
-                    Choose one. It reads each new posting once and answers both what your requirements ask and how the
-                    work fits your preferences. A change applies from the next worker pass.
-                </p>
-                {loaded.lastPass?.triage && <Help>
-                    The last pass ran on {loaded.lastPass.triage.backend} {loaded.lastPass.triage.model ?? ''}.
-                </Help>}
-                {container && <Help>The worker runs in a container: codex and claude-code need the CLI on the host and work on a native deploy only. For Ollama on the host, set the base URL to http://host.docker.internal:11434.</Help>}
-            </div>
-            <div className="grid grid-cols-3 gap-3">
-                <div className="space-y-1">
-                    <Label htmlFor="p-provider">Provider</Label>
+        <section className="space-y-6">
+            <SectionHead id="p-about" title="AI provider" more={<>
+                It answers both what your requirements ask and how the work fits your preferences. A change applies from the next run.
+                {loaded.lastPass?.triage && ` The last run used ${[loaded.lastPass.triage.backend, loaded.lastPass.triage.model].filter(Boolean).join(' ')}.`}
+                {container && ' The worker runs in a container: codex and claude-code need the CLI on the host and work on a native deploy only.'}
+            </>}>Reads each new posting once, against your profile.</SectionHead>
+            <div className="grid gap-6 @2xl:grid-cols-2">
+                <Field id="p-provider" label="Provider"
+                    note={container && choice === 'ollama' && 'For Ollama on the host, set the base URL to http://host.docker.internal:11434.'}>
                     <select id="p-provider" value={choice} onChange={(e) => choose(e.target.value)} className={SELECT}>
                         <option value="">(choose one)</option>
                         {/* A container worker cannot run a subscription CLI: offered only when already saved. */}
                         {Object.keys(CHOICES).filter((c) => !container || !SUBSCRIPTION_BACKENDS.includes(c) || c === choice).map((c) => <option key={c} value={c}>
                             {container && SUBSCRIPTION_BACKENDS.includes(c) ? `${c} (native deploy only)` : CHOICES[c]}</option>)}
                     </select>
-                </div>
+                </Field>
                 {choice && <ModelField key={choice} choice={choice} value={native ? JEV_MODEL : d.provider_model}
                     onChange={(m) => (choice === 'openrouter' ? setOpenRouter(m) : set('provider_model', m))} />}
-                {['api', 'ollama'].includes(choice) && <div className="space-y-1">
-                    <Label htmlFor="p-url">Base URL</Label>
+                {['api', 'ollama'].includes(choice) && <Field id="p-url" label="Base URL">
                     <Input id="p-url" value={d.provider_base_url} placeholder={DEFAULT_BASE_URL[backend]}
                         onChange={(e) => set('provider_base_url', e.target.value)} />
-                </div>}
-                {backend in EFFORTS && <div className="space-y-1">
-                    <Label htmlFor="p-effort">Effort</Label>
+                </Field>}
+                {backend in EFFORTS && <Field id="p-effort" label="Effort">
                     <select id="p-effort" value={d.provider_effort} onChange={(e) => set('provider_effort', e.target.value)} className={SELECT}>
                         <option value="">{DEFAULT_EFFORT[backend] ?? 'the CLI default'} (default)</option>
                         {EFFORTS[backend].filter((e) => e !== DEFAULT_EFFORT[backend] || e === d.provider_effort).map((e) => <option key={e} value={e}>{e}</option>)}
                     </select>
-                </div>}
+                </Field>}
             </div>
             {backend && <Standing backend={backend} model={d.provider_model} />}
             <details className="space-y-3">
                 <summary className="cursor-pointer text-sm font-medium">Advanced</summary>
-                <div className="grid grid-cols-3 gap-3">
+                <div className="mt-3 grid gap-6 @2xl:grid-cols-2">
                     <div className="space-y-1">
-                        <Label htmlFor="p-triage-limit">Postings read per pass</Label>
+                        <Label htmlFor="p-triage-limit">Postings read per run</Label>
                         <Input id="p-triage-limit" type="number" min={1} value={d.triage_limit} onChange={(e) => set('triage_limit', e.target.value)} />
-                        <Help>The rest wait for the next pass. Empty is no limit.</Help>
+                        <Help>The rest wait for the next run. Empty is no limit.</Help>
                     </div>
                     {native && <div className="space-y-1">
-                        <Label htmlFor="p-spend">Spend cap (USD per pass)</Label>
+                        <Label htmlFor="p-spend">Spend cap (USD per run)</Label>
                         <Input id="p-spend" type="number" min={0} step="0.01" value={d.triage_spend_cap_usd} onChange={(e) => set('triage_spend_cap_usd', e.target.value)} />
                         <Help>Empty is no cap.</Help>
                     </div>}
@@ -233,21 +224,20 @@ export function ProviderSettings() {
             </details>
             <Button type="button" onClick={save} disabled={saving}>{saving ? 'Saving...' : 'Save AI provider'}</Button>
 
-            {keys.length > 0 && <div className="space-y-3 border-t pt-4">
-                <h3 className="text-lg font-semibold">Key</h3>
+            {keys.length > 0 && <div className="space-y-3 border-t pt-6">
+                <h3 className="text-base font-semibold">Key</h3>
                 <p className="text-sm text-muted-foreground">
-                    A key is never shown again once saved, and changing the provider&apos;s base URL clears its key.
-                    Keys are stored in plain text in the database file: anyone who can read <code>db/</code>, or any
-                    copy or backup of it, can read them.
+                    Stored in plain text in the database file: anyone who can read <code>db/</code> or a backup of it can read it.
+                    It is not shown again, and changing the base URL clears it.
                 </p>
                 {keys.map((k) => <KeyField key={k} name={k} status={keyStatus(k)} reload={load}
                     bound={k === 'openrouter' ? OPENROUTER_BASE_URL : saved?.name === 'api' ? saved.url : null} />)}
             </div>}
 
-            <div className="space-y-2 border-t pt-4">
+            <div className="space-y-2 border-t pt-6">
                 <Button type="button" variant="outline" onClick={testConnection} disabled={check?.running}>
                     {check?.running ? 'Testing...' : 'Test connection'}</Button>
-                <Help>One minimal call, made by the worker under the saved settings: a metered provider charges for it, and codex or claude-code spends one subscription message.</Help>
+                <Help>One small call with the saved settings. A paid provider charges for it.</Help>
                 {check?.result && <p className={`text-sm ${check.result.ok ? 'text-emerald-600' : 'text-destructive'}`}>{checkLine(check.result)}</p>}
                 {check?.timedOut && <p className="text-sm text-destructive">
                     No answer from the worker within two minutes: its daemon may not be running, or the check is

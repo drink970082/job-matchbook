@@ -48,12 +48,14 @@ export function PublicUrlSettings({ url, onSaved }: { url: string | null; onSave
     return (
         <div className="space-y-2">
             <h3 className="text-sm font-medium">Public URL, for hosted clients</h3>
-            <p className="text-sm text-muted-foreground">
-                claude.ai calls from its vendor&apos;s cloud, so it needs the MCP port at a public https address on port 443,
-                which a tunnel you run provides (docs/SETUP.md, Path D). Give its own hostname, or a path such as{' '}
-                <code>/ats</code> on a hostname whose root another app owns. While it is set, a hosted client signs in at this
-                address with OAuth: you approve it with a connect code from here, and it appears under Connected clients.
-            </p>
+            <p className="text-sm text-muted-foreground">Only for claude.ai, ChatGPT or the Gemini app: they call from the internet.</p>
+            <details className="text-sm text-muted-foreground">
+                <summary className="cursor-pointer">What it needs</summary>
+                A public https address on port 443 that leads to the MCP port, which a tunnel you run provides (docs/SETUP.md, Path D).
+                Give its own hostname, or a path such as <code>/ats</code> on a hostname whose root another app owns. While it is set, a
+                hosted client signs in at this address with OAuth: you approve it with a connect code from here, and it appears under
+                Connected clients.
+            </details>
             <form className="flex flex-wrap items-end gap-3" onSubmit={(e) => { e.preventDefault(); save(typed) }}>
                 <div className="space-y-1">
                     <Label htmlFor="public-url">Public URL</Label>

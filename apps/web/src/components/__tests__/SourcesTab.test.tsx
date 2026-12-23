@@ -71,8 +71,8 @@ test('tells apart a failed fetch, nothing stored, teasers and a board never fetc
     expect(cell('Teaser Co')).toHaveTextContent('Teaser descriptions (median 600 chars)')
     expect(cell('Fresh Co')).toHaveTextContent('Never fetched')
     const hover = (name: string) => cell(name).querySelector('td:nth-child(3) span')!.getAttribute('title')
-    expect(hover('Fresh Co')).toBe('Fetched on the next worker pass')
-    expect(hover('Fresh Headless Co')).toBe('Fetched on the next worker pass if browser sources are on')
+    expect(hover('Fresh Co')).toBe('Fetched on the next run')
+    expect(hover('Fresh Headless Co')).toBe('Fetched on the next run if browser sources are on')
     expect(cell('Headless Co')).toHaveTextContent('Not fetched: browser sources are off')
     expect(cell('Broken Co')).toHaveTextContent('Descriptions missing: 6 of 6')
     expect(cell('Throttled Co')).toHaveTextContent('Detail pages failing: 812 of 812')
@@ -150,13 +150,13 @@ test('a board with no posted dates says that the age limit does not apply (#557)
 test('a board the worker stopped reading says so', () => {
     render(<SourcesTab sources={[row(1, { name: 'Down Co', health: 'fetch_failed', last_fetch_status: 'detail_breaker', last_fetched: 3 })]} />)
     expect(screen.getByText(/^Fetch failed: detail pages failing, stopped early/))
-        .toHaveAttribute('title', expect.stringContaining('a later pass reads the rest'))
+        .toHaveAttribute('title', expect.stringContaining('a later run reads the rest'))
 })
 
 test('a board stopped by a rate limit is not blamed on its slug', () => {
     render(<SourcesTab sources={[row(1, { name: 'Busy Co', health: 'fetch_failed', last_fetch_status: 'http_429', last_fetched: 36 })]} />)
     const text = screen.getByText(/^Fetch failed: http_429/)
-    expect(text).toHaveAttribute('title', expect.stringContaining('A later pass asks again'))
+    expect(text).toHaveAttribute('title', expect.stringContaining('A later run asks again'))
     expect(text).not.toHaveAttribute('title', expect.stringContaining('A 404'))
 })
 
@@ -320,7 +320,7 @@ describe('adding several boards at once (#585)', () => {
         expect(addToWatchlist).toHaveBeenCalledTimes(2)
         expect(addToWatchlist).toHaveBeenNthCalledWith(1, { url: 'https://jobs.lever.co/acme-robotics', name: 'Acme Robotics' })
         expect(results()).toEqual([
-            'https://jobs.lever.co/acme-robotics - Added: Acme Robotics: fetched on the next worker pass',
+            'https://jobs.lever.co/acme-robotics - Added: Acme Robotics: fetched on the next run',
             'Globex Corp - Not added: not a URL: give a careers or job address that starts with https://',
             expect.stringMatching(/^https:\/\/www.example.com\/about - Not added: This site needs a custom recipe/),
             'https://jobs.lever.co/watched-co - Already watched: lever/watched-co',
@@ -341,8 +341,8 @@ describe('adding several boards at once (#585)', () => {
         await turn()
         await turn()
         expect(addToWatchlist).toHaveBeenCalledTimes(2)
-        expect(results()).toEqual(['https://jobs.lever.co/one - Added: One: fetched on the next worker pass',
-            'https://jobs.lever.co/two - Added: Two: fetched on the next worker pass'])
+        expect(results()).toEqual(['https://jobs.lever.co/one - Added: One: fetched on the next run',
+            'https://jobs.lever.co/two - Added: Two: fetched on the next run'])
         expect(screen.getByRole('button', { name: 'Add boards' })).toBeDisabled()     // the list is empty again
         expect(screen.getByLabelText(LIST)).toHaveValue('')
     })
@@ -376,7 +376,7 @@ describe('adding several boards at once (#585)', () => {
         worker({ reason: null })
         await turn()
         expect(requestBoardCheck).toHaveBeenCalledTimes(1)
-        expect(results()).toEqual(['https://jobs.lever.co/one - Added: One: fetched on the next worker pass',
+        expect(results()).toEqual(['https://jobs.lever.co/one - Added: One: fetched on the next run',
             'https://jobs.lever.co/two - Not checked: cancelled'])
         expect(screen.getByLabelText(LIST)).toHaveValue('https://jobs.lever.co/two')
         expect(refresh).toHaveBeenCalledTimes(1)

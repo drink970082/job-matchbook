@@ -1,5 +1,5 @@
 /**
- * "Run a pass now" (#551), the web's side: a request row, and how its answer and the newest pass read.
+ * "Run now" (#551), the web's side: a request row, and how its answer and the newest pass read.
  */
 import { getRunState, requestPass } from '@/lib/pass-request-actions'
 import { prisma, resetDb } from '@/test-utils/db'
