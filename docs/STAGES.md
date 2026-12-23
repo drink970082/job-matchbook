@@ -933,14 +933,14 @@ set (104 postings nobody had tuned on, questions frozen before) decides:
   stand). JEV, one draw each: of 7 postings to cut on a requirement or years it cut 6, two of those on
   other grounds than the one asked; of 4 preference keeps it cut 2, both Android roles for a backend profile that does not
   rule them out. Missed on both of those two: "may not be able to ... support future H-1B sponsorship",
-  which the person reads as a refusal.
+  which the person reads as a refusal. A hedged refusal
+  keeps the posting all the same: a wrong cut is seen by nobody.
 
 ---
 
 ## 6. Open questions
 
-Open: how accurate `claude-code` is (section 5.9); the `claude-code` flags (section 4.5); whether a hedged
-refusal ("may not be able to support sponsorship") should cut (section 5.9).
+Open: how accurate `claude-code` is (section 5.9); the `claude-code` flags (section 4.5).
 Take one up only when changing that capability; a model change needs a new
 scoped question and representative evidence, not a repeat of an old passing run.
 [PROGRESS](PROGRESS.md) and [EVALUATION](EVALUATION.md) govern selection and acceptance.

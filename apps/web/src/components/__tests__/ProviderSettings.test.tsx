@@ -91,6 +91,39 @@ it('a CLI takes a listed or a typed model and its own efforts; another provider 
         provider_backend: 'codex', provider_model: 'gpt-7', provider_effort: 'low', provider_base_url: '' })))
 })
 
+it('JEV typed under api at the OpenRouter URL is saved as JEV, with its spend cap', async () => {
+    jest.mocked(getProviderSettings).mockResolvedValue(loaded({ settings: { ...STORED, provider_backend: 'api',
+        provider_model: 'm', provider_base_url: 'https://llm.example/v1', triage_spend_cap_usd: null } }) as any)
+    render(<ProviderSettings />)
+    fireEvent.change(await screen.findByLabelText('Model'), { target: { value: 'typesafe/jev-1.13' } })
+    fireEvent.change(screen.getByLabelText('Base URL'), { target: { value: 'https://openrouter.ai/api/v1' } })
+    expect(screen.getByLabelText('Spend cap (USD per pass)')).toHaveValue(0.1)
+    fireEvent.click(screen.getByRole('button', { name: 'Save AI provider' }))
+    await waitFor(() => expect(saveProviderSettings).toHaveBeenCalledWith(expect.objectContaining({
+        provider_backend: 'openrouter-native', provider_model: '' })))
+})
+
+it('a typed model name can be cleared and pass through a listed one while it is edited', async () => {
+    jest.mocked(getProviderSettings).mockResolvedValue(loaded({ settings: { ...STORED, provider_backend: 'codex',
+        provider_model: 'gpt-7', provider_base_url: null, triage_spend_cap_usd: null } }) as any)
+    render(<ProviderSettings />)
+    for (const value of ['', 'gpt-6-luna', 'gpt-6-luna-x']) {
+        fireEvent.change(await screen.findByLabelText('Model name'), { target: { value } })
+        expect(screen.getByLabelText('Model name')).toHaveValue(value)
+    }
+    fireEvent.change(screen.getByLabelText('Model name'), { target: { value: '' } })
+    expect(screen.getByLabelText('Model name')).toHaveAttribute('placeholder', 'empty: gpt-5.6-luna (default)')
+})
+
+it('a stored JEV with no spend cap keeps none after a look at another model', async () => {
+    jest.mocked(getProviderSettings).mockResolvedValue(loaded({ settings: { ...STORED, provider_backend: 'openrouter-native',
+        provider_model: null, provider_base_url: null, provider_effort: null, triage_spend_cap_usd: null } }) as any)
+    render(<ProviderSettings />)
+    fireEvent.change(await screen.findByLabelText('Model'), { target: { value: 'openai/gpt-6-luna' } })
+    fireEvent.change(screen.getByLabelText('Model'), { target: { value: 'typesafe/jev-1.13' } })
+    expect(screen.getByLabelText('Spend cap (USD per pass)')).toHaveValue(null)
+})
+
 it('the local default model is marked not recommended, linking to EVALUATION', async () => {
     jest.mocked(getProviderSettings).mockResolvedValue(loaded() as any)
     render(<ProviderSettings />)

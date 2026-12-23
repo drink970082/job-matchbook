@@ -32,14 +32,18 @@ const POLL_MS = 2000
 // The worker answers a request for two minutes (polls.CHECK_WINDOW_S).
 const POLL_TRIES = 60
 
+// JEV typed under `api` at OpenRouter's URL is the JEV choice: its own backend, which has the spend cap.
+const nativeJev = (d: Draft): Draft => (choiceOf(d) === 'openrouter' && d.provider_model.trim() === JEV_MODEL
+    ? { ...d, ...openRouterRow(JEV_MODEL) } : d)
+
 // The stored row as form text. A new install (no provider saved yet) starts from
 // the initial caps; a stored NULL cap stays empty, which is no cap.
 function draftFrom(row: ProviderRow | null): Draft {
     const fresh = !row?.provider_backend
-    return Object.fromEntries(PROVIDER_COLUMNS.map((c) => {
+    return nativeJev(Object.fromEntries(PROVIDER_COLUMNS.map((c) => {
         const v = fresh && c in INITIAL_CAPS ? INITIAL_CAPS[c as keyof typeof INITIAL_CAPS] : row?.[c]
         return [c, v === null || v === undefined ? '' : String(v)]
-    })) as Draft
+    })) as Draft)
 }
 
 // What the evaluation says of the chosen provider and model.
@@ -67,7 +71,8 @@ function ModelField({ choice, value, onChange }: { choice: string; value: string
                 <option value={OTHER}>Other...</option>
             </select>}
             {other && <Input id="p-model-name" aria-label={listed.length ? 'Model name' : undefined} value={value}
-                placeholder={choice === 'openrouter' ? 'vendor/model' : 'the model name'} onChange={(e) => onChange(e.target.value)} />}
+                placeholder={choice === 'openrouter' ? 'vendor/model' : listed.length ? `empty: ${modelLabel(choice, '')}` : 'the model name'}
+                onChange={(e) => { setTyping(true); onChange(e.target.value) }} />}
         </div>
     )
 }
@@ -111,13 +116,18 @@ export function ProviderSettings() {
     const [d, setD] = useState<Draft>(draftFrom(null))
     const [saving, setSaving] = useState(false)
     const [check, setCheck] = useState<{ running: boolean; result: CheckResult | null; timedOut: boolean; lost?: boolean } | null>(null)
-    const set = (k: keyof Draft, v: string) => setD((x) => ({ ...x, [k]: v }))
-    const setOpenRouter = (model: string) => setD((x) => ({ ...x, provider_effort: '', ...openRouterRow(model),
-        // Switching to JEV starts from the initial spend cap.
-        triage_spend_cap_usd: x.triage_spend_cap_usd || String(INITIAL_CAPS.triage_spend_cap_usd) }))
+    // Switching to JEV starts from the initial spend cap, unless the stored row is JEV with none.
+    const update = (change: Partial<Draft>) => setD((x) => {
+        const next = nativeJev({ ...x, ...change })
+        const toJev = next.provider_backend === 'openrouter-native' && x.provider_backend !== 'openrouter-native'
+        return toJev && !next.triage_spend_cap_usd && loaded?.settings?.provider_backend !== 'openrouter-native'
+            ? { ...next, triage_spend_cap_usd: String(INITIAL_CAPS.triage_spend_cap_usd) } : next
+    })
+    const set = (k: keyof Draft, v: string) => update({ [k]: v })
+    const setOpenRouter = (model: string) => update({ provider_effort: '', ...openRouterRow(model.trim() === JEV_MODEL ? JEV_MODEL : model) })
     // A model, base URL or effort of one provider means nothing to another.
     const choose = (v: string) => (v === 'openrouter' ? setOpenRouter(JEV_MODEL)
-        : setD((x) => ({ ...x, provider_backend: v, provider_model: '', provider_base_url: '', provider_effort: '' })))
+        : update({ provider_backend: v, provider_model: '', provider_base_url: '', provider_effort: '' }))
     const load = () => getProviderSettings().then((s) => { setLoaded(s); setD(draftFrom(s.settings)) })
         .catch((e) => toast.error(`Could not load the AI provider: ${e.message}`))
     useEffect(() => { load() }, [])
