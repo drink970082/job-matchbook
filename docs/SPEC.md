@@ -1109,7 +1109,8 @@ through Prisma and writes only through Server Actions.
   Both the instructions and `list_jobs` say that kept is not known to be closed, that
   `last_seen_at` is when the source last listed the posting, and to check the
   `job_url` before recommending one not seen recently. `list_jobs` also says how to show postings to the user: plain
-  words and no field name, what to check, no guess at why one was kept, and what they can say next.
+  words and no field name, what to check, no guess at why one was kept, and what they can say next; an answer with kept postings
+  repeats the short form of it as `how_to_show`, its first field, since a client can pass over a tool's description.
 - **`app/api/health/route.ts`** — the Docker healthcheck probe: `SELECT 1 FROM
   job_postings LIMIT 1`, `200` or `503`. It names an application table on purpose (§6):
   against a missing database file SQLite creates an empty one, and only a real table
@@ -2581,6 +2582,7 @@ changes it.
 | A `list_jobs` row quotes what the posting says of pay, years and sponsorship and names what was not found | `apps/web/src/__tests__/mcp.int.test.ts::list_jobs quotes what a posting says of pay, years and sponsorship, and names what was not found (#595)` |
 | MCP `kept` is one row per title at a company, its other postings beside it with their ids | `apps/web/src/__tests__/mcp.int.test.ts::kept is one row for a title at a company, the newest, with the others beside it (#595)` |
 | `since_last_pass` lists what the newest `ok` pass stored or judged, or later | `apps/web/src/__tests__/mcp.int.test.ts::since_last_pass lists what the newest finished pass stored or judged, or later (#595)` |
+| Kept postings come with how to show them | `apps/web/src/__tests__/mcp.int.test.ts::kept postings come with how to show them, before the rows; an empty or a cut list does not (#595)` |
 | `stating` counts the postings it leaves out | `apps/web/src/__tests__/mcp.int.test.ts::stating keeps the postings whose text states a fact and counts the others (#595)` |
 | Every MCP write says what changed and how to undo it | `apps/web/src/__tests__/mcp-write.int.test.ts::every write answers with a sentence that says what changed and how to undo it (#595)` |
 | MCP `link_application` asks before it links two companies | `apps/web/src/__tests__/mcp-write.int.test.ts::link_application asks before it links two companies (#595)` |

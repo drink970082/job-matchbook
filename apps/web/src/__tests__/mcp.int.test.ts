@@ -458,6 +458,16 @@ test('stating keeps the postings whose text states a fact and counts the others 
     expect((await call('list_jobs', { stating: ['pay'], state: 'cut' })).text).toContain('state kept only')
 })
 
+test('kept postings come with how to show them, before the rows; an empty or a cut list does not (#595)', async () => {
+    expect((await call('list_jobs')).data).not.toHaveProperty('how_to_show')
+    await prisma.job_postings.create({ data: makeJobPosting({ verdict: 'kept' }) })
+    await prisma.job_postings.create({ data: makeJobPosting({ verdict: 'cut', external_id: 'e2' }) })
+    const { data } = await call('list_jobs')
+    expect(Object.keys(data)[0]).toBe('how_to_show')
+    for (const rule of ['say "not found"', 'not duplicates', 'no field, state or stage name', 'can say next']) expect(data.how_to_show).toContain(rule)
+    expect((await call('list_jobs', { state: 'cut' })).data).not.toHaveProperty('how_to_show')
+})
+
 test('list_jobs and the instructions say how to answer: plain words, not found is not absent, and what to say next (#595)', async () => {
     const tool = (await listTools(READ)).find((t) => t.name === 'list_jobs')!
     for (const rule of ['never a field, state or stage name', 'newest first is not a recommendation', 'say "not found"',
