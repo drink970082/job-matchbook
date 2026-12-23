@@ -10,16 +10,15 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 - **The local model reads sponsorship and citizenship better (#576)**: a `sponsor` sentence with no
   visa, immigration or work-authorization wording within one sentence of it (an executive sponsor,
   a sponsored event) is no longer sent to the model nor read by the phrase list, which now reads
-  only the sentences sent. A plain refusal ("This role is not eligible for visa
-  sponsorship") and a U.S. status stated as a hard condition ("must be a U.S. citizen", "US
-  citizens only") are decided by code and not sent; a condition, an invitation to apply, a
-  preference or an "or" that takes others leaves the sentence to the model. A line break ends a
+  only the sentences sent. Code decides a refusal ("This role is not eligible for visa
+  sponsorship") or a bar on citizenship ("Must be a U.S. citizen") only when the whole sentence is
+  one of a few templates with closed slots, and nothing beside it or on a label line above it may
+  narrow it; every other sentence goes to the model. A line break ends a
   sentence, so one item of a list no longer conditions another. "May but is not obligated to
   sponsor" no longer cuts. A cut code made says "(matched by phrase)". On 135 public postings,
   `qwen3.5:4b`, one draw: refusals cut 15 to 19 of 20 and wrong cuts 4 to 0 of 77 (only the
-  sponsorship field set: 9 to 12, and 11 to 0); on 54 more, bars on citizenship cut 21 to 31 of
-  41, none of the 13 others. A hedge, a fee, a named visa type, a group, a contrast or a line
-  above that may narrow the sentence leaves it to the model. The default local model stays `qwen3.5:4b`: `qwen3.5:9b`, `qwen3:8b`
+  sponsorship field set: 9 to 10, and 11 to 0); on 54 more, bars on citizenship cut 21 to 24 of
+  41, none of the 13 others. The default local model stays `qwen3.5:4b`: `qwen3.5:9b`, `qwen3:8b`
   and `gemma3:4b`, measured the same way, each cut wrongly or missed more refusals. New results
   carry `requirements-v4`; stored ones are not checked again.
 - **A release publishes images on GHCR; an install from one needs no build (#575)**: this
