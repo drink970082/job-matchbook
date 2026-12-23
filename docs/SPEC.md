@@ -1046,7 +1046,8 @@ through Prisma and writes only through Server Actions.
   `add_source`, `remove_source`, `add_posting` (one posting the client found, §9 "A posting an AI client
   found"). Every write answers with `summary`, one sentence on what was written and what holds now, naming the title and
   company, and `undo`, the call or the web page that takes it back (null: nothing to take back); the profile and settings tools add the
-  replaced values as `previous`, `override_job` the replaced reason as `earlier_reason`. `link_application` refuses a pair whose companies differ (`sameCompany`)
+  replaced values as `previous`, `override_job` the replaced reason as `earlier_reason`. Text of a posting is quoted in a summary, on one line.
+  `link_application`, and `record_application` with a `job_id`, refuse a pair whose companies differ (`sameCompany`) and whose URLs are not the same,
   until `other_company` is true. No prompt is served:
   whether a user sees one depends on the client, so every rule is in the server instructions or
   in the tool it concerns. Each write calls the action the web writes

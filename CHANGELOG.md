@@ -8,8 +8,8 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 ## [Unreleased]
 
 - **MCP writes answer in a sentence, and the long lists are paged (#595)**: every write tool returns `summary` (what
-  changed) and `undo` (how to take it back). `link_application` asks before it links two companies
-  (`other_company`), `override_job` no longer drops a stored reason on a repeat, and marking a posting applied twice names
+  changed) and `undo` (how to take it back). `link_application` and `record_application` ask before they link two
+  companies (`other_company`), `override_job` no longer drops a stored reason on a repeat, and marking a posting applied twice names
   the application already there. `list_sources` returns 25 boards a page, with `search`, `health` and `health_counts`, and
   `suggest_application_links` ten applications a page: a client that read the whole answer now follows `has_more`.
 - **Kept postings grouped by title over MCP (#595)**: `list_jobs` with `kept` returns one row per title at a company,

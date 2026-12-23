@@ -10,7 +10,8 @@ import { prisma } from '@/lib/db'
 import { postingView } from '@/lib/mcp/posting-view'
 import { linkApplication } from '@/lib/link-actions'
 import { getCandidateProfile, setCandidateProfile } from '@/lib/profile-actions'
-import { sameCompany } from '@/lib/application-match'
+import { locationsToReplace } from '@/lib/candidate-profile'
+import { sameCompany, urlIdentity } from '@/lib/application-match'
 import { saveSourceSettings } from '@/lib/source-settings-actions'
 import { MAX_FEED_CATEGORIES, MAX_FEED_CATEGORY_CHARS, PASS_INTERVALS } from '@/lib/source-settings'
 import { addToWatchlist, removeFromWatchlist } from '@/lib/watchlist-actions'
@@ -38,11 +39,25 @@ const words = (maxItems: number, maxChars: number) => z.array(z.string().max(max
 type Written = Record<string, unknown> & { summary: string; undo: string | null }
 const write = (work: () => Promise<Written>) => run(work, 'write')
 
-const short = (s: string) => (s.length > 120 ? `${Array.from(s).slice(0, 120).join('')}...` : s)
-const named = (row: { job_title: string; company_name: string }) => `"${short(row.job_title)}" at ${short(row.company_name)}`
+// Scraped text in our sentence: one line, always in quotes it cannot close, so it never reads as ours.
+function quoted(text: string) {
+    const line = Array.from(text.replace(/[\p{C}\s]+/gu, ' ').replace(/["\u201c\u201d\u201e\u00ab\u00bb]/g, "'").trim())
+    return `"${line.length > 120 ? `${line.slice(0, 120).join('')}...` : line.join('')}"`
+}
+const named = (row: { job_title: string; company_name: string }) => `${quoted(row.job_title)} at ${quoted(row.company_name)}`
 const NAMES = { id: true, company_name: true, job_title: true } as const
-const findApplication = (id: number) => prisma.applications.findUnique({ where: { id }, select: { ...NAMES, job_posting: { select: { id: true } } } })
-const findJob = (id: number) => prisma.job_postings.findUnique({ where: { id }, select: { ...NAMES, application_id: true, override: true } })
+const findApplication = (id: number) => prisma.applications.findUnique({ where: { id }, select: { ...NAMES, application_url: true, job_posting: { select: { id: true } } } })
+const findJob = (id: number) => prisma.job_postings.findUnique({ where: { id }, select: { ...NAMES, job_url: true, application_id: true, override: true } })
+const OTHER_COMPANY = z.boolean().default(false)
+    .describe('True only after the operator said the application was made for this posting although the companies differ.')
+// A pair of two companies is written only once the operator confirmed it; the same URL is the same posting.
+function checkPair(app: { company_name: string; job_title: string; application_url?: string | null }, job: NonNullable<Awaited<ReturnType<typeof findJob>>>) {
+    const url = urlIdentity(app.application_url)
+    if (sameCompany(app.company_name, job.company_name) || (url !== null && url === urlIdentity(job.job_url))) return
+    throw new ToolInputError(`Not linked, nothing written: the application is ${named(app)}, but job ${job.id} is ${named(job)}. ` +
+        'Ask the operator whether this is the right pair; if it is, call again with other_company=true.')
+}
+const NOT_CONFIRMED = 'Nothing is judged until the operator confirms the profile in the web.'
 const DELETE_IN_WEB = 'No tool deletes an application: the operator can, on the web Applications page.'
 const UNLINK_IN_WEB = 'No tool unlinks them: the operator can, on the web Applications page.'
 
@@ -68,10 +83,13 @@ export function addWriteTools(server: McpServer) {
             category: text.optional(),
             application_url: text.optional(),
             notes: z.string().max(20_000).optional(),
-            job_id: id.optional().describe('The ATS posting it was made for.'),
+            job_id: id.optional().describe('The ATS posting it was made for. Of another company, it is refused until other_company is true.'),
+            other_company: OTHER_COMPANY,
         },
         annotations: WRITE,
-    }, (a) => write(async () => {
+    }, ({ other_company, ...a }) => write(async () => {
+        const job = a.job_id === undefined || other_company ? null : await findJob(a.job_id)
+        if (job && job.application_id === null) checkPair(a, job)
         const application = data(await addApplication({ ...a, date_applied: a.date_applied ?? todayISO() }, 'mcp'))
         const linked = application.linked_job_id
         return { application, undo: DELETE_IN_WEB,
@@ -102,20 +120,16 @@ export function addWriteTools(server: McpServer) {
     server.registerTool('link_application', {
         description: 'Link an application to the posting it was made for, after the operator confirmed ' +
             'that pair: the posting becomes applied. Neither may already be linked elsewhere; no tool unlinks them ' +
-            '(the operator can, in the web Applications table). When the two name different companies, nothing is ' +
+            '(the operator can, in the web Applications table). When the two name different companies and have different URLs, nothing is ' +
             'written and the error shows both: ask the operator, then call again with other_company=true.',
         inputSchema: { application_id: id, job_id: id,
-            other_company: z.boolean().default(false)
-                .describe('True only after the operator said the application was made for this posting although the companies differ.') },
+            other_company: OTHER_COMPANY },
         annotations: WRITE,
     }, ({ application_id, job_id, other_company }) => write(async () => {
         const [app, job] = await Promise.all([findApplication(application_id), findJob(job_id)])
         // A missing or linked one is the action's to refuse.
         const free = app && job && !app.job_posting && job.application_id === null
-        if (free && !other_company && !sameCompany(app.company_name, job.company_name)) {
-            throw new ToolInputError(`Not linked: application #${app.id} is ${named(app)}, but job ${job.id} is ${named(job)}. ` +
-                'Ask the operator whether this is the right pair; if it is, call again with other_company=true.')
-        }
+        if (free && !other_company) checkPair(app, job)
         const linked = data(await linkApplication(application_id, job_id, 'mcp'))
         const pair = app && job ? `application #${app.id} (${named(app)}) and job ${job.id} (${named(job)})` : 'them'
         return { linked, undo: UNLINK_IN_WEB,
@@ -137,7 +151,7 @@ export function addWriteTools(server: McpServer) {
         const res = data(await updateApplicationStatus(application_id, next, day, 'mcp'))
         const which = `application #${application_id}${app ? ` (${named(app)})` : ''}`
         return { application_id, status: res.status, recorded: res.recorded,
-            summary: `Recorded ${res.recorded}${day ? ` on ${day}` : ''} for ${which}. ` + (res.status === res.recorded
+            summary: `Recorded ${res.recorded} ${day && day < todayISO() ? `on ${day}` : 'today'} for ${which}. ` + (res.status === res.recorded
                 ? `Its status is now ${res.status}.` : `A later change stands, so its status is still ${res.status}.`),
             undo: 'No tool removes a status: the operator can, in the history on the web Applications page.' }
     }))
@@ -176,14 +190,20 @@ export function addWriteTools(server: McpServer) {
         const row = data(result)
         const state = result.success ? result.state : null
         const before = job?.override
-        const did = decision === 'clear' ? 'Took back the decision on' : decision === 'cut' ? 'Ruled out' : 'Put back'
+        const same = before?.decision === decision
+        const unchanged = same && before.reason === row.reason
+        // The way back to what was stored: the same decision again would keep the reason it has now.
+        const back = before && !unchanged
+            ? `override_job(${job_id}, '${before.decision}'${!before.reason && same ? ", reason ''" : ''})${before.reason ? ' with the reason in earlier_reason' : ''}`
+            : `override_job(${job_id}, 'clear')`
+        const did = unchanged ? 'Nothing changed for' : same ? 'Changed the reason on' : decision === 'clear' ? 'Took back the decision on' : decision === 'cut' ? 'Ruled out' : 'Put back'
         const now = { kept: 'It is among the postings left to apply to.', cut: 'It is not among the postings left to apply to.',
             in_progress: 'It is still waiting to be judged.', closed: 'Its source no longer lists it, so it stays closed.',
             applied: 'It has an application, so it stays applied to.' }[state ?? 'applied']
         return { job_id, [decision === 'clear' ? 'cleared' : 'override']: row, state,
             summary: `${did} job ${job_id}${job ? ` (${named(job)})` : ''}. ${now}`,
-            undo: before ? `override_job(${job_id}, '${before.decision}')${before.reason ? ' with the reason in earlier_reason' : ''}` : `override_job(${job_id}, 'clear')`,
-            ...(before?.reason ? { earlier_reason: before.reason } : {}) }
+            undo: back,
+            ...(before?.reason && !unchanged ? { earlier_reason: before.reason } : {}) }
     }))
 
     server.registerTool('add_posting', {
@@ -208,6 +228,7 @@ export function addWriteTools(server: McpServer) {
         },
         annotations: WRITE,
     }, (a) => write(async () => {
+        const confirmed = Boolean((await getCandidateProfile()).profile?.confirmed_at)
         const { added, id: jobId, matched_by } = data(await addPosting(a))
         const posting = await getJobPosting(jobId)
         if (!posting) throw new ToolInputError(`job ${jobId} was not found`)
@@ -215,7 +236,7 @@ export function addWriteTools(server: McpServer) {
             where: { id: posting.application_id },
             select: { id: true, company_name: true, job_title: true, status: true, date_applied: true },
         })
-        const waits = "It is waiting to be judged: the worker's next pass does it, then it is kept or cut with a reason."
+        const waits = confirmed ? 'It waits to be judged by the next passes of the worker, then it is kept or cut with a reason.' : `It waits to be judged. ${NOT_CONFIRMED}`
         return { added, matched_by, job: postingView(posting), application,
             summary: !added ? `Nothing was stored: this is job ${jobId}, ${named(posting)}, which was already there.`
                 : `Stored job ${jobId}, ${named(posting)}. ${posting.state === 'cut' ? 'It is ruled out, as the operator said.' : waits}`,
@@ -278,11 +299,14 @@ export function addWriteTools(server: McpServer) {
         const now = profile as Record<string, unknown>
         const changed = Object.keys(body).filter((k) => JSON.stringify(before?.[k]) !== JSON.stringify(now[k]))
         const previous = before && changed.length ? Object.fromEntries(changed.map((k) => [k, before[k]])) : null
+        const gone = previous && changed.includes('locations') ? locationsToReplace(before!.locations as string[]) : []
         return { candidate_profile: profile, previous,
             summary: profile.unchanged ? 'Nothing changed: the profile already says this.'
                 : `Saved the profile (${changed.join(', ')}). It applies from the next pass; postings already kept or cut stay as they are.` +
-                    (profile.confirmed_at ? '' : ' Nothing is judged until the operator confirms the profile in the web.'),
-            undo: previous ? 'set_candidate_profile with the values in `previous`' : null }
+                    (profile.confirmed_at ? '' : ` ${NOT_CONFIRMED}`),
+            undo: previous ? 'set_candidate_profile with the values in `previous`' + (gone.length
+                ? `, except the locations ${gone.map(quoted).join(', ')}, which are no longer accepted: ask for the state or country` : '')
+                : profile.unchanged ? null : 'There was no profile before this one: set each field again as the operator wants it.' }
     }))
 
     server.registerTool('set_source_settings', {
@@ -312,7 +336,7 @@ export function addWriteTools(server: McpServer) {
         const now = view.source_settings as Record<string, unknown>
         const changed = Object.keys(now).filter((k) => JSON.stringify(before[k]) !== JSON.stringify(now[k]))
         return { ...view, unchanged, previous: changed.length ? Object.fromEntries(changed.map((k) => [k, before[k]])) : null,
-            summary: changed.length ? `Saved ${changed.join(', ')}. It applies from the next pass.` : 'Nothing changed: the settings already say this.',
+            summary: changed.length ? `Saved ${changed.join(', ')}. It applies from the next pass.` : unchanged ? 'Nothing changed: the settings already say this.' : 'Saved. The next pass runs on the same values as before.',
             undo: changed.length ? 'set_source_settings with the values in `previous`' : null }
     }))
 
@@ -327,7 +351,7 @@ export function addWriteTools(server: McpServer) {
             'it is added (this call waits up to 40 seconds for it): a 404, a board that lists no postings, a ' +
             'fetch error or no answer from the worker is refused with the reason, and nothing is added. ' +
             'Tell the operator the reason; adding the board all the same (`add_anyway`) is theirs to decide. ' +
-            'If your client timed out first, the board may have been added anyway: list_sources before ' +
+            'If your client timed out first, the board may have been added anyway: list_sources with `search` before ' +
             "retrying (a retry then fails as 'already on the watchlist').",
         inputSchema: {
             name: z.string().min(1).max(300),
@@ -353,7 +377,7 @@ export function addWriteTools(server: McpServer) {
         }
         const added = data(await addToWatchlist(ask, 'mcp'))
         return { source: sourceView(added), undo: `remove_source(${added.id})`,
-            summary: `Added ${short(added.name)} (${added.source}/${short(added.slug)}). The worker reads it from its next pass on.`,
+            summary: `Added ${quoted(added.name)} (${added.source}, ${quoted(added.slug)}). The worker reads it from its next pass on.`,
             ...(refusedBefore && { warning: `Added without a passing board check: ${refusedBefore}` }) }
     }))
 
@@ -365,6 +389,6 @@ export function addWriteTools(server: McpServer) {
     }, ({ source_id }) => write(async () => {
         const removed = data(await removeFromWatchlist(source_id, 'mcp'))
         return { removed: sourceView(removed), undo: 'The operator can put it back on the web Activity page.',
-            summary: `Removed ${short(removed.name)} (${removed.source}/${short(removed.slug)}). The postings already stored from it stay.` }
+            summary: `Removed ${quoted(removed.name)} (${removed.source}, ${quoted(removed.slug)}). The postings already stored from it stay.` }
     }))
 }
