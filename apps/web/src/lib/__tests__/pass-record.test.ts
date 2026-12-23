@@ -191,7 +191,7 @@ const funnel = ({ status, counts }: Case) => intakeFunnel({ started_at: START, s
 test('the stage lines of the records a real pass writes (#449)', () => {
     const shown = Object.fromEntries(Object.entries(CASES).map(([name, record]) => {
         const d = describePass(pass(record), at(1))
-        // The gate's skip is the checklist's to say, so only the missing key is a problem (#448).
+        // The gate's skip is Setup's to say, so only the missing key is a problem (#448).
         expect(d.problem).toBe(name === 'triage_skipped'
             ? 'Triage was skipped in the last run (no_api_key: no OpenRouter key was stored; add one in Settings).' : null)
         expect(d.ranWith).toBe('triage openrouter-native, USD 0.25 cap; every 24h')
@@ -285,7 +285,7 @@ test('a healthy pass with failing boards, a dead feed and stage errors asks noth
     expect(needsAction(health(pass({ counts: { ...COUNTS, feed: { simplify: { download_failed: 'timeout' } } } })), [], DONE, at(1))).toBeNull()
 })
 
-test('what the setup checklist already says is not repeated, the rest is', () => {
+test('what Setup already says is not repeated, the rest is', () => {
     const open = (provider: boolean, triage = true) => ({ complete: false, steps: { provider, triage, confirmed: true } })
     const gated = { requirements: { skipped: 'profile not confirmed' }, triage: { skipped: 'profile not confirmed' } }
     expect(needsAction(health(null), [], open(true), at(0))).toBeNull()
@@ -318,7 +318,7 @@ test('a target role saved after the pass that skipped triage for want of one ans
 
 // The worker starts no pass while the settings are invalid (schedule.py pass_due), so that record
 // grows old beside a healthy worker.
-test('invalid settings during setup: the checklist says it, and the worker is not called stopped for waiting', () => {
+test('invalid settings during setup: Setup says it, and the worker is not called stopped for waiting', () => {
     const setup = (provider: boolean, confirmed = true) => ({ complete: false, steps: { provider, triage: true, confirmed } })
     const unset = failed('settings_invalid')
     const line = (over: Partial<PassHealth>, hours: number, provider = true) => needsAction({ ...unset, ...over }, [], setup(provider), at(hours))

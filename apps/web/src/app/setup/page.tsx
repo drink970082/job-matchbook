@@ -11,6 +11,7 @@ export const dynamic = 'force-dynamic'
 export default async function SetupPage({ searchParams }: { searchParams: Promise<{ step?: string }> }) {
     const [{ step }, flow] = await Promise.all([searchParams, getSetupFlow()])
     if (!isSetupStep(step) || stepIndex(step) > stepIndex(flow.next)) redirect(setupHref(flow.next))
+    if (step === 'fetch' && flow.next === 'postings') redirect(setupHref('postings'))   // confirmed: nothing to choose there
     return (
         <AppShell active="/setup" setupStep={{ shown: step, next: flow.next }}>
             <SetupFlowPage key={step} step={step} initial={flow} prompt={getMcpTemplates()['prompt-set-me-up.txt']} />

@@ -910,6 +910,37 @@ def has_postings(conn: sqlite3.Connection) -> bool:
     return conn.execute("SELECT 1 FROM job_postings LIMIT 1").fetchone() is not None
 
 
+def judged_since(conn: sqlite3.Connection, confirmed_at: str | None) -> bool:
+    """Whether a pass that started after the confirmation has ended `ok`: one has judged."""
+    return confirmed_at is not None and conn.execute(
+        "SELECT 1 FROM pass_records WHERE status='ok' AND started_at > ? LIMIT 1",
+        (confirmed_at,)).fetchone() is not None
+
+
+def undecided_postings(conn: sqlite3.Connection) -> list[dict]:
+    """What the fetch stored and nobody decided: in progress, never judged, from a source, with
+    no application and no override."""
+    return [dict(r) for r in conn.execute(
+        f"SELECT p.id, p.job_title, p.posted_at FROM job_postings p WHERE {_PENDING} "
+        f"AND p.added_by IS NULL AND NOT {_OVERRIDDEN} "
+        "AND NOT EXISTS (SELECT 1 FROM triage_verdicts j WHERE j.job_posting_id=p.id)")]
+
+
+def drop_postings(conn: sqlite3.Connection, ids: list[int]) -> None:
+    """Delete postings that no longer pass the title and age filters, as a fetch would have
+    dropped them. Only `undecided_postings` may be given: a decided one is never deleted."""
+    conn.executemany("DELETE FROM requirements_verdicts WHERE job_posting_id=?", [(i,) for i in ids])
+    conn.executemany("DELETE FROM job_postings WHERE id=?", [(i,) for i in ids])
+    conn.commit()
+
+
+def newest_ok_config(conn: sqlite3.Connection) -> dict:
+    """The recorded config of the newest pass that ended `ok`; empty with none."""
+    row = conn.execute("SELECT config_json FROM pass_records WHERE status='ok' "
+                       "ORDER BY started_at DESC, id DESC LIMIT 1").fetchone()
+    return json.loads(row[0]) if row and row[0] else {}
+
+
 def unfetched_boards(conn: sqlite3.Connection, *, added_since: str) -> set[tuple[str, str]]:
     """(source, slug) of the watchlist rows with no fetch record, added at `added_since` or
     later. The stored times are compared as text."""

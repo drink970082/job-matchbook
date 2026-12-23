@@ -57,7 +57,7 @@ export function SetupFlowPage({ step, initial, prompt }: { step: SetupStep; init
             {step === 'profile' ? <Profile done={flow.next !== 'profile'} prompt={prompt} go={go} />
                 : step === 'companies' ? <Companies flow={flow} go={go} />
                     : step === 'provider' ? <Provider flow={flow} go={go} />
-                        : step === 'fetch' ? <FirstFetch flow={flow} go={go} /> : <Postings flow={flow} />}
+                        : step === 'fetch' && flow.next !== 'postings' ? <FirstFetch flow={flow} go={go} /> : <Postings flow={flow} />}
         </div>
     )
 }
@@ -112,16 +112,18 @@ function Companies({ flow, go }: StepProps) {
 
 function Provider({ flow, go }: StepProps) {
     const { busy, run } = useRun()
+    const confirmed = flow.next === 'postings'
+    const owed = !confirmed && (!flow.fetched || flow.fetched.stale)
     const start = () => {
-        if (!flow.fetched && !flow.running && !busy) run()
-        go('fetch')
+        if (owed && !flow.running && !busy) run()
+        go(confirmed ? 'postings' : 'fetch')
     }
     return (
         <>
             <ProviderSettings />
             {flow.provider && (
                 <div className="border-t pt-6">
-                    <Button onClick={start}>{flow.fetched ? 'Continue' : 'Continue and fetch the postings'}</Button>
+                    <Button onClick={start}>{owed ? 'Continue and fetch the postings' : 'Continue'}</Button>
                 </div>
             )}
         </>
@@ -152,8 +154,6 @@ function StartRun({ title, failed }: { title: string; failed: boolean }) {
     )
 }
 
-const AGES = [14, 30, 60]
-
 function FirstFetch({ flow, go }: StepProps) {
     const { run } = useRun()
     const [days, setDays] = useState(flow.maxAgeDays)
@@ -162,17 +162,24 @@ function FirstFetch({ flow, go }: StepProps) {
     const [version, setVersion] = useState(flow.version)
     const [refusal, setRefusal] = useState<string | null>(null)
     const { fetched } = flow
-    if (flow.running && !fetched) {
+    if (flow.running) {
         const { boards, of } = flow.progress
         return <Progress title="Fetching" done={boards} of={of}>{of ? `${n(boards)} of ${count(of, 'board')} read.` : 'Starting.'} You can leave this page.</Progress>
     }
     if (!fetched) return <StartRun title="Fetch the postings" failed={flow.failed} />
 
-    const within = fetched.within
-    const offered = within ? [...new Set([...AGES, flow.maxAgeDays])].sort((a, b) => (a || Infinity) - (b || Infinity)) : []
-    const fits = (age: number) => within?.[age] ?? (age === flow.maxAgeDays ? fetched.inScope : null)
-    const most = Math.max(1, ...offered.map((a) => fits(a) ?? 0))
-    const chosen = fits(days) ?? fetched.inScope
+    if (fetched.stale) {
+        return (
+            <>
+                <PageHeader title="Fetch again">Your title words or your companies changed since the last fetch.</PageHeader>
+                <RunPassButton />
+            </>
+        )
+    }
+
+    const { ages } = fetched
+    const most = Math.max(1, ...ages.map((a) => a.fits ?? 0))
+    const chosen = ages.find((a) => a.days === days)?.fits ?? null
     const start = async () => {
         if (version === null) return
         setStarting(true)
@@ -193,23 +200,21 @@ function FirstFetch({ flow, go }: StepProps) {
     }
     return (
         <>
-            <PageHeader title={`${count(fetched.listed, 'posting')} found, ${n(chosen)} fit your titles and dates`}>
+            <PageHeader title={`${count(fetched.listed, 'posting')} found${chosen === null ? '' : `, ${n(chosen)} fit your titles and dates`}`}>
                 {fetched.failed > 0 && <>{count(fetched.failed, 'board')} could not be read: see <Link className="underline" href="/companies">Companies</Link>.</>}
             </PageHeader>
-            {offered.length > 0 && (
-                <fieldset className="space-y-1">
-                    <legend className="pb-2 text-sm font-medium">How old may a posting be?</legend>
-                    {offered.map((age) => (
-                        <label key={age} className="grid grid-cols-[auto_5rem_minmax(0,1fr)_7rem] items-center gap-3 py-1.5 text-sm">
-                            <input type="radio" name="age" checked={days === age} onChange={() => setDays(age)} />
-                            {age ? `${age} days` : 'Any age'}
-                            <span aria-hidden="true" className="h-2 rounded-full bg-muted"><span className={`block h-2 rounded-full ${days === age ? 'bg-foreground' : 'bg-muted-foreground/40'}`}
-                                style={{ width: `${(fits(age) ?? 0) / most * 100}%` }} /></span>
-                            <span className="text-right text-muted-foreground">{fits(age) === null ? '' : count(fits(age)!, 'posting')}</span>
-                        </label>
-                    ))}
-                </fieldset>
-            )}
+            <fieldset className="space-y-1">
+                <legend className="pb-2 text-sm font-medium">How old may a posting be?</legend>
+                {ages.map(({ days: age, fits }) => (
+                    <label key={age} className="grid grid-cols-[auto_5rem_minmax(0,1fr)_7rem] items-center gap-3 py-1.5 text-sm">
+                        <input type="radio" name="age" checked={days === age} onChange={() => setDays(age)} />
+                        {age ? `${age} days` : 'Any age'}
+                        <span aria-hidden="true" className="h-2 rounded-full bg-muted"><span className={`block h-2 rounded-full ${days === age ? 'bg-foreground' : 'bg-muted-foreground/40'}`}
+                            style={{ width: `${(fits ?? 0) / most * 100}%` }} /></span>
+                        <span className="text-right text-muted-foreground">{fits === null ? '' : count(fits, 'posting')}</span>
+                    </label>
+                ))}
+            </fieldset>
             {fetched.droppedTitle > 0 && (
                 <p className="text-sm text-muted-foreground">
                     Your title words left out {n(fetched.droppedTitle)}
@@ -218,18 +223,30 @@ function FirstFetch({ flow, go }: StepProps) {
                 </p>
             )}
             <div className="space-y-2">
-                <Button onClick={start} disabled={starting || flow.running || flow.next !== 'fetch' && flow.next !== 'postings'}>
-                    Start judging {count(chosen, 'posting')}{flow.jev ? `, about $${Math.max(0.01, chosen / 10_000).toFixed(2)}` : ''}
-                </Button>
+                {chosen === 0 ? (
+                    <div className="flex flex-wrap gap-2">
+                        <Button asChild><Link href="/companies">{fetched.failed > 0 ? 'Check the companies' : 'Add companies'}</Link></Button>
+                        <Button variant="outline" onClick={start} disabled={starting}>Finish, and judge what later runs find</Button>
+                    </div>
+                ) : (
+                    <Button onClick={start} disabled={starting}>
+                        Start judging{chosen !== null && ` ${count(chosen, 'posting')}`}{chosen !== null && flow.jev && `, about $${Math.max(0.01, chosen * JEV_USD).toFixed(2)}`}
+                    </Button>
+                )}
                 {refusal && <p role="alert" className="text-sm text-destructive">{refusal}</p>}
                 <p className="text-sm text-muted-foreground">
                     A posting is judged once: later changes to your profile apply to new postings.
-                    {flow.limit !== null && chosen > flow.limit && ` A run judges at most ${n(flow.limit)}; the rest wait for the next.`}
+                    {chosen !== null && (flow.limit !== null && chosen > flow.limit
+                        ? ` A run judges at most ${n(flow.limit)}; the rest wait for the next.`
+                        : flow.jev && flow.capUsd !== null && chosen * JEV_USD > flow.capUsd && ` A run stops at $${flow.capUsd.toFixed(2)}; the rest wait for the next.`)}
                 </p>
             </div>
         </>
     )
 }
+
+// What JEV costs per posting, as measured (docs/SETUP.md).
+const JEV_USD = 0.00012
 
 const ROW_MS = 220
 const STAY_MS = 1400
@@ -281,7 +298,8 @@ function Postings({ flow }: { flow: SetupFlow }) {
     const [played, setPlayed] = useState(false)
     const onShown = useCallback((all: boolean) => setPlayed(all), [])
     const { progress, kept, cut, waiting } = flow
-    if (!flow.judged && !flow.running && !busy && state?.request !== 'started' && state?.request !== 'already_running') {
+    // A run that failed is over, whatever the worker answered when it was asked for.
+    if (!flow.judged && !flow.running && !busy && (flow.failed || state?.request !== 'started' && state?.request !== 'already_running')) {
         return <StartRun title="Judge the postings" failed={flow.failed} />
     }
     if (!flow.judged && progress.queued === null) {
@@ -304,7 +322,7 @@ function Postings({ flow }: { flow: SetupFlow }) {
         return (
             <>
                 <PageHeader title={`${count(kept, 'posting')} ${kept === 1 ? 'is' : 'are'} left for you`}>
-                    {n(cut)} cut{waiting > 0 && `, ${n(waiting)} still waiting for a later run`}. New postings are looked for on every run.
+                    {n(cut)} cut{waiting > 0 && `, ${n(waiting)} still waiting${flow.stopped === 'provider' ? ': the AI provider did not answer as it should' : ' for a later run'}`}. New postings are looked for on every run.
                 </PageHeader>
                 <div className="flex flex-wrap gap-2">
                     <Button asChild><Link href="/jobs">See {kept === 1 ? 'the posting' : `the ${n(kept)} postings`}</Link></Button>
@@ -315,18 +333,35 @@ function Postings({ flow }: { flow: SetupFlow }) {
     }
     const top = Object.entries(flow.why).filter(([check, times]) => check in CHECKS && times > 0).sort((a, b) => b[1] - a[1])[0]
     const [why, section, change] = top ? CHECKS[top[0]] : [null, 'work' as const, 'Change the work you want']
+    // Nothing kept while some wait is no result yet: say what they wait for.
+    if (waiting > 0) {
+        return (
+            <>
+                <PageHeader title={waiting === 1 ? '1 posting still waits' : `${n(waiting)} postings still wait`}>
+                    {flow.stopped === 'provider' ? <>The AI provider did not answer as it should. <Link className="underline" href="/runs">Runs</Link> says why.</>
+                        : flow.stopped === 'limit' ? 'The run reached its limit. The next run goes on.' : 'The next run judges them.'}
+                    {cut > 0 && ` ${n(cut)} cut so far.`}
+                </PageHeader>
+                <div className="flex flex-wrap gap-2">
+                    {flow.stopped && <Button asChild><Link href={settingsHref('provider')}>{flow.stopped === 'provider' ? 'Check the AI provider' : 'Change the limit'}</Link></Button>}
+                    <Button asChild variant="outline"><Link href="/runs">Open Runs</Link></Button>
+                    {cut > 0 && seeCuts}
+                </div>
+            </>
+        )
+    }
     return (
         <>
-            <PageHeader title={waiting > 0 && !cut ? 'The postings are still waiting' : 'Nothing was left this time'}>
-                {flow.skipped || (waiting > 0 && !cut)
-                    ? <>The AI judged none: {count(waiting, 'posting')} wait. <Link className="underline" href="/runs">Runs</Link> says why.</>
-                    : cut > 0 ? <>{n(cut)} cut{why && top && `, ${n(top[1])} of them for ${why}`}. A change applies to new postings.</>
-                        : 'No posting fit your titles and dates.'}
+            <PageHeader title="Nothing was left this time">
+                {cut > 0 ? <>{n(cut)} cut{why && `, most often for ${why}`}. A change applies to new postings.</>
+                    : flow.boardsFailed > 0 ? <>{count(flow.boardsFailed, 'board')} could not be read.</> : 'No posting fit your titles and dates.'}
             </PageHeader>
             <div className="flex flex-wrap gap-2">
-                {flow.skipped ? <Button asChild><Link href={settingsHref('provider')}>Check the AI provider</Link></Button>
-                    : <Button asChild><Link href={settingsHref(section)}>{change}</Link></Button>}
-                <Button asChild variant="outline"><Link href="/companies">Add companies</Link></Button>
+                {cut === 0 && flow.boardsFailed > 0 ? <Button asChild><Link href="/companies">Check the companies</Link></Button>
+                    : <>
+                        <Button asChild><Link href={settingsHref(section)}>{change}</Link></Button>
+                        <Button asChild variant="outline"><Link href="/companies">Add companies</Link></Button>
+                    </>}
                 {cut > 0 && seeCuts}
             </div>
         </>

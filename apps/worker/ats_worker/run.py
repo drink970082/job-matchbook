@@ -32,7 +32,7 @@ from .providers import PROVIDERS, make_extractor
 from .requirements.errors import ModelResponseError, provider_failure_category
 from .schedule import (NO_WORK_FAILURES, UnusableStoredTime, _run_scheduler, first_fetch_owed,
                        interval_start, last_counted_start, next_pass_at, pass_due, pass_interval,
-                       requested_pass_waits)
+                       refetch_owed, requested_pass_waits)
 
 
 def capture_usage(*args, **kwargs):
@@ -209,6 +209,13 @@ def run_once(*, db_path, settings: settings_mod.Settings | None = None,
 
         def fetch_board(source, slug, name, **kw):
             return fetch_company(source, slug, name, browser=walled_by_browser, **kw)
+
+        if not db.judged_since(conn, prof.confirmed_at if prof else None):
+            gone = pipeline.run_rescope(
+                conn, title_filter=list(scope.title_include), title_exclude=list(scope.title_exclude),
+                max_age_days=scope.max_age_days, now=now)
+            if gone:
+                print(f"[fetch] dropped {gone} stored posting(s) the title and age filters refuse now")
 
         fetch_counts: dict = {}
         lists = pipeline.BoardLists()
@@ -486,6 +493,9 @@ def _pass_config(scope, *, triage: dict | None, settings=None) -> dict:
             # on and this is false. None while browser sources are off (not checked).
             "playwright": playwright_available() if settings.browser_sources else None,
             "max_age_days": scope.max_age_days if scope is not None else None,
+            # With the age, what the fetch dropped by: the setup page and `refetch_owed` compare them.
+            "title_include": list(scope.title_include) if scope is not None else None,
+            "title_exclude": list(scope.title_exclude) if scope is not None else None,
             # The pass interval: the web judges an overlong `running` row against it.
             "schedule_hours": settings.pass_interval_hours,
             "container": in_container(),
@@ -723,17 +733,18 @@ def main(argv=None) -> None:
         # Under the pass lock: the trigger the pass runs with, or False for none. A pass due
         # anyway (a tick that misfired, the launch) is the scheduled one, early: no trigger, so the
         # next tick does not run a second one. Refused for REPEAT_WAIT_S after the last pass
-        # started, unless one is due or that one failed before any work. A stored time that cannot
+        # started, unless one is due, setup owes a new fetch, or that one failed before any work. A stored time that cannot
         # be used is logged and the requests are left with no outcome: the web says to read this log.
         hours, state = schedule()
         conn = db.connect(args.db)
         try:
             newest = db.newest_pass(conn)
+            refetch = refetch_owed(conn)
         finally:
             conn.close()
         try:
             due, why = pass_due(_clock(), hours, **state)
-            wait = requested_pass_waits(_clock(), newest=newest and tuple(newest), due=due)
+            wait = requested_pass_waits(_clock(), newest=newest and tuple(newest), due=due or refetch)
         except UnusableStoredTime as exc:
             logging.error("no requested pass: %s", exc)
             return False

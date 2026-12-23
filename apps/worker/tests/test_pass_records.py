@@ -148,7 +148,7 @@ def test_the_recorded_config_is_the_effective_one_and_never_a_secret(
     assert "SECRET" not in json.dumps(row)
     assert row["config"] == {
         "triage": {"backend": "api", "model": "m-1", "effort": None, "limit": 9, "max_usd": None},
-        "feeds": [], "browser_sources": True, "playwright": False, "max_age_days": 14,
+        "feeds": [], "browser_sources": True, "playwright": False, "max_age_days": 14, "title_include": [], "title_exclude": [],
         "schedule_hours": 6,
         "container": True,
         "uncapped": [],

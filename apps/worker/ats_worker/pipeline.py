@@ -110,6 +110,19 @@ AGE_CHOICES = ("14", "30", "60")
 TITLE_EXAMPLES = 5
 
 
+def run_rescope(conn, *, title_filter, title_exclude, max_age_days, now) -> int:
+    """Apply the title and age filters again to the postings stored and not decided, and drop
+    those they refuse now. run.py calls it until a confirmed pass has judged: the setup page lets
+    the user change both after the first fetch, and says how many postings will be judged."""
+    rows = db.undecided_postings(conn)
+    inside = {p["id"] for p in prefilter_postings(
+        rows, title_filter=title_filter, title_exclude=title_exclude,
+        max_age_days=max_age_days, now=now)}
+    gone = [p["id"] for p in rows if p["id"] not in inside]
+    db.drop_postings(conn, gone)
+    return len(gone)
+
+
 def run_fetch(conn, companies, title_filter, *, now, fetch_fn=None,
               title_exclude=None, max_age_days=0, candidate=None,
               profile_version: int | None = None,

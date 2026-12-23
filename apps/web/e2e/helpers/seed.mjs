@@ -137,7 +137,7 @@ export async function seed(url = DATABASE_URL) {
                 created_at: `2025-12-${String(31 - Math.floor((i - 1) / 1)).padStart(2, '0')}T00:00:00.000Z`,
             } })
         }
-        for (const c of WATCHLIST) await prisma.watchlist.create({ data: c })
+        for (const c of WATCHLIST) await prisma.watchlist.create({ data: { last_fetch_status: 'ok', ...c } })
     } finally {
         await prisma.$disconnect()
     }

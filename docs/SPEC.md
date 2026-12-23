@@ -409,7 +409,8 @@ modules are pure and dependency-injected; real services are wired only in `run.p
     attempt goes through the same `once()` as a tick, under the pass lock. A held lock answers
     `already_running`; nothing queues. Under the lock it answers `too_soon` within 15 minutes of
     the newest pass's start (`schedule.requested_pass_waits`), except when that pass failed
-    `settings_invalid` or `profile_invalid`, or a pass is due anyway (`pass_due`). Otherwise it
+    `settings_invalid` or `profile_invalid`, a pass is due anyway (`pass_due`), or setup owes a new fetch
+    (`refetch_owed`: before the confirmation, other title words or a board never read). Otherwise it
     runs the pass and answers `started` once the pass's `running` row exists; a failed write of
     that answer is logged and the pass goes on. The pass is recorded
     `trigger` `requested`, unless a pass was due anyway: then it is the scheduled pass, early, and
@@ -1245,19 +1246,24 @@ through Prisma and writes only through Server Actions.
     named in the address (`?step=`): the profile, the companies, the AI provider, the first fetch, the
     first postings. A step opens once those before it are done; an address past that leads to the next
     step. The page asks the server every 1.5 s, so a profile an AI client saves, or a run, moves it on.
-    Setup is open (`open`: in the menu, and where `/` leads) until a requirement, a target role, a
-    board and a provider are stored, the profile is confirmed, and one run that started after the
+    Setup is open (`open`: in the menu, and where `/` leads) until a requirement, a target role
+    and a provider are stored, the profile is confirmed, and one run that started after the
     confirmation has ended `ok`.
     Leaving the provider step asks for a run when none has read a board yet. The fetch step reads the
     newest `ok` run that did: what it listed, how many titles it dropped with up to three of them, and
-    how many fit at 14, 30 and 60 days (`titled_within`, §9); for another stored limit, the postings in progress. "Start judging"
+    how many a run would judge at 14, 30 and 60 days and at the stored limit: up to the limit that run
+    fetched under, the stored postings in progress; past it, `titled_within` (§9) and what the feeds
+    stored. When the title words changed since, or a watched board was never read, the figures are
+    `stale`: the page shows none and asks for a new fetch. "Start judging"
     (`startJudging`) stores the chosen age, confirms the profile (`confirmCandidateProfile`: refused
     without a requirement or a provider, and when a version other than the one the page was opened with
     is stored; it sets `confirmed_at` once) and asks for a run, which the confirmation makes due at once.
     The last step follows that run from its pass record: boards read, then postings judged. Up to 14
     decided postings show one after another, a cut one struck, then shrunk and faded into the count;
     then the kept count with a link to them and to the cuts (`/jobs?state=cut`), or, with none kept,
-    the requirement that cut most and the setting that changes it, or that the AI judged none.
+    the requirement that cut most and the setting that changes it. While postings wait and none is
+    kept it says so instead, and whether the provider or one of the run's limits stopped it. Once the
+    profile is confirmed the fetch step shows the last step.
     MCP `get_setup_status` returns `steps`, `complete` and, between the first fetch and the
     confirmation, `intake` and `wouldCut`; `steps` is pinned by the `setup` cases of
     `candidate-profile-cases.json`, which the worker's `requirements_candidate()` and `triage_inputs()` also
@@ -1514,7 +1520,9 @@ to other adapters.
   get no candidate: a posting in scope is stored in progress whatever the requirements say (a
   stub-gated board makes its detail call; one with no description, or whose detail call
   failed, is not stored, as on any pass), and the dry run counts what the current requirements would cut. Scope
-  drops (title, age) apply throughout. The first confirmed pass applies the requirements
+  drops (title, age) apply throughout, and until a confirmed pass has ended `ok` each pass applies them again to
+  what is stored: a posting they refuse now, from a source, never judged and with no override or application, is
+  deleted, as the fetch would have dropped it (`run_rescope`). The first confirmed pass applies the requirements
   stage to the waiting postings before any model reads them,
   and from then on the gate also runs at fetch.
 - **A pass judges postings only under a profile that was confirmed when the pass read it.**
@@ -2218,6 +2226,10 @@ changes it.
 | A profile save refuses a field that changed since it was read, and saves nothing | `apps/web/src/__tests__/candidate-profile.int.test.ts::is refused whole when a sent field has another value now, and answers with the stored profile` |
 | A form older than the stored profile keeps the fields it did not edit, and names them | `apps/web/src/components/__tests__/ProfileForm.test.tsx::a save keeps the fields it did not edit, shows them, and names them` |
 | Start judging confirms only the profile version its page was opened with; another is refused once | `apps/web/e2e/setup-flow.spec.ts::a profile changed behind the page is refused once, and nothing is confirmed unseen` |
+| The age and title words chosen after the first fetch apply to what it stored, never to a posting the user added or decided | `apps/worker/tests/test_evaluate_once.py::test_the_age_and_words_chosen_after_the_first_fetch_apply_to_what_it_stored` |
+| Once a pass has judged, a narrower age deletes nothing | `apps/worker/tests/test_evaluate_once.py::test_once_a_pass_has_judged_a_narrower_age_drops_nothing_stored` |
+| Setup's age choices count what a run would judge | `apps/web/src/__tests__/setup.int.test.ts::the age choices count what a run would judge: stored postings up to the fetched limit, the figures of the run past it (#603)` |
+| A failed provider is named on the last step of Setup, not the profile | `apps/web/src/components/__tests__/SetupFlowPage.test.tsx::a provider that failed is named, not the profile` |
 | `titled_within` counts each listing once, whatever the age limit is | `apps/worker/tests/test_pass_records.py::test_titled_within_counts_each_listing_once_whatever_the_age_limit` |
 | Before confirmation a fetched requirements miss is stored in progress and counted in the dry run; the first confirmed pass cuts it with no provider call | `apps/worker/tests/test_evaluate_once.py::test_before_confirmation_a_fetched_requirement_miss_is_stored_in_progress` |
 | Before confirmation the stub gate drops on scope only | `apps/worker/tests/test_evaluate_once.py::test_the_stub_gate_judges_requirements_only_once_confirmed` |
@@ -2732,8 +2744,8 @@ changes it.
 | MCP `get_ats_overview` gives the problem and the stage lines the Runs strip shows | `apps/web/src/__tests__/mcp.int.test.ts::get_ats_overview gives the problem and the stage lines the Activity page shows (#447)` |
 | Every page names a failed pass, a stopped or hung worker, a skipped stage and a logout | `apps/web/src/lib/__tests__/pass-record.test.ts::the user has to act on a failed pass, a stopped or hung worker, a skipped stage and a logout` |
 | No pass problem line for failing boards, a failed feed download or stage errors | `apps/web/src/lib/__tests__/pass-record.test.ts::a healthy pass with failing boards, a dead feed and stage errors asks nothing of the user` |
-| The pass problem line does not repeat the setup checklist | `apps/web/src/lib/__tests__/pass-record.test.ts::what the setup checklist already says is not repeated, the rest is` |
-| A worker that waits for valid settings is not called stopped | `apps/web/src/lib/__tests__/pass-record.test.ts::invalid settings during setup: the checklist says it, and the worker is not called stopped for waiting` |
+| The pass problem line does not repeat Setup | `apps/web/src/lib/__tests__/pass-record.test.ts::what Setup already says is not repeated, the rest is` |
+| A worker that waits for valid settings is not called stopped | `apps/web/src/lib/__tests__/pass-record.test.ts::invalid settings during setup: Setup says it, and the worker is not called stopped for waiting` |
 | A target role saved since ends the line about the triage skipped for want of one | `apps/web/src/lib/__tests__/pass-record.test.ts::a target role saved after the pass that skipped triage for want of one answers it` |
 | A failed read of the pass problem line does not break the page | `apps/web/src/__tests__/page-problem.int.test.ts::a read that fails shows no line and throws nothing` |
 | MCP `get_ats_overview` names a logged-out subscription as the page line does | `apps/web/src/__tests__/mcp.int.test.ts::get_ats_overview names a logged-out subscription as the line on every page does (#448)` |

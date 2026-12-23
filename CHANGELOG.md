@@ -9,9 +9,10 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 - **Setup is a page of its own, one step at a time (#603)**: profile, companies, AI provider, first fetch, first postings. It
   replaces the checklist above every page. "Start judging" confirms the profile and starts a run at once; before it, the page
-  says how many postings fit at 14, 30 and 60 days, and after it, it shows the judging and what is left, or why nothing is.
+  says how many postings would be judged at 14, 30 and 60 days, and after it, it shows the judging and what is left, or why nothing is.
   `/jobs?state=cut` opens the cuts. The run record gains `boards_total`, `titled_within`, `dropped_title_examples` and
-  triage's `queued`, and is written while a run goes. Update the worker and the web together.
+  triage's `queued`, and is written while a run goes. Until a run has judged, a change of the title words
+  or the age also drops stored postings that nobody decided. Update the worker and the web together.
 - **README: "Reading job boards responsibly"**: what is read, what the optional browser mode does with
   `playwright-stealth` and what it never does, and that the person running it checks each site's terms.
   The landing page links to it.

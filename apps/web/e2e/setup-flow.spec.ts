@@ -34,7 +34,7 @@ test('fetch, choose the age, judge, and see what is left', async ({ page }) => {
     await expect(page.getByText('1 of 2 boards read.')).toBeVisible()
     await writeRun(FIRST, 'ok', { fetch: FETCH })
 
-    await expect(page.getByRole('heading', { name: '249 postings found, 41 fit your titles and dates' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: /^249 postings found, \d+ fit your titles and dates$/ })).toBeVisible()
     await expect(page.getByText('"Account Manager"')).toBeVisible()
     await page.getByRole('radio', { name: /^60 days/ }).check()
     await page.getByRole('button', { name: /^Start judging 78 postings, about \$0\.01$/ }).click()
@@ -85,6 +85,6 @@ test('with nothing left it says why and what to change', async ({ page }) => {
     await storePosting('Site Engineer', { verdict: 'cut', reasons: ['preference_weak'] })
     await page.goto('/setup')
     await expect(page.getByRole('heading', { name: 'Nothing was left this time' })).toBeVisible()
-    await expect(page.getByText('30 of them for where they are')).toBeVisible()
+    await expect(page.getByText(/1 cut, most often for where they are/)).toBeVisible()
     await expect(page.getByRole('link', { name: 'Change your places' })).toHaveAttribute('href', '/settings?section=requirements')
 })

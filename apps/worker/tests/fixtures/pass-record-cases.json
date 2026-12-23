@@ -12,6 +12,10 @@
     "max_age_days": 30,
     "playwright": null,
     "schedule_hours": 24,
+    "title_exclude": [],
+    "title_include": [
+     "engineer"
+    ],
     "triage": {
      "backend": "openrouter-native",
      "effort": null,
@@ -120,6 +124,10 @@
     "max_age_days": 30,
     "playwright": null,
     "schedule_hours": 24,
+    "title_exclude": [],
+    "title_include": [
+     "engineer"
+    ],
     "triage": {
      "backend": "openrouter-native",
      "effort": null,
@@ -208,6 +216,10 @@
     "max_age_days": 30,
     "playwright": null,
     "schedule_hours": 24,
+    "title_exclude": [],
+    "title_include": [
+     "engineer"
+    ],
     "triage": {
      "backend": "openrouter-native",
      "effort": null,

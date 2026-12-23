@@ -89,7 +89,7 @@ test('confirming a profile version other than the stored one is refused (#469)',
     const shown = (await getSetupStatus()).profileVersion!
     expect(shown).toBe(1)
     await prisma.runtime_settings.create({ data: { id: 1, provider_backend: 'codex' } })
-    // An AI client edits the profile after the checklist was rendered.
+    // An AI client edits the profile after the page was rendered.
     await setCandidateProfile({ locations: ['USA'] }, 'mcp')
     const refusal = { success: false, error: 'The profile changed since this page loaded. Review it again in Settings, then confirm' }
     expect(await confirmCandidateProfile(shown)).toEqual(refusal)
@@ -121,8 +121,8 @@ test('the confirmation is stamped once its transaction runs, not while it waits 
     expect(row!.confirmed_at! >= started).toBe(true)
 })
 
-const run = (started_at: string, status: string, counts: object) => prisma.pass_records.create({
-    data: { started_at, status, config_json: '{}', counts_json: JSON.stringify(counts) } })
+const run = (started_at: string, status: string, counts: object, config: object = {}) => prisma.pass_records.create({
+    data: { started_at, status, config_json: JSON.stringify(config), counts_json: JSON.stringify(counts) } })
 const ready = async () => {
     await setCandidateProfile({ locations: ['Canada'], target_roles: ['Backend'], max_age_days: 30 })
     await prisma.watchlist.create({ data: makeWatchlistRow() })
@@ -153,7 +153,56 @@ test('the setup page names the next step and reads the newest run that read a bo
     await run('2026-01-01T01:00:00.000Z', 'ok', { fetch: { boards_attempted: 0 } })
     await run('2026-01-01T02:00:00.000Z', 'running', { fetch: { boards_attempted: 1, boards_total: 2 } })
     expect(await getSetupFlow()).toMatchObject({ next: 'fetch', running: true, judged: false, progress: { boards: 1, of: 2 },
-        fetched: { listed: 9, droppedTitle: 4, examples: ['Nurse'], within: { 14: 1, 30: 3, 60: 5 } } })
+        fetched: { listed: 9, droppedTitle: 4, examples: ['Nurse'] } })
+})
+
+test('the age choices count what a run would judge: stored postings up to the fetched limit, the figures of the run past it (#603)', async () => {
+    await ready()
+    const day = (ago: number) => new Date(Date.now() - ago * 86_400_000).toISOString().slice(0, 10)
+    for (const [external_id, posted_at] of [['new', day(1)], ['mid', day(20)], ['undated', null]] as const) {
+        await prisma.job_postings.create({ data: makeJobPosting({ external_id, posted_at }) })
+    }
+    const words = { title_include: [], title_exclude: [] }
+    const fetch = { boards_attempted: 1, titled_within: { 14: 1, 30: 1, 60: 7 } }
+    await run('2026-01-01T00:00:00.000Z', 'ok', { fetch, feed: { simplify: { inserted: 2 } } }, { max_age_days: 30, ...words })
+    const ages = async () => (await getSetupFlow()).fetched!.ages.map((a) => [a.days, a.fits])
+    expect(await ages()).toEqual([[14, 2], [30, 3], [60, 9]])
+    // No limit then: everything is stored, so a narrower choice is counted from it.
+    await run('2026-01-01T01:00:00.000Z', 'ok', { fetch }, { max_age_days: 0, ...words })
+    await prisma.candidate_profile.update({ where: { id: 1 }, data: { max_age_days: 0 } })
+    expect(await ages()).toEqual([[14, 2], [30, 3], [60, 3], [0, 3]])
+})
+
+test('figures made under other title words, or without a board added since, are stale (#603)', async () => {
+    await ready()
+    await prisma.watchlist.updateMany({ data: { last_fetch_status: 'ok' } })
+    await run('2026-01-01T00:00:00.000Z', 'ok', { fetch: { boards_attempted: 1 } }, { max_age_days: 30, title_include: [], title_exclude: [] })
+    const stale = async () => (await getSetupFlow()).fetched!.stale
+    expect(await stale()).toBe(false)
+    await setCandidateProfile({ title_exclude: ['senior'] })
+    expect(await stale()).toBe(true)
+    await setCandidateProfile({ title_exclude: [] })
+    await prisma.watchlist.create({ data: makeWatchlistRow({ slug: 'added-since' }) })
+    expect(await stale()).toBe(true)
+})
+
+test('a run that left postings waiting says whether the provider or a limit stopped it (#603)', async () => {
+    await ready()
+    await prisma.candidate_profile.update({ where: { id: 1 }, data: { confirmed_at: '2026-01-02T00:00:00.000Z' } })
+    for (const [minute, triage, stopped] of [[1, { stopped: 'breaker', errors: 5 }, 'provider'], [2, { skipped: 'no_api_key' }, 'provider'],
+        [3, { stopped: 'limit', errors: 0 }, 'limit'], [4, { stopped: null, errors: 0 }, null]] as const) {
+        await run(`2026-01-02T00:0${minute}:00.000Z`, 'ok', { triage })
+        expect((await getSetupFlow()).stopped).toBe(stopped)
+    }
+})
+
+test('an install with only the feed, confirmed and judged, is not sent back to Setup (#603)', async () => {
+    await setCandidateProfile({ locations: ['Canada'], target_roles: ['Backend'] })
+    await prisma.runtime_settings.create({ data: { id: 1, provider_backend: 'codex', feeds_enabled: true } })
+    await prisma.candidate_profile.update({ where: { id: 1 }, data: { confirmed_at: '2026-01-02T00:00:00.000Z' } })
+    expect((await getSetupStatus()).open).toBe(true)
+    await run('2026-01-02T00:01:00.000Z', 'ok', {})
+    expect((await getSetupStatus()).open).toBe(false)
 })
 
 test('Start judging stores the age and confirms that version; another version stores and confirms nothing (#603)', async () => {
