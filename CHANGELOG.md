@@ -7,6 +7,9 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **A logo and a landing page.** The logo (`docs/images/logo.svg`, a matchbook with two matches torn
+  out) is the web's favicon and app icon. `site/` is a one-page landing page that GitHub Pages
+  publishes from `main` (workflow Pages); `site/assets/social-preview.png` is the repo's social image.
 - SETUP Path D says how to connect claude.ai: your own HTTPS address and the existing key.
 - **CI installs the product on a clean runner** (job Install): `make demo` and `make up`, each checked
   from outside by `tools/install_smoke.sh`, MCP queries included.
