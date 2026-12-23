@@ -10,7 +10,8 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 - **A list of kept postings says how to show it (#595)**: `list_jobs` answers with `how_to_show`, because one of three clients
   gave a bare table and passed over the tool's description. The onboard-board skill's Amazon example now maps the
   qualifications: **a recipe made from the old one stores postings without them**, so none is cut for years or degree; set
-  `description` to `[description, basic_qualifications, preferred_qualifications]`. The profile form no longer says that
+  `description` to `[description, basic_qualifications, preferred_qualifications]` by removing the board and setting it up
+  again with the skill. That holds for postings found from then on: stored ones keep their short text and their verdict. The profile form no longer says that
   a changed requirement costs model calls.
 - **MCP writes answer in a sentence, and the long lists are paged (#595)**: every write tool returns `summary` (what
   changed) and `undo` (how to take it back). `link_application` and `record_application` ask before they link two

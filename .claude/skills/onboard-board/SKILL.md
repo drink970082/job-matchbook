@@ -113,7 +113,7 @@ pre-processing): `description` accepts a list of paths (concatenated); `url` int
 `body_param` instead of `param`.
 
 **Map every part of the posting's text, the qualifications above all.** Many boards keep them in a field or a section
-beside the description. Without them no posting is cut for its years, degree or sponsorship, and nothing warns
+beside the description. Without them a posting is rarely cut for its years or degree, and nothing warns
 you: the length looks fine. Open one posting on the site and check that the years and the degree it asks for are in
 the text the recipe gives. A CSS `description` takes one selector: choose the element that holds all the sections.
 
