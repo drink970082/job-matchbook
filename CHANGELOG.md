@@ -7,6 +7,10 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **MCP answers a person can decide on (#595)**: each `list_jobs` row now quotes what the posting says of pay,
+  years, degree, work authorization, clearance and the work (`facts`), and names what was not found. Its
+  bookkeeping fields moved out: `get_job` still has them, and `source_lifecycle.last_seen_at` is `last_seen_at`
+  in a row. The tool tells the client how to show postings: plain words, what to check, what to say next.
 - **One AI provider, one model call per posting (#593)**: the requirements stage is rules alone
   and free. Triage makes the only model call: it reads what the rules leave open (degree,
   sponsorship and citizenship, clearance, salary, years) together with the preferences, and code

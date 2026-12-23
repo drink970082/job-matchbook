@@ -1,4 +1,5 @@
 import type { getJobPosting } from '@/lib/job-actions'
+import { factsView } from '@/lib/posting-facts'
 import { sanitizeUrl } from '@/lib/sanitize-url'
 
 export const hasText = (value: string | null) => Boolean(value?.trim())
@@ -27,9 +28,22 @@ export function postingView(p: NonNullable<Awaited<ReturnType<typeof getJobPosti
         source_lifecycle: p.source_lifecycle,
         application_id: p.application_id,
         applied_match: p.applied_match && { ...p.applied_match, application_url: url(p.applied_match.application_url) },
+        ...factsView(p.description),
         has_description: hasText(p.description),
         description_is_null: p.description === null,
         description_chars: chars(p.description),
         description_read_tool: 'get_job_description',
+    }
+}
+
+// A row of list_jobs: what a person or an agent decides on, and nothing they do not. The rest is
+// in get_job.
+export function postingRow(p: Parameters<typeof postingView>[0]) {
+    const { id, company_name, job_title, location, job_url, posted_at, created_at, reason, facts, facts_not_found,
+        has_description, source_lifecycle, applied_match } = postingView(p)
+    return {
+        id, company_name, job_title, location, job_url, posted_at, created_at, reason, facts, facts_not_found, has_description,
+        last_seen_at: source_lifecycle.last_seen_at, last_checked_at: source_lifecycle.last_checked_at,
+        ...(applied_match ? { applied_match } : {}),
     }
 }

@@ -1065,10 +1065,20 @@ through Prisma and writes only through Server Actions.
   withheld (`*_is_null`, `*_chars`) and read in chunks of up to 16,000 code points, null
   and empty kept apart; a posting also has `has_description`, false when none is stored; URL secret query values are redacted (`sanitizeUrl`); a posting's
   `source_*` columns appear only as `source_lifecycle`; a recipe only as `has_recipe`.
-  A posting reads the same in `list_jobs` and `get_job`, each field named in `postingView`, so a
-  new column is not returned until it is added there: its `state` and `reason` (§9
-  "The posting state"), `profile_version`, the redacted `job_url` (the apply URL),
-  `applied_match`; never the stored `verdict` or `verdict_at`, and none of the web's
+  Each field of a posting is named in `postingView`, so a
+  new column is not returned until it is added there. A `list_jobs` row (`postingRow`) is the part a person or an
+  agent decides on: title, company, location, `job_url`, the two dates, `reason`, `facts`, `last_seen_at`, `last_checked_at`
+  and a match with an application. `facts` are short quotes of the description on pay, years, degree, work
+  authorization, clearance and the work (`lib/posting-facts.ts`: patterns, read on each call, stored nowhere, used by no
+  verdict); `facts_not_found` names the others, and means that no such sentence was found, not that the posting does not say it.
+  A fact has at most two quotes, a refusal and a stated pay first, and says how many more there are; a sentence on work
+  authorization or clearance is quoted whole, with the unfinished
+  line before it, after a " / ", when that one holds a "not". Only the first 100,000 characters are read.
+  On 90 stored postings (2026-12-23, a model's blind labels; all name a visa, a sponsor, citizenship or a clearance), a
+  quote was found where one was labelled for pay in 52 of 54, years in 45 of 48, degree in 73 of 73, work authorization
+  in 34 of 34 and clearance in 16 of 18.
+  `get_job` adds the rest, its `state` and `profile_version` among it (`reason`: §9
+  "The posting state"); `job_url` is the apply URL, redacted. Neither returns the stored `verdict` or `verdict_at`, and none of the web's
   display summaries. `list_jobs` takes one `state` (default `kept`, the remaining set: not known to be closed;
   an applied posting is in no state, so in no list), a literal `search` in title,
   company and location (and in the description with `search_descriptions`, off by default) and
@@ -1086,8 +1096,9 @@ through Prisma and writes only through Server Actions.
   guess when none or several match, and to propose each change read from email and wait
   for the go-ahead. `list_jobs` says that a read that failed or stopped early is never "no jobs".
   Both the instructions and `list_jobs` say that kept is not known to be closed, that
-  `source_lifecycle.last_seen_at` is when the source last listed the posting, and to check the
-  `job_url` before recommending one not seen recently.
+  `last_seen_at` is when the source last listed the posting, and to check the
+  `job_url` before recommending one not seen recently. `list_jobs` also says how to show postings to the user: plain
+  words and no field name, what to check, no guess at why one was kept, and what they can say next.
 - **`app/api/health/route.ts`** — the Docker healthcheck probe: `SELECT 1 FROM
   job_postings LIMIT 1`, `200` or `503`. It names an application table on purpose (§6):
   against a missing database file SQLite creates an empty one, and only a real table
@@ -2555,6 +2566,7 @@ changes it.
 | A kept row says when it was last seen, after 7 days with no sighting and no conclusive check | `apps/web/src/components/__tests__/DiscoveredJobsTable.test.tsx::a kept posting neither seen nor conclusively checked in 7 days says when it was last seen` |
 | MCP `list_jobs` with no argument is the remaining set: kept, not closed, no application | `apps/web/src/__tests__/mcp.int.test.ts::list_jobs with no argument is the remaining set: kept, open, not applied, newest posted first` |
 | MCP `list_jobs` searches description text only when asked | `apps/web/src/__tests__/mcp.int.test.ts::list_jobs finds a word of the description only with search_descriptions, as literal text (#479)` |
+| A `list_jobs` row quotes what the posting says of pay, years and sponsorship and names what was not found | `apps/web/src/__tests__/mcp.int.test.ts::list_jobs quotes what a posting says of pay, years and sponsorship, and names what was not found (#595)` |
 | MCP returns exactly the named fields of a posting | `apps/web/src/__tests__/mcp.int.test.ts::a posting has exactly these fields in every tool that returns one (#480)` |
 | An unexpected MCP failure is logged on the server; the client gets the fixed message | `apps/web/src/__tests__/mcp.int.test.ts::a database failure reaches the caller as the fixed message, never driver text` |
 | The log of a refused database argument holds none of the call's values | `apps/web/src/__tests__/mcp.int.test.ts::the log of a refused database argument says what is wrong, without the values it was called with (#480)` |
