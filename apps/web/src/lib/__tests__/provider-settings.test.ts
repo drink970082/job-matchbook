@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import {
-    INITIAL_CAPS, PROVIDER_BACKENDS, providerKey, secretName, standing, validateProviderRow,
+    choiceOf, INITIAL_CAPS, JEV_MODEL, openRouterRow, PROVIDER_BACKENDS, providerKey, secretName, standing, validateProviderRow,
 } from '@/lib/provider-settings'
 
 // Shared with the worker (tests/test_settings.py): the writer refuses what the reader would.
@@ -57,4 +57,13 @@ test('what the evaluation says of a provider and model', () => {
     expect(standing('ollama', '')).toBe('not recommended')
     expect([standing('codex', 'gpt-5'), standing('ollama', 'other:7b'), standing('api', ''), standing('claude-code', '')])
         .toEqual(Array(4).fill('unvalidated'))
+})
+
+test('OpenRouter is one choice, and its model says which backend asks it', () => {
+    expect(openRouterRow(JEV_MODEL).provider_backend).toBe('openrouter-native')
+    const other = validateProviderRow(openRouterRow('openai/gpt-6-luna'))
+    expect(other).toMatchObject({ provider_backend: 'api', provider_model: 'openai/gpt-6-luna', provider_base_url: 'https://openrouter.ai/api/v1' })
+    expect([choiceOf(openRouterRow(JEV_MODEL)), choiceOf(other)]).toEqual(['openrouter', 'openrouter'])
+    expect([choiceOf({ provider_backend: 'api', provider_base_url: null }), choiceOf({ provider_backend: 'codex', provider_base_url: null }),
+        choiceOf({ provider_backend: '', provider_base_url: '' })]).toEqual(['api', 'codex', ''])
 })

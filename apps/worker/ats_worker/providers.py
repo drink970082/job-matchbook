@@ -29,7 +29,8 @@ class Provider:
     default_model: str | None
     paid: bool
     quota: bool = False       # has a subscription usage fetcher (usage._FETCHERS)
-    effort: bool = False      # takes a reasoning effort
+    efforts: tuple[str, ...] = ()       # the reasoning efforts it takes
+    default_effort: str | None = None   # None: the CLI's own
     model_required: bool = False
 
 
@@ -48,7 +49,7 @@ def _codex(env, http, model, effort):
 
 def _claude_code(env, http, model, effort):
     from .requirements import make_claude_code_extract
-    return make_claude_code_extract(model)
+    return make_claude_code_extract(model, effort=effort)
 
 
 def _api(env, http, model, effort):
@@ -60,8 +61,10 @@ def _api(env, http, model, effort):
 
 PROVIDERS: dict[str, Provider] = {p.name: p for p in (
     Provider("ollama", _ollama, "qwen3.5:4b", paid=False),
-    Provider("codex", _codex, "gpt-5.6-luna", paid=False, quota=True, effort=True),
-    Provider("claude-code", _claude_code, None, paid=False, quota=True),
+    Provider("codex", _codex, "gpt-5.6-luna", paid=False, quota=True,
+             efforts=("none", "low", "medium", "high", "xhigh", "max"), default_effort="medium"),
+    Provider("claude-code", _claude_code, None, paid=False, quota=True,
+             efforts=("low", "medium", "high", "xhigh", "max")),
     Provider("api", _api, None, paid=True, model_required=True),
 )}
 
@@ -77,4 +80,4 @@ def make_extractor(backend: str, *, env, http=None, model=None, effort=None):
     model = model or provider.default_model
     if provider.model_required and not model:
         raise ValueError(f"provider backend {backend} needs a model")
-    return provider.build(env, http, model, effort if provider.effort else None)
+    return provider.build(env, http, model, effort if provider.efforts else None)

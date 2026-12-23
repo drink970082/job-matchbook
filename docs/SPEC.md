@@ -1165,10 +1165,13 @@ through Prisma and writes only through Server Actions.
     stored profile is read again. A confirmation that got none says the same and re-reads the page.
   - **AI provider** (`ProviderSettings`, `lib/provider-actions.ts`, the rules in
     `lib/provider-settings.ts`): the web is the only writer of `runtime_settings`'
-    provider columns and of `runtime_secrets`. The user picks one provider (backend, model, base
-    URL for `api`/`ollama`), and the form shows the key that provider needs, and any other stored
-    key so that it can be cleared. Under "Advanced": the triage limit, the spend cap
-    (`openrouter-native` only) and the effort (`codex` only). Caps are optional (empty stores NULL,
+    provider columns and of `runtime_secrets`. The user picks one provider, a model
+    from a short list or by name, the base URL (`api`, `ollama`) and the effort (`codex`,
+    `claude-code`: each its CLI's own values, empty is `medium` for `codex` and the CLI's default for
+    `claude-code`). OpenRouter is one choice: with JEV it is stored as `openrouter-native`, with any
+    other model as `api` at OpenRouter's base URL. Another provider starts with these empty. The form shows the key that provider needs, and any other stored
+    key so that it can be cleared. Under "Advanced": the triage limit, and the spend cap
+    (`openrouter-native` only). Caps are optional (empty stores NULL,
     no cap); a new install's form starts at 300 and $0.10. The form offers no `none`.
     A save is validated by the worker's own rules (the shared
     cases in `runtime-settings-cases.json`) plus two only a writer can refuse: a base URL

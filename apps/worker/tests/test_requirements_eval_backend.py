@@ -5,7 +5,6 @@ from pathlib import Path
 
 import pytest
 
-from ats_worker.settings import DEFAULT_EFFORT
 
 _SPEC = importlib.util.spec_from_file_location(
     "requirements_eval", Path(__file__).parents[1] / "tools" / "requirements_eval.py")
@@ -44,7 +43,7 @@ def test_the_tool_takes_its_own_provider_model_and_key_from_its_environment(monk
 
 
 @pytest.mark.parametrize("backend, asked, effort", [
-    ("codex", None, DEFAULT_EFFORT), ("codex", "high", "high"), ("ollama", "high", None)])
+    ("codex", None, "medium"), ("codex", "high", "high"), ("claude-code", None, None), ("claude-code", "low", "low"), ("ollama", "high", None)])
 def test_the_eval_runs_at_the_workers_effort_not_the_clis(monkeypatch, backend, asked, effort):
     seen = {}
 

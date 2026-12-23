@@ -67,7 +67,6 @@ from ats_worker import profile, triage  # noqa: E402
 from ats_worker.providers import PROVIDERS, make_extractor  # noqa: E402
 from ats_worker.requirements import engine as requirements_engine  # noqa: E402  (needs apps/worker on the path)
 from ats_worker.requirements import salary  # noqa: E402
-from ats_worker.settings import DEFAULT_EFFORT, EFFORT_VALUES  # noqa: E402
 
 K = 3
 GOLDEN = ROOT / "apps/worker/eval/screen_golden.jsonl"
@@ -355,10 +354,10 @@ def run_live() -> int:
     # eval-model == production-model holds when the two names agree.
     model = os.environ.get("REQUIREMENTS_EVAL_OLLAMA_MODEL" if backend == "ollama"
                            else "REQUIREMENTS_EVAL_MODEL") or None
-    effort = ((os.environ.get("REQUIREMENTS_EVAL_EFFORT") or DEFAULT_EFFORT)
-              if not native and PROVIDERS[backend].effort else None)
-    if effort is not None and effort not in EFFORT_VALUES:
-        print(f"REQUIREMENTS_EVAL_EFFORT must be one of {', '.join(EFFORT_VALUES)}", file=sys.stderr)
+    efforts = () if native else PROVIDERS[backend].efforts
+    effort = (os.environ.get("REQUIREMENTS_EVAL_EFFORT") or PROVIDERS[backend].default_effort) if efforts else None
+    if effort is not None and effort not in efforts:
+        print(f"REQUIREMENTS_EVAL_EFFORT must be one of {', '.join(efforts)}", file=sys.stderr)
         return 2
     if native:
         client = triage.OpenRouterClient(requests, os.environ.get("OPENROUTER_API_KEY", ""))

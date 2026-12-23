@@ -28,7 +28,7 @@ it('a new install picks one provider: no none, no provider per stage, and no key
     jest.mocked(getProviderSettings).mockResolvedValue(loaded() as any)
     render(<ProviderSettings />)
     expect(await screen.findByLabelText('Postings read per pass')).toHaveValue(300)
-    expect(options('Provider')).toEqual(['', 'openrouter-native', 'api', 'codex', 'claude-code', 'ollama'])
+    expect(options('Provider')).toEqual(['', 'openrouter', 'api', 'codex', 'claude-code', 'ollama'])
     expect(screen.getAllByRole('combobox')).toHaveLength(1)
     expect(screen.queryByRole('group', { name: /key$/ })).toBeNull()
     // Without a provider the save is refused before it reaches the server.
@@ -44,13 +44,51 @@ it('the key field and the spend cap follow the chosen provider; a cleared limit 
     expect(screen.queryByRole('group', { name: /key$/ })).toBeNull()
     expect(screen.queryByLabelText('Spend cap (USD per pass)')).toBeNull()
     expect(screen.queryByRole('link')).toBeNull()       // measured: nothing to warn of
-    fireEvent.change(screen.getByLabelText('Provider'), { target: { value: 'openrouter-native' } })
+    fireEvent.change(screen.getByLabelText('Provider'), { target: { value: 'openrouter' } })
     expect(screen.getByRole('group', { name: 'openrouter key' })).toBeInTheDocument()
     expect(screen.getByLabelText('Spend cap (USD per pass)')).toHaveValue(0.1)
     fireEvent.change(screen.getByLabelText('Postings read per pass'), { target: { value: '' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save AI provider' }))
     await waitFor(() => expect(saveProviderSettings).toHaveBeenCalledWith(expect.objectContaining({
         provider_backend: 'openrouter-native', triage_limit: '', triage_spend_cap_usd: '0.1' })))
+})
+
+it('OpenRouter and the CLIs let the user pick a model, or type one, and the CLIs an effort', async () => {
+    jest.mocked(getProviderSettings).mockResolvedValue(loaded() as any)
+    render(<ProviderSettings />)
+    const provider = await screen.findByLabelText('Provider')
+    const pick = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } })
+    const saved = async (row: object) => {
+        fireEvent.click(screen.getByRole('button', { name: 'Save AI provider' }))
+        await waitFor(() => expect(saveProviderSettings).toHaveBeenLastCalledWith(expect.objectContaining(row)))
+    }
+    fireEvent.change(provider, { target: { value: 'openrouter' } })
+    expect(screen.getByLabelText('Model')).toHaveValue('typesafe/jev-1.13')
+    expect(screen.queryByLabelText('Effort')).toBeNull()
+    pick('Model', 'openai/gpt-6-luna')
+    // Another model there reports no cost to cap, and keeps the same key.
+    expect(screen.queryByLabelText('Spend cap (USD per pass)')).toBeNull()
+    expect(screen.getByRole('group', { name: 'openrouter key' })).toBeInTheDocument()
+    await saved({ provider_backend: 'api', provider_model: 'openai/gpt-6-luna', provider_base_url: 'https://openrouter.ai/api/v1', triage_spend_cap_usd: '' })
+})
+
+it('a CLI takes a listed or a typed model and its own efforts; another provider starts afresh', async () => {
+    jest.mocked(getProviderSettings).mockResolvedValue(loaded({ settings: { ...STORED, provider_backend: 'claude-code',
+        provider_model: 'my-model', provider_base_url: null, provider_effort: 'high' } }) as any)
+    render(<ProviderSettings />)
+    // A stored model outside the list is shown as typed.
+    expect(await screen.findByLabelText('Model name')).toHaveValue('my-model')
+    expect(screen.getByLabelText('Effort')).toHaveValue('high')
+    expect(options('Effort')).not.toContain('none')
+    fireEvent.change(screen.getByLabelText('Provider'), { target: { value: 'codex' } })
+    expect([screen.getByLabelText('Model'), screen.getByLabelText('Effort')].map((x) => (x as HTMLSelectElement).value)).toEqual(['', ''])
+    expect(options('Effort')).toContain('none')
+    fireEvent.change(screen.getByLabelText('Model'), { target: { value: 'other' } })
+    fireEvent.change(screen.getByLabelText('Model name'), { target: { value: 'gpt-7' } })
+    fireEvent.change(screen.getByLabelText('Effort'), { target: { value: 'low' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save AI provider' }))
+    await waitFor(() => expect(saveProviderSettings).toHaveBeenCalledWith(expect.objectContaining({
+        provider_backend: 'codex', provider_model: 'gpt-7', provider_effort: 'low', provider_base_url: '' })))
 })
 
 it('the local default model is marked not recommended, linking to EVALUATION', async () => {
@@ -92,7 +130,7 @@ it('a container worker is not offered the subscription CLIs', async () => {
         triage: { backend: 'api', model: 'm-1' } } }) as any)
     render(<ProviderSettings />)
     await screen.findByLabelText('Provider')
-    expect(options('Provider')).toEqual(['', 'openrouter-native', 'api', 'ollama'])
+    expect(options('Provider')).toEqual(['', 'openrouter', 'api', 'ollama'])
     expect(screen.getByText(/http:\/\/host\.docker\.internal:11434/)).toBeInTheDocument()
 })
 
@@ -101,7 +139,7 @@ it('a saved subscription CLI stays for a container worker, marked', async () => 
         container: true }) as any)
     render(<ProviderSettings />)
     const select = await screen.findByLabelText('Provider')
-    expect(options('Provider')).toEqual(['', 'openrouter-native', 'api', 'codex', 'ollama'])
+    expect(options('Provider')).toEqual(['', 'openrouter', 'api', 'codex', 'ollama'])
     expect(within(select).getByRole('option', { name: 'codex (native deploy only)' })).toBeInTheDocument()
 })
 

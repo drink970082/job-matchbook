@@ -33,7 +33,8 @@ test('a fresh install sets its one AI provider once', async ({ page }) => {
     const provider = page.getByLabel('Provider', { exact: true })
     await expect(provider).toHaveCount(1)
     await expect(provider).toHaveValue('')
-    await provider.selectOption('openrouter-native')
+    await provider.selectOption('openrouter')
+    await expect(page.getByLabel('Model')).toHaveValue('typesafe/jev-1.13')
     await expect(page.getByLabel('Spend cap (USD per pass)')).toBeHidden() // under Advanced, already filled in
     await page.getByText('Advanced', { exact: true }).click()
     await expect(page.getByLabel('Spend cap (USD per pass)')).toHaveValue('0.1')
@@ -41,7 +42,7 @@ test('a fresh install sets its one AI provider once', async ({ page }) => {
     await expect(page.getByText(/AI provider saved/)).toBeVisible()
     await expect(page.getByRole('group', { name: 'openrouter key' })).toHaveCount(1)
     await page.reload()
-    await expect(provider).toHaveValue('openrouter-native')
+    await expect(provider).toHaveValue('openrouter')
     await expect(page.getByRole('listitem').filter({ hasText: 'Choose one AI provider' }).getByLabel('done')).toBeVisible()
 })
 

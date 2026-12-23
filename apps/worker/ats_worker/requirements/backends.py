@@ -237,7 +237,7 @@ def make_codex_extract(model: str = DEFAULT_CODEX_MODEL, *,
     return extract
 
 
-def make_claude_code_extract(model: str | None = None, *, claude_bin: str = "claude",
+def make_claude_code_extract(model: str | None = None, *, effort: str | None = None, claude_bin: str = "claude",
                              timeout: int = 180, runner=None):
     """Extract via the Claude Code CLI on the operator's subscription.
 
@@ -276,6 +276,8 @@ def make_claude_code_extract(model: str | None = None, *, claude_bin: str = "cla
                "--output-format", "json"]
         if model:
             cmd += ["--model", model]
+        if effort:
+            cmd += ["--effort", effort]
         proc = _run_cli(runner, cmd, prompt, timeout, "claude-code extract",
                         _claude_failure)
         envelope = _parse(proc.stdout, "claude-code extract")

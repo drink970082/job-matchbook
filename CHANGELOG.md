@@ -12,7 +12,9 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
   sponsorship and citizenship, clearance, salary, years) together with the preferences, and code
   still decides every requirement. Settings asks for one provider, JEV (`openrouter-native`) or a
   language model, instead of a default one and one per stage; the call cap and the workers are gone,
-  and the triage limit, spend cap and effort sit under "Advanced". The setup checklist asks for
+  and the triage limit and spend cap sit under "Advanced". OpenRouter,
+  `codex` and `claude-code` each offer a list of models and take any other by name; `claude-code` takes
+  an effort too. The setup checklist asks for
   requirements and preferences in one step. On 104 postings nobody had tuned on, JEV and
   `gpt-5.6-luna` cut nothing wrongly on a requirement in three draws; JEV costs about USD 0.12 per
   1000 postings, against 1.07 for the two providers before. The default local model, `qwen3.5:4b`,

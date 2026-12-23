@@ -185,14 +185,14 @@ def test_claude_code_extract_removes_every_tool():
     # tool set (file reads in the working directory need no approval, the operator's
     # allow rules apply) and connects the MCP servers it finds in config.
     runner = _fake_runner(stdout=json.dumps({"result": '{"requirements": {}}'}))
-    backends_requirements.make_claude_code_extract("sonnet", runner=runner)("p", {})
+    backends_requirements.make_claude_code_extract("sonnet", effort="low", runner=runner)("p", {})
     cmd = runner.calls[0]["cmd"]
     assert cmd[cmd.index("--tools") + 1] == ""
     assert "--strict-mcp-config" in cmd and "--mcp-config" not in cmd
     assert cmd[cmd.index("--disallowedTools") + 1] == "mcp__*"
     # Parity with codex's --ephemeral: the JD is not saved as a session transcript.
     assert "--no-session-persistence" in cmd
-    assert cmd[cmd.index("--model") + 1] == "sonnet"
+    assert cmd[cmd.index("--model") + 1] == "sonnet" and cmd[cmd.index("--effort") + 1] == "low"
 
 
 _NO_TOKENS = {"usage": {"output_tokens": 0}}

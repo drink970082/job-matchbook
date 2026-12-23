@@ -6,7 +6,18 @@
 export const OPENROUTER_BASE_URL = 'https://openrouter.ai/api/v1'
 export const DEFAULT_BASE_URL: Record<string, string> = { api: 'https://api.openai.com/v1', ollama: 'http://localhost:11434' }
 export const DEFAULT_MODEL: Record<string, string> = { ollama: 'qwen3.5:4b', codex: 'gpt-5.6-luna' }
-export const EFFORTS = ['none', 'low', 'medium', 'high', 'xhigh', 'max'] as const
+// The efforts each CLI takes (providers.py), and what an empty one means.
+export const EFFORTS: Record<string, readonly string[]> = {
+    codex: ['none', 'low', 'medium', 'high', 'xhigh', 'max'], 'claude-code': ['low', 'medium', 'high', 'xhigh', 'max'],
+}
+export const DEFAULT_EFFORT: Record<string, string> = { codex: 'medium' }
+// JEV's name on OpenRouter: that model runs on `openrouter-native`, any other on `api`.
+export const JEV_MODEL = 'typesafe/jev-1.13'
+// The models the form suggests; any other name can be typed. '' is the provider's default.
+export const MODELS: Record<string, readonly string[]> = {
+    openrouter: [JEV_MODEL, 'openai/gpt-5.6-luna', 'openai/gpt-6-luna', 'anthropic/claude-haiku-5.5'],
+    codex: ['', 'gpt-6-luna', 'gpt-6.1-terra', 'gpt-6.2-sol'], 'claude-code': ['', 'haiku', 'sonnet', 'opus'], ollama: [''],
+}
 
 // What the form offers. `openrouter-native` is JEV, a decision model that only picks answers; the
 // others are language models. All answer the same questions.
@@ -60,12 +71,12 @@ export function validateProviderRow(input: Record<string, unknown>): ProviderRow
     }
     const model = backend === 'openrouter-native' ? null : text(input.provider_model)
     if (backend === 'api' && !model) throw new Error('provider.model: backend api needs a model')
-    const effort = text(input.provider_effort)
-    if (effort !== null && !(EFFORTS as readonly string[]).includes(effort)) {
-        throw new Error(`provider.effort: must be one of ${EFFORTS.join(', ')}`)
+    const effort = backend in EFFORTS ? text(input.provider_effort) : null
+    if (effort !== null && !EFFORTS[backend].includes(effort)) {
+        throw new Error(`provider.effort: must be one of ${EFFORTS[backend].join(', ')}`)
     }
     const row: ProviderRow = {
-        provider_backend: backend, provider_model: model, provider_effort: backend === 'codex' ? effort : null,
+        provider_backend: backend, provider_model: model, provider_effort: effort,
         provider_base_url: URL_BACKENDS.includes(backend) ? baseUrl('provider.base_url', input.provider_base_url) : null,
         triage_limit: null, triage_spend_cap_usd: null,
     }
@@ -84,6 +95,14 @@ export function validateProviderRow(input: Record<string, unknown>): ProviderRow
     }
     return row
 }
+
+// The form's choice for a row: OpenRouter is one choice, and its model says which of the two
+// backends asks it.
+export const choiceOf = (row: { provider_backend: unknown; provider_base_url: unknown }) =>
+    providerKey(row)?.name === 'openrouter' ? 'openrouter' : text(row.provider_backend) ?? ''
+export const openRouterRow = (model: string) => (model === JEV_MODEL
+    ? { provider_backend: 'openrouter-native', provider_model: '', provider_base_url: '' }
+    : { provider_backend: 'api', provider_model: model, provider_base_url: OPENROUTER_BASE_URL })
 
 // The key a row's provider sends and the base URL it is bound to: the worker sends a key only to
 // the URL it was stored with, so a save deletes a key whose URL no longer matches. Null: no key.

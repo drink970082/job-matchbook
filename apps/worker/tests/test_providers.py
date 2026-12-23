@@ -54,7 +54,7 @@ def test_make_extractor_ollama_builds_a_working_extract(monkeypatch):
     assert calls == ["http://x:11434/api/generate"]
 
 
-def test_make_extractor_codex_wires_model(monkeypatch):
+def test_make_extractor_codex_wires_model_and_effort(monkeypatch):
     # Same dispatch pattern as the HTTP backends: the seam only needs to pass the
     # right model through, so the real (subprocess-shelling) adapter is faked out.
     monkeypatch.setattr(requirements, "make_codex_extract", lambda model: ("codex", model))
@@ -72,15 +72,15 @@ def test_make_extractor_codex_wires_reasoning_effort(monkeypatch):
         "codex", "gpt-5.6-luna", "medium")
 
 
-def test_make_extractor_claude_code_wires_model(monkeypatch):
+def test_make_extractor_claude_code_wires_model_and_effort(monkeypatch):
     # Same dispatch pattern. model=None (the default) must pass through as
     # None rather than a hard-coded default — make_claude_code_extract's own
     # `model=None` picks the CLI's default model in that case.
-    monkeypatch.setattr(requirements, "make_claude_code_extract", lambda model: ("claude-code", model))
-    assert make_extractor("claude-code", env={}, http=None) == ("claude-code", None)
+    monkeypatch.setattr(requirements, "make_claude_code_extract", lambda model, effort: ("claude-code", model, effort))
+    assert make_extractor("claude-code", env={}, http=None) == ("claude-code", None, None)
     assert make_extractor("claude-code", env={}, http=None,
-                             model="claude-opus-4-8") == (
-        "claude-code", "claude-opus-4-8")
+                             model="claude-opus-4-8", effort="low") == (
+        "claude-code", "claude-opus-4-8", "low")
 
 
 def test_make_extractor_api_wires_base_url_key_and_model(monkeypatch):

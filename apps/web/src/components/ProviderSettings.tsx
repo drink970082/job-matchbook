@@ -11,8 +11,8 @@ import {
     saveProviderSettings, setProviderKey,
 } from '@/lib/provider-actions'
 import {
-    DEFAULT_BASE_URL, DEFAULT_MODEL, EFFORTS, INITIAL_CAPS, OPENROUTER_BASE_URL, PROVIDER_BACKENDS, PROVIDER_COLUMNS,
-    providerKey, type ProviderRow, standing, SUBSCRIPTION_BACKENDS, validateProviderRow,
+    choiceOf, DEFAULT_BASE_URL, DEFAULT_EFFORT, DEFAULT_MODEL, EFFORTS, INITIAL_CAPS, JEV_MODEL, MODELS, OPENROUTER_BASE_URL,
+    openRouterRow, PROVIDER_COLUMNS, providerKey, type ProviderRow, standing, SUBSCRIPTION_BACKENDS, validateProviderRow,
 } from '@/lib/provider-settings'
 import { toast } from 'sonner'
 
@@ -22,9 +22,12 @@ const EVALUATION = 'https://github.com/drink970082/job-matchbook/blob/main/docs/
 const SELECT = 'flex h-9 w-full rounded-md border bg-transparent px-3 text-sm'
 // What each choice is, in the list.
 const CHOICES: Record<string, string> = {
-    'openrouter-native': 'openrouter-native (JEV, the cheapest measured)', api: 'api (any OpenAI-compatible endpoint)',
+    openrouter: 'OpenRouter (JEV or any model there)', api: 'api (any other OpenAI-compatible endpoint)',
     codex: 'codex (ChatGPT subscription)', 'claude-code': 'claude-code (Claude subscription)', ollama: 'ollama (local, free)',
 }
+const modelLabel = (choice: string, m: string) => (m === '' ? `${DEFAULT_MODEL[choice] ?? 'the CLI default'} (default)`
+    : m === JEV_MODEL ? `${m} (JEV, recommended)` : m)
+const OTHER = 'other'
 const POLL_MS = 2000
 // The worker answers a request for two minutes (polls.CHECK_WINDOW_S).
 const POLL_TRIES = 60
@@ -47,6 +50,25 @@ function Standing({ backend, model }: { backend: string; model: string }) {
             {backend} {model || DEFAULT_MODEL[backend]}: <a className="underline" href={EVALUATION} target="_blank" rel="noreferrer">{says}</a>
             {says === 'not recommended' ? '. It was measured cutting postings it should keep.' : ''}
         </p>
+    )
+}
+
+// The suggested models, and a text field for any other. `api` has no list: only its user knows.
+function ModelField({ choice, value, onChange }: { choice: string; value: string; onChange: (v: string) => void }) {
+    const listed = MODELS[choice] ?? []
+    const [typing, setTyping] = useState(false)
+    const other = typing || !listed.includes(value)
+    return (
+        <div className="space-y-1">
+            <Label htmlFor={listed.length ? 'p-model' : 'p-model-name'}>Model</Label>
+            {listed.length > 0 && <select id="p-model" value={other ? OTHER : value} className={SELECT}
+                onChange={(e) => { setTyping(e.target.value === OTHER); if (e.target.value !== OTHER) onChange(e.target.value) }}>
+                {listed.map((m) => <option key={m} value={m}>{modelLabel(choice, m)}</option>)}
+                <option value={OTHER}>Other...</option>
+            </select>}
+            {other && <Input id="p-model-name" aria-label={listed.length ? 'Model name' : undefined} value={value}
+                placeholder={choice === 'openrouter' ? 'vendor/model' : 'the model name'} onChange={(e) => onChange(e.target.value)} />}
+        </div>
     )
 }
 
@@ -89,14 +111,13 @@ export function ProviderSettings() {
     const [d, setD] = useState<Draft>(draftFrom(null))
     const [saving, setSaving] = useState(false)
     const [check, setCheck] = useState<{ running: boolean; result: CheckResult | null; timedOut: boolean; lost?: boolean } | null>(null)
-    const set = (k: keyof Draft, v: string) => setD((x) => {
-        const next = { ...x, [k]: v }
-        // Switching to openrouter-native starts from the initial spend cap.
-        if (k === 'provider_backend' && v === 'openrouter-native' && !x.triage_spend_cap_usd) {
-            next.triage_spend_cap_usd = String(INITIAL_CAPS.triage_spend_cap_usd)
-        }
-        return next
-    })
+    const set = (k: keyof Draft, v: string) => setD((x) => ({ ...x, [k]: v }))
+    const setOpenRouter = (model: string) => setD((x) => ({ ...x, provider_effort: '', ...openRouterRow(model),
+        // Switching to JEV starts from the initial spend cap.
+        triage_spend_cap_usd: x.triage_spend_cap_usd || String(INITIAL_CAPS.triage_spend_cap_usd) }))
+    // A model, base URL or effort of one provider means nothing to another.
+    const choose = (v: string) => (v === 'openrouter' ? setOpenRouter(JEV_MODEL)
+        : setD((x) => ({ ...x, provider_backend: v, provider_model: '', provider_base_url: '', provider_effort: '' })))
     const load = () => getProviderSettings().then((s) => { setLoaded(s); setD(draftFrom(s.settings)) })
         .catch((e) => toast.error(`Could not load the AI provider: ${e.message}`))
     useEffect(() => { load() }, [])
@@ -105,6 +126,7 @@ export function ProviderSettings() {
     const { container } = loaded
     const backend = d.provider_backend
     const native = backend === 'openrouter-native'
+    const choice = choiceOf(d)
     const input = () => ({ ...d, triage_spend_cap_usd: native ? d.triage_spend_cap_usd : '' })
     // The key the chosen provider sends, and any other stored one, so that it can be cleared.
     const wanted = providerKey(d)
@@ -161,22 +183,26 @@ export function ProviderSettings() {
             <div className="grid grid-cols-3 gap-3">
                 <div className="space-y-1">
                     <Label htmlFor="p-provider">Provider</Label>
-                    <select id="p-provider" value={backend} onChange={(e) => set('provider_backend', e.target.value)} className={SELECT}>
+                    <select id="p-provider" value={choice} onChange={(e) => choose(e.target.value)} className={SELECT}>
                         <option value="">(choose one)</option>
                         {/* A container worker cannot run a subscription CLI: offered only when already saved. */}
-                        {PROVIDER_BACKENDS.filter((b) => !container || !SUBSCRIPTION_BACKENDS.includes(b) || b === backend).map((b) => <option key={b} value={b}>
-                            {container && SUBSCRIPTION_BACKENDS.includes(b) ? `${b} (native deploy only)` : CHOICES[b]}</option>)}
+                        {Object.keys(CHOICES).filter((c) => !container || !SUBSCRIPTION_BACKENDS.includes(c) || c === choice).map((c) => <option key={c} value={c}>
+                            {container && SUBSCRIPTION_BACKENDS.includes(c) ? `${c} (native deploy only)` : CHOICES[c]}</option>)}
                     </select>
                 </div>
-                {backend && !native && <div className="space-y-1">
-                    <Label htmlFor="p-model">Model</Label>
-                    <Input id="p-model" value={d.provider_model} placeholder={DEFAULT_MODEL[backend] ?? (backend === 'api' ? 'required' : 'the CLI default')}
-                        onChange={(e) => set('provider_model', e.target.value)} />
-                </div>}
-                {['api', 'ollama'].includes(backend) && <div className="space-y-1">
+                {choice && <ModelField key={choice} choice={choice} value={native ? JEV_MODEL : d.provider_model}
+                    onChange={(m) => (choice === 'openrouter' ? setOpenRouter(m) : set('provider_model', m))} />}
+                {['api', 'ollama'].includes(choice) && <div className="space-y-1">
                     <Label htmlFor="p-url">Base URL</Label>
                     <Input id="p-url" value={d.provider_base_url} placeholder={DEFAULT_BASE_URL[backend]}
                         onChange={(e) => set('provider_base_url', e.target.value)} />
+                </div>}
+                {backend in EFFORTS && <div className="space-y-1">
+                    <Label htmlFor="p-effort">Effort</Label>
+                    <select id="p-effort" value={d.provider_effort} onChange={(e) => set('provider_effort', e.target.value)} className={SELECT}>
+                        <option value="">{DEFAULT_EFFORT[backend] ?? 'the CLI default'} (default)</option>
+                        {EFFORTS[backend].filter((e) => e !== DEFAULT_EFFORT[backend] || e === d.provider_effort).map((e) => <option key={e} value={e}>{e}</option>)}
+                    </select>
                 </div>}
             </div>
             {backend && <Standing backend={backend} model={d.provider_model} />}
@@ -192,13 +218,6 @@ export function ProviderSettings() {
                         <Label htmlFor="p-spend">Spend cap (USD per pass)</Label>
                         <Input id="p-spend" type="number" min={0} step="0.01" value={d.triage_spend_cap_usd} onChange={(e) => set('triage_spend_cap_usd', e.target.value)} />
                         <Help>Empty is no cap.</Help>
-                    </div>}
-                    {backend === 'codex' && <div className="space-y-1">
-                        <Label htmlFor="p-effort">Effort</Label>
-                        <select id="p-effort" value={d.provider_effort} onChange={(e) => set('provider_effort', e.target.value)} className={SELECT}>
-                            <option value="">medium (default)</option>
-                            {EFFORTS.map((e) => <option key={e} value={e}>{e}</option>)}
-                        </select>
                     </div>}
                 </div>
             </details>

@@ -111,6 +111,14 @@
       "setting": "provider.effort"
     },
     {
+      "name": "an effort the claude CLI does not take",
+      "row": {
+        "provider_backend": "claude-code",
+        "provider_effort": "none"
+      },
+      "setting": "provider.effort"
+    },
+    {
       "name": "a triage limit of 0",
       "row": {
         "provider_backend": "codex",

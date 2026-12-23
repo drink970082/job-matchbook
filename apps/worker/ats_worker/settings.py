@@ -17,8 +17,6 @@ from decimal import Decimal, InvalidOperation
 from .config import DEFAULT_SCHEDULE_HOURS, Feed
 from .providers import DEFAULT_API_BASE_URL, DEFAULT_OLLAMA_HOST, PROVIDERS
 
-EFFORT_VALUES = ("none", "low", "medium", "high", "xhigh", "max")
-DEFAULT_EFFORT = "medium"
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 # JEV over its native API; every other provider answers the same questions through `extract`.
 OPENROUTER_NATIVE = "openrouter-native"
@@ -142,10 +140,9 @@ def _provider(row: dict) -> ModelProvider | None:
     model = row.get("provider_model") or provider.default_model
     if provider.model_required and not model:
         raise SettingsInvalid("provider.model", f"backend {backend} needs a model")
-    effort = row.get("provider_effort")
-    if effort is not None and effort not in EFFORT_VALUES:
-        raise SettingsInvalid("provider.effort", f"must be one of {', '.join(EFFORT_VALUES)}")
-    effort = (effort or DEFAULT_EFFORT) if provider.effort else None
+    effort = (row.get("provider_effort") or provider.default_effort) if provider.efforts else None
+    if effort is not None and effort not in provider.efforts:
+        raise SettingsInvalid("provider.effort", f"must be one of {', '.join(provider.efforts)}")
     default_base = {"api": DEFAULT_API_BASE_URL, "ollama": DEFAULT_OLLAMA_HOST}.get(backend)
     base_url = _norm(row.get("provider_base_url") or default_base) if default_base else None
     return ModelProvider(backend, model, effort, base_url)

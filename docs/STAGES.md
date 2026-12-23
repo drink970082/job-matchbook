@@ -569,7 +569,7 @@ stored settings only, never from a flag, `.env` or the environment.
   posting is untrusted text and `codex exec` is an agent holding a shell: `--disable
   shell_tool`, `web_search="disabled"`, `--sandbox read-only`, `--ephemeral` (no session
   rollout on disk). The schema goes in as a file (`--output-schema`).
-- **`claude-code`** (the operator's Claude Code CLI subscription; no default model, so the
+- **`claude-code`** (the operator's Claude Code CLI subscription; no default model or effort, so the
   CLI picks). Runs tool-less: `--tools ""` removes the built-in tools,
   `--strict-mcp-config` with no `--mcp-config` loads no MCP server, `--disallowedTools
   "mcp__*"` removes any MCP tool left, `--no-session-persistence` keeps the posting out of
