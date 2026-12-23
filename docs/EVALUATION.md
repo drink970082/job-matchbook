@@ -69,7 +69,8 @@ not a freshly audited copy on every host; read and validate the actual file befo
 proposing or spending on a run. Never repair ID-only labels by fuzzy title remapping.
 
 - **Requirements facts:** 103 real-JD excerpts with fixed candidate facts. A K=3 comparison
-  has local qwen3.5:4b at 7 false disqualifications (recall 31/37) and Codex
+  has local qwen3.5:4b at 6 false disqualifications, 3 on degree and 3 on clearance and none on
+  sponsorship (recall 31/37, no flip, 2026-12-22, before and after #576 alike) and Codex
   gpt-5.6-luna, at effort `medium` with no minimum salary, at 0 (recall 29/37, flip 2; [STAGES](STAGES.md)
   section 5). The candidate holds a master's, so what a degree clause costs a user with a
   bachelor's is not measured. One passing run is insufficient; use repeated draws.

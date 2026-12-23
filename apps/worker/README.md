@@ -111,7 +111,8 @@ provider) and read at the start of every pass. An empty cap is no cap: the pass 
 eligible work, keeping the provider breaker and the per-DB pass lock.
 
 The expanded 103-row evaluation measured Luna at zero false disqualifications
-(30/37 recall, three flips) against seven for qwen3.5:4b (31/37, no flips).
+(30/37 recall, three flips) against six for qwen3.5:4b (31/37, no flips), on degree
+and clearance.
 That evaluation does not record effort, so medium is not separately
 measured. Do not rerun an unchanged evaluation.
 
