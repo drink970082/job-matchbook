@@ -29,3 +29,12 @@ test('with storage refused the choice still applies to the page', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Collapse sidebar' }))
     expect(document.documentElement.dataset.sidebar).toBe('collapsed')
 })
+
+test('the label follows the width once the sidebar stops animating', () => {
+    const { container } = render(<div><aside data-shell-side><SidebarToggle /></aside></div>)
+    expect(screen.getByRole('button', { name: 'Expand sidebar' })).toBeInTheDocument()
+    const aside = container.querySelector('aside') as HTMLElement
+    Object.defineProperty(aside, 'offsetWidth', { configurable: true, value: 216 })
+    fireEvent.transitionEnd(aside.parentElement as HTMLElement)
+    expect(screen.getByRole('button', { name: 'Collapse sidebar' })).toBeInTheDocument()
+})

@@ -11,9 +11,15 @@ export function SidebarToggle() {
     useEffect(() => {
         const aside = document.querySelector('[data-shell-side]')
         const read = () => setRail(aside instanceof HTMLElement && aside.offsetWidth < 100)
+        // The grid animates its width, so a read on resize can land mid-way: read again when it settles.
+        const shell = aside?.parentElement
         read()
         window.addEventListener('resize', read)
-        return () => window.removeEventListener('resize', read)
+        shell?.addEventListener('transitionend', read)
+        return () => {
+            window.removeEventListener('resize', read)
+            shell?.removeEventListener('transitionend', read)
+        }
     }, [])
     const flip = () => {
         const next = rail ? 'expanded' : 'collapsed'

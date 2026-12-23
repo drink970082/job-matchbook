@@ -8,8 +8,8 @@
 [![CI](https://github.com/drink970082/job-matchbook/actions/workflows/ci.yml/badge.svg)](https://github.com/drink970082/job-matchbook/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)
 
-**Your own job feed, always on. Follow any company, let AI remove what clearly doesn't fit, and tell
-your AI what you want to apply to.**
+**Your own job feed, always on. Follow the companies you choose, let AI remove what clearly doesn't
+fit, and tell your AI what you want to apply to.**
 
 Self-hosted. It collects new postings from the companies you follow and filters them in the background.
 You, or your personal agent, then work from one shared list: what's open, what's ruled out, what's

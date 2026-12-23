@@ -3,10 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Job Matchbook - every job you can't get, cut</title>
+  <title>Job Matchbook - the jobs you can't get, cut</title>
   <meta name="description" content="Self-hosted. Job Matchbook follows the companies you choose, removes the postings you can't get, keeps the reason for each one, and hands the rest to you and your AI.">
   <meta property="og:title" content="Job Matchbook">
-  <meta property="og:description" content="Every job you can't get, cut. Each cut keeps its reason, and you can undo it.">
+  <meta property="og:description" content="The jobs you can't get, cut. Each cut keeps its reason, and you can undo it.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://drink970082.github.io/job-matchbook/">
   <meta property="og:image" content="https://drink970082.github.io/job-matchbook/assets/social-preview.png">
@@ -37,7 +37,7 @@
 
   <main>
     <section class="wrap hero">
-      <h1>Every job you can't get, cut.</h1>
+      <h1>The jobs you can't get, cut.</h1>
       <p class="lede">Job Matchbook follows the companies you choose, all day. It removes the postings you
         can't get, keeps the reason for each one, and hands the rest to you and your AI.</p>
       <div class="actions">
@@ -48,7 +48,7 @@
       </div>
       <p class="aside">Self-hosted and open source. Built first for new grads who need US visa sponsorship.</p>
 
-      <div class="book" aria-label="Eight sample postings, invented, cut as Job Matchbook would">
+      <div class="book" role="group" aria-label="Eight sample postings, invented, cut as Job Matchbook would">
         <div class="book-bar">
           <div class="seg" role="group" aria-label="Show">
             <button type="button" data-f="all" aria-pressed="true">All<span>8</span></button>
@@ -187,7 +187,7 @@ make demo</code></pre>
         <ul>
           <li>A model reads the postings and can be wrong. Accuracy was measured on one person's profile.</li>
           <li>You add each company yourself, or ask your AI to. The rules are written for jobs in the US.</li>
-          <li>Tested on Linux x86-64 and WSL2; macOS and ARM are untested. Until a release publishes images, the first install builds from source.</li>
+          <li>Tested on Linux x86-64 (WSL2); macOS and ARM are untested. Until a release publishes images, the first install builds from source.</li>
           <li>One person maintains it in spare time. Much of the code was written with AI coding tools.</li>
         </ul>
         <p><a href="https://github.com/drink970082/job-matchbook#known-limitations">All known limitations</a></p>
@@ -230,12 +230,14 @@ make demo</code></pre>
       document.querySelectorAll('.book .seg button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)))
       rows.forEach((r) => {
         const isCut = Boolean(r.dataset.why)
-        r.classList.toggle('hidden', (b.dataset.f === 'kept' && isCut) || (b.dataset.f === 'cut' && !isCut))
+        const out = (b.dataset.f === 'kept' && isCut) || (b.dataset.f === 'cut' && !isCut)
+        r.classList.toggle('hidden', out)
+        r.toggleAttribute('aria-hidden', out)
       })
     }))
 
     // Answers to a click: copy a command.
-    document.querySelectorAll('.copy').forEach((b) => b.addEventListener('click', async () => {
+    document.querySelectorAll('button[data-copy]').forEach((b) => b.addEventListener('click', async () => {
       try { await navigator.clipboard.writeText(b.dataset.copy) } catch { return }
       const c = b.querySelector('.copied')
       c.textContent = 'Copied'

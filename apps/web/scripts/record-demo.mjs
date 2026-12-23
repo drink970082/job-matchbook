@@ -37,8 +37,6 @@ for (const colorScheme of ['light', 'dark']) {
     const name = (base) => path.join(out, colorScheme === 'dark' ? `${base}-dark.png` : `${base}.png`)
     await listed(shots, 'cut')
     await shots.screenshot({ path: name('jobs-cut') })
-    await listed(shots, 'kept')
-    await shots.screenshot({ path: name('jobs-kept') })
     await shots.goto(`${WEB}/activity`)
     await shots.waitForTimeout(600)
     await shots.screenshot({ path: name('activity'), fullPage: true })
