@@ -7,6 +7,20 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **The local model reads sponsorship and citizenship better (#576)**: a `sponsor` sentence with no
+  visa, immigration or work-authorization wording within one sentence of it (an executive sponsor,
+  a sponsored event) is no longer sent to the model nor read by the phrase list, which now reads
+  only the sentences sent. A refusal in a closed wording ("This role is not eligible for visa
+  sponsorship") and a U.S. status stated as a hard condition ("must be a U.S. citizen", "US
+  citizens only") are decided by code and not sent; a condition, an invitation to apply, a
+  preference or an "or" that takes others leaves the sentence to the model. A line break ends a
+  sentence, so one item of a list no longer conditions another. "May but is not obligated to
+  sponsor" no longer cuts. A cut code made says "(matched by phrase)". On 135 public postings,
+  `qwen3.5:4b`, one draw: refusals cut 15 to 19 of 20 and wrong cuts 4 to 0 of 77 (only the
+  sponsorship field set: 9 to 19, and 11 to 0); on 54 more, bars on citizenship cut 21 to 32 of
+  41, none of the 13 others. The default local model stays `qwen3.5:4b`: `qwen3.5:9b`, `qwen3:8b`
+  and `gemma3:4b`, measured the same way, each cut wrongly or missed more refusals. New results
+  carry `requirements-v4`; stored ones are not checked again.
 - **A Workday board walled past its first page is read on in the browser (#580)**: with browser
   sources on, a bot wall on a later list page or on a detail call no longer ends the board after
   the postings plain HTTP read. The rest is read through the career page from that request on.

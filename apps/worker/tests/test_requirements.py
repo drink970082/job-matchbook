@@ -757,9 +757,10 @@ def test_snippets_are_the_sponsor_sentence_plus_one_neighbour_each_side():
 def test_a_bare_sentence_would_lose_its_antecedent_so_the_window_carries_it():
     # The reason the window is +/-1 and not the sentence alone: "Sponsorship is not
     # among them" is unlabelable without the sentence before it.
-    jd = "We offer relocation and a signing bonus. Sponsorship is not among them."
+    # The neighbour also carries the visa wording retrieval needs (#576).
+    jd = "We offer relocation and help with work permits. Sponsorship is not among them."
     assert requirements_engine.sponsorship_snippets(jd) == [
-        "We offer relocation and a signing bonus. Sponsorship is not among them."]
+        "We offer relocation and help with work permits. Sponsorship is not among them."]
 
 
 def test_a_jd_that_never_says_sponsor_yields_no_snippets():
@@ -779,7 +780,7 @@ def test_one_snippet_per_sponsor_sentence_even_when_they_are_adjacent():
         "Intro. We sponsor visas. We also sponsor conferences. Outro.") == [
         "Intro. We sponsor visas. We also sponsor conferences.",
         "We sponsor visas. We also sponsor conferences. Outro."]
-    jd = ("We sponsor a robotics team. " + "Filler sentence. " * 5
+    jd = ("We sponsor a robotics team for visa holders. " + "Filler sentence. " * 5
           + "We cannot sponsor work visas. We are hiring now.")
     snips = requirements_engine.sponsorship_snippets(jd)
     assert len(snips) == 2
@@ -788,8 +789,8 @@ def test_one_snippet_per_sponsor_sentence_even_when_they_are_adjacent():
 
 def test_a_scoped_refusal_beside_an_offer_keeps_the_posting():
     # The shape that forced per-sentence snippets, reduced from IMC ids 465/490.
-    jd = ("Apply today. We are unable to obtain sponsorship for candidates from certain "
-          "countries. If you hold a biometric passport we can obtain sponsorship for you. "
+    jd = ("Apply today. We are unable to obtain visa sponsorship for candidates from certain "
+          "countries. If you hold a biometric passport we can obtain visa sponsorship for you. "
           "Contact recruitment.")
     snips = requirements_engine.sponsorship_snippets(jd)
     assert len(snips) == 2
@@ -821,9 +822,13 @@ def test_an_offer_anywhere_outranks_a_refusal():
     # The two only co-occur when a posting is describing WHO it can sponsor, and a
     # wrongly-deleted opportunity is the expensive error. Offer wins.
     jd = ("Intro. We sponsor Skilled Worker visas. " + "Filler. " * 4
-          + "We do not sponsor interns. Outro.")
+          + "We do not sponsor visas for interns. Outro.")
     assert len(requirements_engine.sponsorship_snippets(jd)) == 2
-    assert _requirements_labels(["offers", "refuses"], jd)["disqualified"] is False
+    # Code decides the refusal (#576), so only the offer is asked about; it still wins.
+    evidence = requirements_engine.split_evidence(jd)
+    assert (len(evidence["refused"]), len(evidence["asked"])) == (1, 1)
+    assert _requirements_labels(["offers"], jd)["disqualified"] is False
+    assert _requirements_labels(["neither"], jd)["disqualified"] is True
 
 
 def test_the_offers_veto_overrules_a_refuses_label_but_never_creates_one():
@@ -905,19 +910,16 @@ def test_an_empty_label_array_against_retrieved_snippets_is_a_bad_count_not_sile
     assert _requirements_labels([], jd)["disqualified"] is False
 
 
-def test_an_empty_label_array_with_nothing_retrieved_still_reaches_the_floor():
-    # The other side of the same line, and why the guard is `answered AND snippets`
-    # rather than bare `answered`. With no snippet there was no question to answer, so
-    # `[]` is the correct empty answer and the floor is the whole verdict — the
-    # documented silence path (docs/STAGES.md section 3.7.2), not a bad count.
-    # This pins a CONTRACT, not a currently-live path: every NO_SPONSOR_PHRASES entry
-    # contains "sponsor", so retrieval always yields a snippet for any JD the floor could
-    # match, and the two branches agree today. It stops mattering the moment the closed
-    # list gains a phrase without that word — at which point bare `answered` would retire
-    # the floor silently. Called directly because this check is not re-exported.
+def test_an_empty_label_array_with_nothing_asked_does_not_block_a_refusal_code_decided():
+    # The other side of the same line, and why the guard is `answered AND asked` rather
+    # than bare `answered`. With nothing asked there was no question to answer, so `[]` is
+    # the correct empty answer, and a refusal code decided (#576) still cuts.
+    # Called directly because this check is not re-exported.
     jd = "We will not sponsor employment visas for this position."
-    entry = {"sponsorship_labels": []}
-    assert requirements_engine._check_authorization("needs visa sponsorship", jd, entry, []) \
+    evidence = requirements_engine.split_evidence(jd)
+    assert evidence["asked"] == [] and len(evidence["refused"]) == 1
+    assert requirements_engine._check_authorization(
+        "needs visa sponsorship", {"sponsorship_labels": []}, evidence) \
         == (False, "no visa sponsorship offered (matched by phrase)")
 
 
@@ -936,10 +938,15 @@ def test_the_phrase_floor_runs_only_when_no_labels_arrived():
 
 
 def test_an_authorization_cut_says_whether_the_labels_or_the_phrase_list_made_it():
-    """Same check key, so the web and the funnel count both under `authorization` (#425)."""
-    jd = "This employer does not sponsor applicants for work visas."
-    for labels, note in ((["refuses"], "no visa sponsorship offered"),
-                         (None, "no visa sponsorship offered (matched by phrase)")):
+    """Same check key, so the web and the funnel count both under `authorization` (#425).
+    A refusal code decides (#576) is a phrase too, whatever the model says."""
+    by_code = "This employer does not sponsor applicants for work visas."
+    by_model = "Sponsorship of work visas is something this team cannot offer."
+    by_floor = "Sponsorship depends on the team, and we will not sponsor work visas."
+    for jd, labels, note in ((by_model, ["refuses"], "no visa sponsorship offered"),
+                             (by_code, ["neither"], "no visa sponsorship offered (matched by phrase)"),
+                             (by_code, None, "no visa sponsorship offered (matched by phrase)"),
+                             (by_floor, None, "no visa sponsorship offered (matched by phrase)")):
         out = _requirements_labels(labels, jd)
         assert out["requirements"] == {"authorization": {"pass": False, "note": note}}
         assert out["disqualification_reason"] == f"authorization: {note}"
@@ -999,11 +1006,11 @@ def test_authorization_records_a_verdict_even_with_no_llm_call_at_all():
 
 def test_the_retrieved_snippets_are_numbered_into_the_prompt():
     http = FakeHttp(_requirements_resp({}))
-    posting = dict(POSTING, description=_sponsor_jd("We will not sponsor visas."))
+    posting = dict(POSTING, description=_sponsor_jd("Visa sponsorship depends on the team."))
     requirements_engine.evaluate_requirements(posting, extract=_ollama(http), candidate=_NEEDS_VISA)
     prompt = http.calls[0][1]["json"]["prompt"]
     assert "sponsorship_labels" in prompt
-    assert "1. About the role. We will not sponsor visas. Apply now." in prompt
+    assert "1. About the role. Visa sponsorship depends on the team. Apply now." in prompt
 
 
 def _corpus():
@@ -1396,10 +1403,6 @@ def _citizenship(description, answer, sponsorship=None, candidate=_NEEDS_VISA):
 
 
 @pytest.mark.parametrize("bar", [
-    "US citizens only.",
-    "Must be a U.S. citizen or permanent resident.",
-    "Due to ITAR, applicants must be U.S. persons.",
-    "U.S. citizenship is required for this role.",
     "This position is restricted to lawful permanent residents or citizens of the United States.",
     "Applicants must hold U.S. Permanent Residency.",
     "US citizenship or green card",
@@ -1456,7 +1459,7 @@ def test_an_offer_of_sponsorship_outranks_a_citizenship_bar():
 
 @pytest.mark.parametrize("answer", [None, [], "true", 1])
 def test_an_unusable_citizenship_answer_keeps(answer):
-    assert _citizenship("US citizens only.", answer)["disqualified"] is False
+    assert _citizenship("Applicants must hold U.S. Permanent Residency.", answer)["disqualified"] is False
 
 
 def test_a_citizenship_bar_does_not_touch_a_person_who_needs_no_sponsorship():
@@ -1487,9 +1490,14 @@ def test_an_offer_the_labels_do_not_report_still_outranks_a_citizenship_bar(labe
 
 
 def test_a_miscounted_sponsorship_answer_drops_the_citizenship_bar():
-    jd = "The team sponsors events.\nOur sponsors matter.\nUS citizens only."
+    jd = ("The team sponsors visa events.\nOur visa sponsors matter.\n"
+          "Applicants must hold U.S. Permanent Residency.")
     assert _citizenship(jd, True, ["neither"])["disqualified"] is False
     assert _citizenship(jd, True, ["neither", "neither"])["disqualified"] is True
+    # The same holds for a bar code decides: an offer among the unread sentences is open.
+    coded = jd.replace("Applicants must hold U.S. Permanent Residency.", "US citizens only.")
+    assert _citizenship(coded, None, ["neither"])["disqualified"] is False
+    assert _citizenship(coded, None, ["neither", "neither"])["disqualified"] is True
 
 
 @pytest.mark.parametrize("heading", [
@@ -1558,14 +1566,179 @@ def test_the_stage_sends_the_citizenship_question_and_its_schema():
         sent["text"], sent["schemas"] = repr((args, kwargs)), [
             v for v in (*args, *kwargs.values()) if isinstance(v, dict)]
         return {"requirements": {"citizenship": {"citizens_only": True}}}
-    job = {"job_title": "Engineer", "company_name": "Acme", "description": "US citizens only."}
+    job = {"job_title": "Engineer", "company_name": "Acme",
+           "description": "Applicants must hold U.S. Permanent Residency."}
     assert requirements_engine.evaluate_requirements(job, extract=extract, candidate=_NEEDS_VISA)["disqualified"] is True
-    assert "- citizenship: report" in sent["text"] and "1. US citizens only." in sent["text"]
+    assert "- citizenship: report" in sent["text"] and "1. Applicants must hold U.S. Permanent Residency." in sent["text"]
     assert any("citizenship" in s.get("properties", {}).get("requirements", {}).get("properties", {})
                for s in sent["schemas"])
 
 
 def test_a_citizenship_sentence_alone_needs_the_provider():
     assert requirements_engine.requirements_need_provider(
-        {"job_title": "Engineer", "company_name": "Acme", "description": "US citizens only."},
+        {"job_title": "Engineer", "company_name": "Acme",
+         "description": "Applicants must hold U.S. Permanent Residency."},
         extract=lambda *a: {}, candidate=_NEEDS_VISA) is True
+
+
+# ---- #576: unrelated senses are not retrieved; code decides closed wordings ----
+
+
+@pytest.mark.parametrize("text", [
+    "You will report to the executive sponsor of the platform program.",
+    "Act as an executive sponsor on strategic pursuits. You will own the deal.",
+    "Plan events with our sponsors and run sponsored content.",
+    "Lead meetings with 401(k) plan sponsors and advisors.",
+    "Please note that any offer may be conditioned on your authorization to receive technology "
+    "under U.S. export laws without sponsorship for an export license.",
+])
+def test_a_sponsor_sentence_with_no_visa_wording_near_it_is_never_asked_about(text):
+    assert requirements_engine.sponsorship_snippets(text) == []
+    # Neither a model's `refuses` nor the phrase floor can cut on it.
+    assert _requirements_labels(["refuses"], text)["disqualified"] is False
+    assert _requirements_labels(None, text)["disqualified"] is False
+    out = requirements_engine.evaluate_requirements(dict(POSTING, description=text), extract=None,
+                                                    candidate=_NEEDS_VISA)
+    assert out["disqualified"] is False
+
+
+@pytest.mark.parametrize("text", [
+    "The role is in Mexico City.\nV isa sponsorship is NOT provided for this position .",
+    "Sponsorship is available for this position.",
+    "We offer relocation and help with work permits. Sponsorship is not among them.",
+    "Benefits\nH-1B transfers welcome\nSponsorship is reviewed case by case",
+])
+def test_visa_wording_in_the_window_or_a_plain_offer_is_retrieved(text):
+    assert len(requirements_engine.sponsorship_snippets(text)) == 1
+
+
+def test_a_line_break_ends_a_sponsorship_sentence():
+    jd = ("Benefits may include equity\nPlease note that visa sponsorship is not available for "
+          "this position.\nWe are hiring")
+    evidence = requirements_engine.split_evidence(jd)
+    assert len(evidence["refused"]) == 1 and evidence["asked"] == []
+    assert evidence["refused"][0] == jd.replace("\n", " ")
+
+
+@pytest.mark.parametrize("refusal", [
+    "Visa sponsorship is not available for this position.",
+    "This role is not eligible for visa sponsorship.",
+    "We are unable to provide visa sponsorship for this role.",
+    "We do not sponsor visas for this position.",
+    "At this time, we are not able to offer new non-immigrant visa sponsorship or OPT hiring.",
+    "Relocation assistance or visa sponsorship will not be provided for this role.",
+    "We won't sponsor visas for this role.",
+    "Immigration sponsorship is unavailable for this role.",
+    "No visa sponsorship is available for this role.",
+    "You must be authorized to work in the United States without the need for employer "
+    "sponsorship now or in the future.",
+    "Authorization to work in the United States without current or future visa sponsorship.",
+    "Please note we are unable to provide relocation or visa sponsorship for this position.",
+])
+def test_a_refusal_in_a_closed_wording_is_decided_by_code(refusal):
+    jd = _sponsor_jd(refusal)
+    evidence = requirements_engine.split_evidence(jd)
+    assert len(evidence["refused"]) == 1 and evidence["asked"] == []
+    # Not sent: a posting whose only question code answered needs no call...
+    assert requirements_engine.requirements_need_provider(
+        dict(POSTING, description=jd), extract=lambda *_: {}, candidate=_NEEDS_VISA) is False
+    out = requirements_engine.evaluate_requirements(
+        dict(POSTING, description=jd), extract=lambda *_: pytest.fail("no call"), candidate=_NEEDS_VISA)
+    assert out["disqualification_reason"] == \
+        "authorization: no visa sponsorship offered (matched by phrase)"
+    # ...and a model's label on another question cannot undo it.
+    assert _requirements_labels(["neither"], jd)["disqualified"] is True
+
+
+@pytest.mark.parametrize("text", [
+    # docs/STAGES.md 5.2: "without sponsorship" inside an invitation to apply.
+    "If you are eligible to work without sponsorship, we encourage you to apply.",
+    "Or are eligible to work without visa sponsorship, we encourage you to apply.",
+    "Candidates who do not require visa sponsorship are encouraged to apply.",
+    "Candidates who will not now or in the future need visa sponsorship are welcome.",
+    "Applicants must be able to work without visa sponsorship, or we will help you obtain it.",
+    "We prefer candidates who will not need visa sponsorship.",
+    "Visa sponsorship may not be available for this role.",
+    "We cannot sponsor visas for candidates from certain countries.",
+    "We are unable to sponsor visas for nationals of some countries.",
+    "Benefits include, but are not limited to, visa sponsorship.",
+    "Not only do we sponsor visas, we also cover relocation.",
+    "We do not sponsor H-1B visas, but we can sponsor TN visas.",
+    "We do not discriminate based on immigration or sponsorship status.",
+    "Whether or not you need visa sponsorship, apply.",
+    "We do not provide immigration sponsorship? Ask us.",
+    "We cannot sponsor UK visas for this role in London.",
+    "Is visa sponsorship not available? It is available.",
+])
+def test_a_refusal_with_a_condition_or_an_invitation_is_left_to_the_model(text):
+    evidence = requirements_engine.split_evidence(_sponsor_jd(text))
+    assert evidence["refused"] == [] and len(evidence["asked"]) == 1
+    assert _requirements_labels(["neither"], _sponsor_jd(text))["disqualified"] is False
+
+
+@pytest.mark.parametrize("bar", [
+    "US citizens only.",
+    "Must be a U.S. citizen or permanent resident.",
+    "Due to ITAR, applicants must be U.S. persons.",
+    "U.S. citizenship is required for this role.",
+    "Because this role supports our Public Sector customer base, the candidate must be a US citizen.",
+    "This position is restricted to US citizens or lawful permanent residents.",
+    "This role requires U.S. citizenship and an active clearance.",
+    "Must be a US Citizen or Green Card holder",
+    "US Citizen",
+    "Be a US Citizen",
+    "U.S. citizenship and the ability to obtain and maintain a U.S. security clearance.",
+    "US citizenship with active Top Secret clearance",
+    "U.S. Citizenship (required for clearance eligibility).",
+    "U.S. citizenship is required, as only U.S. citizens are eligible for a security clearance.",
+])
+def test_a_citizenship_bar_in_a_closed_wording_is_decided_by_code(bar):
+    jd = f"Requirements\n{bar}\nPython"
+    evidence = requirements_engine.split_evidence(jd)
+    assert evidence["citizens_only"] is True and evidence["citizenship"] == []
+    out = requirements_engine.evaluate_requirements(
+        dict(POSTING, description=jd), extract=lambda *_: pytest.fail("no call"), candidate=_NEEDS_VISA)
+    assert out["disqualification_reason"] == (
+        "authorization: open to U.S. citizens or permanent residents only (matched by phrase)")
+    # The model is not asked, so its answer cannot undo it.
+    assert _citizenship(jd, False)["disqualified"] is True
+    # Nor does it touch a person who needs no sponsorship.
+    assert _citizenship(jd, None, candidate={"work_authorization": "permanent resident"})[
+        "disqualified"] is False
+
+
+@pytest.mark.parametrize("text", [
+    "Must be a U.S. citizen or authorized to work in the U.S.",
+    "Must be a U.S. citizen or permanent resident, or hold a valid work visa.",
+    "Must be a U.S. citizen if working on the federal team.",
+    "Must be a U.S. citizen, national, or resident under 8 U.S.C. 1101.",
+    "Must be a U.S. person (citizen, permanent resident, or other status as required).",
+    "U.S. Citizenship and Immigration Services casework experience",
+    "U.S. citizens and their families are the users we serve",
+    "US citizens and green card holders are encouraged to apply",
+    "U.S. person defined as a U.S. citizen or lawful permanent resident",
+    "Work authorization: U.S. citizenship and residency on U.S. soil required",
+    "Positions that require a clearance must be filled by US citizens.",
+])
+def test_a_citizenship_sentence_code_cannot_settle_is_left_to_the_model(text):
+    evidence = requirements_engine.split_evidence(f"Requirements\n{text}\nPython")
+    assert evidence["citizens_only"] is False
+    assert _citizenship(f"Requirements\n{text}\nPython", False)["disqualified"] is False
+
+
+def test_a_status_line_is_read_with_the_line_after_it():
+    jd = "Requirements\nU.S. citizenship\nThis is not required for interns"
+    assert requirements_engine.split_evidence(jd)["citizens_only"] is False
+
+
+@pytest.mark.parametrize("text, offers", [
+    ("Visa sponsorship: we may but are not obligated to sponsor employees for work visas.", True),
+    ("We may sponsor visas for exceptional candidates.", True),
+    ("We may not sponsor visas for this role.", False),
+    ("Candidates who may need visa sponsorship should say so.", False),
+])
+def test_a_sponsorship_that_may_be_given_overrules_a_refuses_label(text, offers):
+    # The local model labelled the first `refuses` on a profile with sponsorship alone (#576).
+    assert requirements_engine._offers_sponsorship(text.lower()) is offers
+    if offers:
+        assert _requirements_labels(["refuses"], _sponsor_jd(text))["disqualified"] is False

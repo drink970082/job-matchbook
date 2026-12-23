@@ -1970,9 +1970,11 @@ guarantee:
   authorization is retrieve-then-classify (**D1**) and gated by hand
   (`make eval-requirements`: 0 false disqualifications over 21 labeled live rows,
   2026-07-28; [EVALUATION](EVALUATION.md) has the current corpus), and the note of a cut
-  says whether the model's labels or the phrase list made it; clearance is floored on JD evidence (`CLEARANCE_TOKENS`).
-  A bar on citizenship ("US citizens only") is asked about in a question of its own and cuts under
-  the same check, with its own note.
+  says whether the model's labels or code made it; clearance is floored on JD evidence (`CLEARANCE_TOKENS`).
+  Code decides a refusal or a bar on citizenship in a closed wording and sends the model only the
+  rest; a `sponsor` sentence with no visa wording near it is not retrieved.
+  A bar on citizenship ("US citizens only") is otherwise asked about in a question of its own and
+  cuts under the same check, with its own note.
   What stays unenforced is **recall**: a sponsorship, citizenship or clearance bar phrased in none of
   the retrieved words is a miss that keeps the posting. A wrong discard carries its
   `disqualification_reason` and is rescued by an override.
@@ -2040,7 +2042,7 @@ requirements gate's cuts at fetch and the requirements stage's, a feed has `cut`
 tally is `closures`;
 the requirements stage's tally (`counts_json`) and config (`config_json`) sit under
 `requirements`, as its checks do in `requirements_verdicts.result_json` (evaluator version
-`requirements-v3`; error category `provider_error` for a provider failure that names no
+`requirements-v4`; error category `provider_error` for a provider failure that names no
 cause, `requirements_error` for a failure of the stage's own code).
 `apps/worker/tests/fixtures/pass-record-cases.json` holds one whole record per case (both
 stages ran, not confirmed, triage skipped): the worker's test runs a real pass and compares the whole
