@@ -91,7 +91,7 @@ test('linking from web and from MCP produces the same rows but the actor', async
         const app = await application({ company_name: `Co ${via}` })
         const p = await job({ company_name: 'Posting Co' })
         if (via === 'web') expect((await linkApplication(app.id, p.id)).success).toBe(true)
-        else expect((await write('link_application', { application_id: app.id, job_id: p.id })).isError).toBe(false)
+        else expect((await write('link_application', { application_id: app.id, job_id: p.id, other_company: true })).isError).toBe(false)
         const after = await posting(p.id)
         const log = await prisma.audit_log.findFirstOrThrow({ orderBy: { id: 'desc' } })
         const payload = JSON.parse(log.payload)

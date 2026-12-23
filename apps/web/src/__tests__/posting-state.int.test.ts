@@ -247,7 +247,8 @@ test('a posting that closed, was cut or got its verdict after the list loaded ca
         expect(marked).toMatchObject({ success: true, data: { status: 'Applied', category: 'SWE' } })
         expect((await prisma.job_postings.findUniqueOrThrow({ where: { id: p.id } })).application_id).toBe(marked.data.id)
         expect(await getStateCounts()).toEqual({ in_progress: 0, kept: 0, cut: 0, closed: 0, none: i + 1 })
-        expect(await markJobApplied(p.id, 'SWE')).toEqual({ success: false, error: 'Job is not eligible to mark applied' })
+        expect(await markJobApplied(p.id, 'SWE')).toEqual({ success: false,
+            error: `Already recorded: job ${p.id} has application #${marked.data.id} (applied ${marked.data.date_applied}, Applied). Nothing was changed.` })
     }
     expect(await prisma.applications.count()).toBe(changes.length)
 })
@@ -256,7 +257,7 @@ test('two Mark Applied calls at once record one application', async () => {
     const p = await posting({ verdict: 'kept' })
     const answers = await Promise.all([markJobApplied(p.id, 'SWE'), markJobApplied(p.id, 'SWE', 'mcp', { createNew: true })])
     expect(answers.filter((a) => a.success)).toHaveLength(1)
-    expect(answers.find((a) => !a.success)).toEqual({ success: false, error: 'Job is not eligible to mark applied' })
+    expect(answers.find((a) => !a.success)).toEqual({ success: false, error: expect.stringContaining(`Already recorded: job ${p.id}`) })
     expect([await prisma.applications.count(), await prisma.status_history.count(), await prisma.audit_log.count()]).toEqual([1, 1, 2]) // its add and its link
 })
 

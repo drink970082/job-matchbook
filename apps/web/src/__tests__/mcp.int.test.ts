@@ -600,6 +600,34 @@ test('sources, profile, setup status and link suggestions read through the web a
     expect(JSON.stringify(links)).not.toMatch(/apptok|jobsig/)
 })
 
+test('list_sources is paged, searched and counted by health (#595)', async () => {
+    for (const [name, slug, o] of [['Acme', 'acme', {}], ['Beta Labs', 'bl', {}], ['Zed', 'zed', { last_fetch_status: 'ok', last_fetched: 0, ever_listed: 0, last_fetched_at: '2026-10-02T08:00:00.000Z' }]] as const) {
+        await prisma.watchlist.create({ data: makeWatchlistRow({ name, slug, ...o }) })
+    }
+    const list = async (args: Record<string, unknown> = {}) => (await call('list_sources', args)).data
+    const names = (d: any) => d.sources.map((s: any) => s.name)
+    const all = await list()
+    expect([all.total, all.has_more, Object.values(all.health_counts as Record<string, number>).reduce((a, b) => a + b)]).toEqual([3, false, 3])
+    const [first, last] = [await list({ limit: 2 }), await list({ limit: 2, page: 1 })]
+    expect([names(first), first.total, first.has_more, names(last), last.has_more]).toEqual([['Acme', 'Beta Labs'], 3, true, ['Zed'], false])
+    expect(names(await list({ search: 'beta' }))).toEqual(['Beta Labs'])
+    expect(await list({ search: 'nobody' })).toMatchObject({ sources: [], total: 0, health_counts: {} })
+    const zed = all.sources[2].health
+    expect(zed).not.toBe(all.sources[0].health)
+    const some = await list({ health: [zed] })
+    expect([names(some), some.total, some.health_counts]).toEqual([['Zed'], 1, all.health_counts])
+})
+
+test('suggest_application_links is paged by application (#595)', async () => {
+    for (const company_name of ['Acme', 'Beta', 'Zed']) {
+        await prisma.applications.create({ data: makeApplication({ company_name }) })
+        await prisma.job_postings.create({ data: makeJobPosting({ company_name, external_id: company_name, job_url: `https://jobs.test/${company_name}` }) })
+    }
+    const pages = await Promise.all([0, 1].map(async (page) => (await call('suggest_application_links', { limit: 2, page })).data))
+    expect(pages.map((d) => [d.applications.length, d.total, d.has_more])).toEqual([[2, 3, true], [1, 3, false]])
+    expect(new Set(pages.flatMap((d) => d.applications.map((a: any) => a.application.id))).size).toBe(3)
+})
+
 test('get_ats_overview counts postings by state, applications by status, and carries the last pass and intake funnel', async () => {
     const posting = (external_id: string, over: Record<string, unknown>) =>
         prisma.job_postings.create({ data: makeJobPosting({ external_id, ...over }) })

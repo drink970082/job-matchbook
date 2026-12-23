@@ -1044,7 +1044,11 @@ through Prisma and writes only through Server Actions.
   writing the notes in one transaction, `appendApplicationNotes`), `override_job`,
   `set_candidate_profile` and `set_source_settings` (both refuse an unknown parameter by name; the other tools ignore one),
   `add_source`, `remove_source`, `add_posting` (one posting the client found, §9 "A posting an AI client
-  found"). No prompt is served:
+  found"). Every write answers with `summary`, one sentence on what was written and what holds now, naming the title and
+  company, and `undo`, the call or the web page that takes it back (null: nothing to take back); the profile and settings tools add the
+  replaced values as `previous`, `override_job` the replaced reason as `earlier_reason`. Text of a posting is quoted in a summary, on one line.
+  `link_application`, and `record_application` with a `job_id`, refuse a pair whose companies differ (`sameCompany`) and whose URLs are not the same,
+  until `other_company` is true. No prompt is served:
   whether a user sees one depends on the client, so every rule is in the server instructions or
   in the tool it concerns. Each write calls the action the web writes
   with, stamped `actor='mcp'`. `add_source` runs the action's dry run, then waits up to
@@ -1054,7 +1058,8 @@ through Prisma and writes only through Server Actions.
   answer with the four source settings, a default where none is stored, and `operator_steps`: with browser
   sources on, how to install the browser worker image, until the newest pass that looked for Playwright (one with browser sources on) found it. No tool
   reads or sets the AI provider, its keys or its caps. `add_source` and `remove_source` return the row with its recipe only as
-  `has_recipe`. `get_ats_overview` counts postings per state (`getStateCounts`),
+  `has_recipe`. `list_sources` is paged by name (`page`, `limit`, `total`), with a literal `search` in name, slug and source, a `health` filter, and
+  `health_counts` over what `search` matches; `suggest_application_links` is paged by application, ten a page. `get_ats_overview` counts postings per state (`getStateCounts`),
   applications per status and watchlist boards, and returns the Activity page's last pass,
   last failure, 24h/7d counts and intake funnel (`getActivityStatus`); `last_pass` has the
   page's `problem` and stage `lines` (`stage`, `text`, `warn`), from the same `describePass`, and
@@ -1745,7 +1750,8 @@ to other adapters.
     not on the row the page loaded.
   - `cutJob` stores a `cut` override. Over a cut already stored, by the web or over MCP, it
     writes nothing, so that cut keeps its reason and actor: the message is "Already cut", with
-    Rescue in place of Undo. MCP `override_job` replaces any override.
+    Rescue in place of Undo. MCP `override_job` replaces any override; the same
+    decision with no `reason` keeps the stored one, and an empty `reason` removes it.
   - `rescueJob`: a `cut` verdict gets a `kept` override. A cut the human made over any other
     verdict is cleared, so an unjudged posting goes back to in progress and waits for its
     verdict. A posting that is not cut any more is left as it is, and no Undo is offered.
@@ -2576,6 +2582,10 @@ changes it.
 | MCP `kept` is one row per title at a company, its other postings beside it with their ids | `apps/web/src/__tests__/mcp.int.test.ts::kept is one row for a title at a company, the newest, with the others beside it (#595)` |
 | `since_last_pass` lists what the newest `ok` pass stored or judged, or later | `apps/web/src/__tests__/mcp.int.test.ts::since_last_pass lists what the newest finished pass stored or judged, or later (#595)` |
 | `stating` counts the postings it leaves out | `apps/web/src/__tests__/mcp.int.test.ts::stating keeps the postings whose text states a fact and counts the others (#595)` |
+| Every MCP write says what changed and how to undo it | `apps/web/src/__tests__/mcp-write.int.test.ts::every write answers with a sentence that says what changed and how to undo it (#595)` |
+| MCP `link_application` asks before it links two companies | `apps/web/src/__tests__/mcp-write.int.test.ts::link_application asks before it links two companies (#595)` |
+| A repeated override keeps its reason unless one is given | `apps/web/src/__tests__/mcp-write.int.test.ts::a repeated override keeps its reason unless one is given, and names the decision it replaced (#595)` |
+| MCP `list_sources` is paged, searched and counted by health | `apps/web/src/__tests__/mcp.int.test.ts::list_sources is paged, searched and counted by health (#595)` |
 | MCP returns exactly the named fields of a posting | `apps/web/src/__tests__/mcp.int.test.ts::a posting has exactly these fields in every tool that returns one (#480)` |
 | An unexpected MCP failure is logged on the server; the client gets the fixed message | `apps/web/src/__tests__/mcp.int.test.ts::a database failure reaches the caller as the fixed message, never driver text` |
 | The log of a refused database argument holds none of the call's values | `apps/web/src/__tests__/mcp.int.test.ts::the log of a refused database argument says what is wrong, without the values it was called with (#480)` |
