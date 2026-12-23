@@ -14,21 +14,12 @@ These references reserve unfinished work; they do not claim the branches are cur
 executing or establish merge readiness. Inspect actual refs/worktrees and coordinate
 before changing them. No older research authorization schedules new provider calls.
 
-- [#421](https://github.com/drink970082/job-matchbook/issues/421) OAuth sign-in for hosted AI
-  clients: `feat/421-oauth-stage3` (stage 3, client metadata documents), draft PR #579 awaiting review.
-
-
 ## Do next — the pick order
 
 1. [#329](https://github.com/drink970082/job-matchbook/issues/329): what is left of
    [the closure note](specs/2026-12-05-closure-coverage-research.md): iCIMS by its 410, once its
    hosts answer and it is measured again (F); Workday by absence on browser-read lists (I) and
    its S22 403 (J), after a week of passes.
-2. [#421](https://github.com/drink970082/job-matchbook/issues/421): OAuth sign-in for hosted
-   AI clients, [approved design](specs/2026-12-18-mcp-oauth.md). Hosted clients reach port 443
-   only, on an own hostname or a path prefix (design 5.1). The resource side is built and
-   dormant until a public URL is set; the authorization server (stage 2) is built. In review:
-   stage 3, client metadata documents (CIMD). Then stage 4, live verification per client.
 
 Still owed from finished epics: #273's week of passes after a deploy (#229).
 
