@@ -100,7 +100,7 @@ Find the JSON source, then map its fields. A recipe is data:
       title: title
       location: normalized_location
       url: "https://www.amazon.jobs{job_path}"
-      description: description
+      description: [description, basic_qualifications, preferred_qualifications]
       posted_at: posted_date         # ISO / "Month D, YYYY" / epoch — normalized for you
       external_id: id_icims
 ```
@@ -111,6 +111,11 @@ pre-processing): `description` accepts a list of paths (concatenated); `url` int
 `location`/`posted_at` becomes `null`. `page.type` is `offset` (advance by rows), `page`
 (page number), or `none` (single request). POST bodies pass the page value via
 `body_param` instead of `param`.
+
+**Map every part of the posting's text, the qualifications above all.** Many boards keep them in a field or a section
+beside the description. Without them no posting is cut for its years, degree or sponsorship, and nothing warns
+you: the length looks fine. Open one posting on the site and check that the years and the degree it asks for are in
+the text the recipe gives. A CSS `description` takes one selector: choose the element that holds all the sections.
 
 **Map `posted_at` whenever the list or the detail response gives the posted date** (in `fields`, or in
 `detail.fields` when only the detail has it). Without one the maximum posting age drops none of the
