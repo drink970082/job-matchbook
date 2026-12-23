@@ -110,12 +110,35 @@ the key, choosing the model provider, and confirming your profile once.
 
 There is no telemetry. **The web has no login**: it listens on 127.0.0.1, so do not expose it.
 
+## Reading job boards responsibly
+
+Job Matchbook reads job postings that companies publish for anyone to see, on their own careers pages
+and job board APIs, plus Simplify's public new-grad list if you turn it on. It does not read LinkedIn,
+Indeed or any site that needs a login.
+
+By default it uses each board's public API or plain HTTP. If you turn on browser sources (off by
+default; they need the browser image or the browser extra), it opens a page in headless Chromium with
+`playwright-stealth`, so the page treats it like an ordinary browser. That is enough to get past a
+passive check that only waits for JavaScript to run. It will not go further:
+
+- It does not solve CAPTCHAs, log in, rotate IP addresses or use proxies.
+- A run reads each board once, on the schedule you set, for your own search.
+- On the boards that page through many requests (Workday, Phenom), it spaces requests to each host.
+  When a site answers "too many requests", it waits as long as the site asks, or stops for that run.
+- When a challenge stops plain HTTP, it does not keep asking: it leaves the site alone for the rest of
+  the run.
+
+You choose which sites it reads, and you are responsible for that use. Some sites' terms forbid
+automated access; read them for the boards you add, and leave out any that refuse it. If a company
+asks you to stop, stop. This is not legal advice, and the law differs from place to place. The software
+is provided as is, under the [MIT license](LICENSE).
+
 ## Known limitations
 
 - You add each company yourself, or ask your AI to. Boards: Greenhouse, Lever, Ashby, Workday, SmartRecruiters, Workable,
   Pinpoint, iCIMS, Phenom, Oracle; others need a recipe. A company can change its page and break one.
-- Some job boards' terms restrict automated reading. Check them for the boards you add. The optional
-  browser image includes `playwright-stealth`; the default image does not.
+- Some job boards' terms restrict automated reading: see
+  [Reading job boards responsibly](#reading-job-boards-responsibly).
 - A model reads the postings and can be wrong. Accuracy was measured on one person's profile only.
 - Codex and Claude Code subscriptions work only with the worker installed outside Docker.
 - Tested on Linux x86-64 (WSL2). macOS and ARM are untested.

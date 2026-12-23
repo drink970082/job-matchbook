@@ -12,6 +12,9 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
   says how many postings fit at 14, 30 and 60 days, and after it, it shows the judging and what is left, or why nothing is.
   `/jobs?state=cut` opens the cuts. The run record gains `boards_total`, `titled_within`, `dropped_title_examples` and
   triage's `queued`, and is written while a run goes. Update the worker and the web together.
+- **README: "Reading job boards responsibly"**: what is read, what the optional browser mode does with
+  `playwright-stealth` and what it never does, and that the person running it checks each site's terms.
+  The landing page links to it.
 - **Settings shows one section at a time (#604)**: inside it the sidebar lists the sections, with Back at the top. Each field has one
   short note and a "?" for the rest, all in one size; the text that lets an AI client set you up is open at the top of AI client.
   Edits not saved stay when you switch, and a profile section that holds some is marked.
