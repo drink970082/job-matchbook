@@ -7,12 +7,18 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **Settings shows one section at a time (#604)**: inside it the sidebar lists the sections, with Back at the top. Each field has one
+  short note and a "?" for the rest, all in one size; the text that lets an AI client set you up is open at the top of AI client.
+  Edits not saved stay when you switch, and a profile section that holds some is marked.
+- **A narrow sidebar with each page's name under its icon** replaces the collapsible one. Activity is now **Runs** and has its
+  place there; Sources is now **Companies**. The old addresses redirect.
+- **"Run now" is on every page**, at the end of the sidebar. What the web, MCP's texts and SETUP called a pass is a run; MCP field names stay.
+
 - **The README is rewritten** for someone deciding whether to install: what it does, who it is for and
   not, the demo, the install, connecting an AI client, what leaves the machine and the known limits.
   Its logo and screenshot follow GitHub's light or dark theme.
 - **A new look for the web.** Black on white (or the dark theme, following the system), with one
-  color, red, for a cut; Archivo replaces Inter. A sidebar replaces the tab row and collapses to a rail
-  of icons. Each page has its title on the canvas instead of inside a card, Jobs picks its state with
+  color, red, for a cut; Archivo replaces Inter. A sidebar replaces the tab row. Each page has its title on the canvas instead of inside a card, Jobs picks its state with
   a segmented control, and a page lays out by the width it has, so Applications no longer squeezes
   its form and table side by side on a narrow screen.
 - **A logo and a landing page.** The logo (`docs/images/logo.svg`: one match left between two cut

@@ -141,7 +141,7 @@ describe('CandidateProfileForm', () => {
     it('the form says that work left out of both lists, or one main duty in Not interested, can be cut', async () => {
         render(<CandidateProfileForm />, { wrapper: ShownProfileProvider })
         await screen.findByLabelText('Open to')
-        expect(screen.getByText(/One main duty that is in Not interested can be enough.*in neither Target roles nor Open to, so list every kind of work you would accept/)).toBeInTheDocument()
+        expect(screen.getByText(/What a job is mostly about decides, not its title/)).toBeInTheDocument()
         expect(screen.getByText('Other work you would accept. Work in neither list can be cut.')).toBeInTheDocument()
         expect(screen.getByText('One main duty in this list can be enough for a cut, even if the rest matches.')).toBeInTheDocument()
     })
@@ -265,7 +265,7 @@ describe('CandidateProfileForm', () => {
     it('a stored city is flagged on load and stays while other fields are saved (#569)', async () => {
         jest.mocked(getCandidateProfile).mockResolvedValue({ profile: { ...PROFILE, locations: ['Boston', 'USA'] } } as any)
         render(<CandidateProfileForm />, { wrapper: ShownProfileProvider })
-        expect(await screen.findByRole('alert')).toHaveTextContent('"Boston" is neither a country nor a US state. Passes read it '
+        expect(await screen.findByRole('alert')).toHaveTextContent('"Boston" is neither a country nor a US state. Runs read it '
             + 'as before: as the country it names, or as only the postings that name it. Replace it with a country or a US state.')
         fireEvent.change(screen.getByLabelText(YEARS), { target: { value: '4' } })
         save()

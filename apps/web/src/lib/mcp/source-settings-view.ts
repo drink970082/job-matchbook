@@ -29,9 +29,9 @@ export async function sourceSettingsView() {
     const operatorSteps: string[] = []
     if (fields.browser_sources && !checked?.playwright) {
         operatorSteps.push((checked?.playwright === false
-            ? `Browser sources are on, but the worker had no Playwright at the last pass that looked (${checked.started_at}), so ` +
+            ? `Browser sources are on, but the worker had no Playwright at the last run that looked (${checked.started_at}), so ` +
                 `every board whose source is browser fails. If it was not installed since: ${INSTALL}.`
-            : 'Browser sources need the browser worker image, and no pass has checked for it yet. If the worker ' +
+            : 'Browser sources need the browser worker image, and no run has checked for it yet. If the worker ' +
                 `does not have it: ${INSTALL}.`))
     }
     return {

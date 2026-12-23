@@ -84,8 +84,8 @@ test('the companies text reads what is watched, claims no sponsorship, guesses n
         'mark only a company with a public record of sponsoring, and name that source', 'Never say that a company sponsors',
         'Never guess a board address', 'Say when you are not sure that a company or its page is real',
         'Wait for me to edit the list', 'add_source', 'up to 40 seconds', 'added, already watched, or refused with the reason',
-        'List the sites that need a custom recipe', 'print the careers URLs one per line', '"Add several boards" in Sources',
-        'Each board adds requests to every pass',
+        'List the sites that need a custom recipe', 'print the careers URLs one per line', '"Add several boards" in Companies',
+        'Each board adds requests to every run',
     ]) expect(text).toContain(rule)
     // The client judges which companies to propose; the text names no order or figure for them (direction N1).
     expect(text).not.toMatch(/\b(rank\w*|scor\w*|rating|top \d+)\b/i)

@@ -40,8 +40,8 @@ function noDescription(job: InventoryPosting): string {
     const none = 'No description is stored for this posting.'
     if (job.source_lifecycle.last_check_error_category === 'incomplete_content') return `${none} Its source was asked and gave none.`
     const can = 'can ask for the text, if a board on your watchlist still lists the posting and has a page for it.'
-    if (job.state === 'cut') return `${none} If you rescue it, a later pass ${can}`
-    return job.override?.decision === 'kept' ? `${none} A later pass ${can}` : none
+    if (job.state === 'cut') return `${none} If you rescue it, a later run ${can}`
+    return job.override?.decision === 'kept' ? `${none} A later run ${can}` : none
 }
 
 export function JobDetailModal({ onClose, job, onMarkApplied, onNotInterested, onRescue, onCloseAutoFocus }: JobDetailModalProps) {

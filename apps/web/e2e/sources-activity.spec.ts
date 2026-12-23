@@ -21,8 +21,8 @@ const remove = async (page: Page, name: string) => {
     await expect(row(page, name)).toHaveCount(0)
 }
 
-test('Sources adds a checked board, removes it after a confirm, and Activity puts it back', async ({ page }) => {
-    await page.goto('/sources')
+test('Companies adds a checked board, removes it after a confirm, and Runs puts it back', async ({ page }) => {
+    await page.goto('/companies')
     await expect(row(page, 'Acme Robotics')).toBeVisible()
     await expect(page.getByText('Unresolved feed listings')).toHaveCount(0)
 
@@ -40,29 +40,25 @@ test('Sources adds a checked board, removes it after a confirm, and Activity put
     await expect(row(page, 'Hooli Labs')).toBeVisible()
     await remove(page, 'Hooli Labs')
 
-    // Not a tab (#448): Settings links to it.
-    const tabs = page.getByRole('navigation')
-    await expect(tabs.getByRole('link', { name: 'Activity' })).toHaveCount(0)
-    await tabs.getByRole('link', { name: 'Settings' }).click()
-    await page.getByRole('link', { name: 'Activity', exact: true }).click()
-    await expect(page).toHaveURL(/\/activity$/)
+    await page.getByRole('navigation').getByRole('link', { name: 'Runs' }).click()
+    await expect(page).toHaveURL(/\/runs$/)
     await expect(page.getByText('Added board Hooli Labs')).toHaveCount(2)
     // Seeded with no audit row: on the Applications page only.
     await expect(page.getByText(/Wayne Enterprises/)).toHaveCount(0)
-    await expect(page.getByText('Last pass', { exact: true })).toBeVisible()
+    await expect(page.getByText('Last run', { exact: true })).toBeVisible()
     await expect(page.getByText('In progress', { exact: true })).toBeVisible()
     await expect(page.getByText('Intake funnel')).toBeVisible()
 
     await page.getByRole('button', { name: 'Put back: Removed board Hooli Labs' }).first().click()
     await expect(page.getByText('Added board Hooli Labs')).toHaveCount(3)
     await expect(page.getByRole('button', { name: /^Put back:/ })).toHaveCount(0)
-    await page.goto('/sources')
+    await page.goto('/companies')
     await expect(row(page, 'Hooli Labs')).toBeVisible()
 })
 
 // #558: checked first, as over MCP; the user can take a refused board or address anyway.
 test('a refused board is added only with Add anyway, and an address change is checked too', async ({ page }) => {
-    await page.goto('/sources')
+    await page.goto('/companies')
     await add(page, 'pied-piper')
     await checked(page, 'pied-piper', 'board not found (HTTP 404)')
     await expect(page.getByText('Not added: board not found (HTTP 404).')).toBeVisible()
@@ -80,13 +76,13 @@ test('a refused board is added only with Add anyway, and an address change is ch
     await expect(dialog).toHaveCount(0)
     await expect(row(page, 'Pied Piper Inc')).toContainText('ashby')
 
-    await page.goto('/activity')
+    await page.goto('/runs')
     await expect(page.getByText('Renamed board Pied Piper to Pied Piper Inc: lever/pied-piper -> ashby/piedpiper')).toBeVisible()
 })
 
 // #585: one check after another; every line gets its result.
-test('Sources adds several pasted boards in turn and reports every line', async ({ page }) => {
-    await page.goto('/sources')
+test('Companies adds several pasted boards in turn and reports every line', async ({ page }) => {
+    await page.goto('/companies')
     await page.getByText('Add several boards').click()
     await page.getByLabel('URLs to add, one per line').fill(['https://jobs.lever.co/initech', 'Initech',
         'https://jobs.lever.co/globex', 'https://jobs.lever.co/vandelay', 'https://jobs.lever.co/initech/42'].join('\n'))
@@ -98,10 +94,10 @@ test('Sources adds several pasted boards in turn and reports every line', async 
             await answerBoardCheck(slug, reason)
             await expect(results).toContainText(shows, { timeout: 2000 })
         }).toPass({ timeout: 20_000 })
-    await answer('initech', null, 'Added: Initech: fetched on the next worker pass')
+    await answer('initech', null, 'Added: Initech: fetched on the next run')
     await answer('vandelay', 'board not found (HTTP 404)', 'Not added: board not found (HTTP 404)')
     await expect(results.getByRole('listitem')).toHaveText([
-        'https://jobs.lever.co/initech - Added: Initech: fetched on the next worker pass',
+        'https://jobs.lever.co/initech - Added: Initech: fetched on the next run',
         'Initech - Not added: not a URL: give a careers or job address that starts with https://',
         'https://jobs.lever.co/globex - Already watched: lever/globex',
         'https://jobs.lever.co/vandelay - Not added: board not found (HTTP 404)',

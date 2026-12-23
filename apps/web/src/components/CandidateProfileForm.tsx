@@ -4,7 +4,6 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { getCandidateProfile, setCandidateProfile } from '@/lib/profile-actions'
 import {
@@ -12,7 +11,8 @@ import {
     type ProfileField, type ProfileFields, type ProfileView, highestDegree, locationsToReplace, refusedLocations, sameValue,
     validateProfilePatch,
 } from '@/lib/candidate-profile'
-import { Help, ListEditor } from './ProfileEditors'
+import { Field, Help, ListEditor, SectionHead } from './ProfileEditors'
+import type { ProfileSection } from '@/lib/settings-sections'
 import { answer, failedOnServer } from '@/lib/answer'
 import { useShownProfile } from './ShownProfile'
 import { X } from 'lucide-react'
@@ -108,7 +108,8 @@ function inWords(value: unknown): string {
 // The one candidate profile form (#224): every field every worker stage reads, saved in
 // one write through the same action and validation as MCP set_candidate_profile. A save sends
 // the edited fields only (#436), each with the stored value it was edited from.
-export function CandidateProfileForm() {
+// `section` shows one of its three parts; the whole form stays mounted and is saved together.
+export function CandidateProfileForm({ section }: { section?: ProfileSection }) {
     const router = useRouter()
     // What the form last showed as stored (`profile` null: nobody has set one).
     const [loaded, setLoaded] = useState<{ profile: ProfileView | null } | null>(null)
@@ -129,7 +130,8 @@ export function CandidateProfileForm() {
     const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setD((x) => ({ ...x, [k]: v }))
 
     const stored = loaded?.profile ?? null
-    const dirty = !!loaded && editedFields(d, stored ?? BLANK_PROFILE).length > 0
+    const edited = loaded ? editedFields(d, stored ?? BLANK_PROFILE).join(',') : ''
+    const dirty = edited !== ''
 
     // Show what is stored now. `keep` names the fields whose edits stay in the form, `saved` the
     // ones this form just wrote; any other field that changed is named, so that nobody confirms
@@ -169,9 +171,9 @@ export function CandidateProfileForm() {
     // A layout effect: a click on Confirm takes the focus, which can turn typed text into an
     // edit, and the button has to be off before that same click lands.
     useLayoutEffect(() => {
-        setForm({ version, dirty, news, reload })
+        setForm({ version, dirty, edited, news, reload })
         return () => setForm(null)
-    }, [setForm, version, dirty, news, reload])
+    }, [setForm, version, dirty, edited, news, reload])
 
     const placeList = lines(d.locations)
     // Entries that are no country or US state (#569). A new one: Save refuses it. One stored
@@ -237,118 +239,117 @@ export function CandidateProfileForm() {
     }
     const degree = highestDegree(d.education)
     const row = 'grid grid-cols-[1fr_1fr_auto] gap-2'
+    const shown = (s: ProfileSection) => ({ hidden: section !== undefined && section !== s, className: 'space-y-6' })
+    const check = 'flex items-center gap-2 text-sm'
     return (
         <fieldset disabled={busy} className="min-w-0 space-y-8">
-            <div className="space-y-1">
-                <h2 className="text-xl font-semibold">Candidate profile</h2>
-                <p className="text-sm text-muted-foreground">
-                    The one profile everything reads: what is fetched, and what is kept or cut.
-                    {stored ? ` Version ${stored.version}, last set by ${stored.actor}.` : ' Nothing is set yet.'}
-                    {' '}A change applies to postings evaluated from the next worker pass on; postings already evaluated keep their verdict.
-                </p>
-            </div>
-
-            <section className="space-y-3">
-                <h3 className="text-lg font-semibold">Scope</h3>
-                <p className="text-sm text-muted-foreground">What the system looks at: postings outside it are dropped at fetch, before storage.</p>
-                <div className="grid grid-cols-3 gap-3">
-                    <div className="space-y-1">
-                        <Label htmlFor="s-title-include">Title must contain one of (one per line)</Label>
-                        <Textarea id="s-title-include" rows={3} value={d.title_include} onChange={(e) => set('title_include', e.target.value)}
-                            placeholder={'engineer\ndeveloper'} />
-                        <Help>Blank keeps every title.</Help>
-                    </div>
-                    <div className="space-y-1">
-                        <Label htmlFor="s-title-exclude">Title must not contain (one per line)</Label>
-                        <Textarea id="s-title-exclude" rows={3} value={d.title_exclude} onChange={(e) => set('title_exclude', e.target.value)}
-                            placeholder={'sales\nstaff'} />
-                        <Help>Whole words: &quot;intern&quot; does not drop &quot;international&quot;.</Help>
-                    </div>
-                    <div className="space-y-1">
-                        <Label htmlFor="s-max-age">{FIELD_LABELS.max_age_days}</Label>
-                        <Input id="s-max-age" type="number" min={0} value={d.max_age_days} onChange={(e) => set('max_age_days', e.target.value)} />
-                        <Help>0 = off. Postings without a date are kept.</Help>
-                    </div>
-                </div>
-            </section>
-
-            <section className="space-y-3 border-t pt-8">
-                <h3 className="text-lg font-semibold">Requirements</h3>
-                <p className="text-sm text-muted-foreground">
-                    A posting that states it fails any of these is cut.
-                    Blank means &quot;do not check it&quot; - nothing is assumed about you.
-                </p>
-                <div className="grid grid-cols-2 gap-3">
-                    <div className="space-y-1">
-                        <Label htmlFor="s-auth">Work authorization</Label>
+            <section {...shown('requirements')}>
+                <SectionHead id="s-requirements" title="What you need"
+                    more="A change applies to postings judged from the next run on. If you changed a requirement other than the maximum required years,
+                        the worker checks each posting still waiting for triage again by its rules, at no cost.">
+                    A posting that says it fails one of these is cut. Leave one empty to skip it.
+                </SectionHead>
+                <div className="grid gap-6 @2xl:grid-cols-2">
+                    <Field id="s-auth" label="Work authorization"
+                        more={<>With &quot;needs visa sponsorship&quot;, postings that say they will not sponsor are cut. One that says nothing is kept.</>}>
                         <Choice id="s-auth" value={d.work_authorization} onChange={(v) => set('work_authorization', v)}
                             options={WORK_AUTHORIZATIONS.map((w) => [w, w] as const)} />
-                        <Help>With &quot;needs visa sponsorship&quot;, postings that say they will not sponsor are cut.</Help>
-                    </div>
-                    <div className="space-y-1">
-                        <Label htmlFor="s-clearance">{FIELD_LABELS.security_clearance}</Label>
+                    </Field>
+                    <Field id="s-clearance" label={FIELD_LABELS.security_clearance}
+                        more="Any clearance you hold counts as enough; levels are not compared yet.">
                         <Choice id="s-clearance" value={d.security_clearance} onChange={(v) => set('security_clearance', v)}
                             options={SECURITY_CLEARANCES.map((c) => [c, CLEARANCE_LABELS[c]] as const)} />
-                        <Help>Any clearance you hold counts as enough; levels are not compared yet.</Help>
-                    </div>
-                    <div className="space-y-1">
-                        <Label htmlFor="s-locations">Locations (one per line)</Label>
-                        <Textarea id="s-locations" rows={3} value={d.locations} onChange={(e) => set('locations', e.target.value)}
-                            placeholder={'USA\nMassachusetts'} />
-                        <Help>
-                            {placeList.length === 0 && !d.remote
-                                ? 'Open to anywhere (no location check).'
-                                : 'Each line is a country (United States, Canada) or a US state (Massachusetts or MA); a two-letter '
-                                    + 'code is a US state. A country keeps postings anywhere in it, a state only postings in that state, '
-                                    + 'and a US posting that names no state is kept. Postings anywhere else are cut.'}
-                        </Help>
-                        {storedToReplace.length > 0 && (
-                            <p role="alert" className="text-sm text-destructive">
-                                {refusedLocations(storedToReplace)}. Passes read {storedToReplace.length > 1 ? 'each' : 'it'} as
-                                before: as the country it names, or as only the postings that name it. Replace
-                                {storedToReplace.length > 1 ? ' them' : ' it'} with a country or a US state.
-                            </p>
-                        )}
-                        {newToReplace.length > 0 && (
-                            <p role="alert" className="text-sm text-destructive">
-                                {refusedLocations(newToReplace)}: enter a country or a US state to save.
-                            </p>
-                        )}
-                        <label className="flex items-center gap-2 text-sm">
-                            <input type="checkbox" checked={d.remote} disabled={placeList.length === 0 && !d.remote}
-                                onChange={(e) => set('remote', e.target.checked)} />
-                            Include remote-eligible postings
-                        </label>
-                        <Help>Remote postings tied to a country you did not list (e.g. Remote - India) are still cut.</Help>
-                    </div>
-                    <div className="space-y-2 pt-6">
-                        <label className="flex items-center gap-2 text-sm">
-                            <input type="checkbox" checked={d.exclude_internships} onChange={(e) => set('exclude_internships', e.target.checked)} />
-                            Exclude internships and co-ops
-                        </label>
-                        <label className="flex items-center gap-2 text-sm">
-                            <input type="checkbox" checked={d.exclude_contract} onChange={(e) => set('exclude_contract', e.target.checked)} />
-                            Exclude contract / part-time / temporary
-                        </label>
-                    </div>
-                    <div className="space-y-1">
-                        <Label htmlFor="s-salary">{FIELD_LABELS.min_base_salary}</Label>
-                        <Input id="s-salary" inputMode="numeric" className="w-36" value={d.min_base_salary} aria-describedby="s-salary-help"
+                    </Field>
+                </div>
+                <Field id="s-locations" label="Locations (one per line)"
+                    note={placeList.length === 0 && !d.remote ? 'Open to anywhere (no location check).' : 'Countries or US states.'}
+                    more="A country keeps postings anywhere in it, a state only postings in that state, and a US posting that names no state is kept.
+                        Postings anywhere else are cut. A two-letter code is a US state: CA is California.">
+                    <Textarea id="s-locations" rows={3} value={d.locations} onChange={(e) => set('locations', e.target.value)}
+                        placeholder={'USA\nMassachusetts'} />
+                    {storedToReplace.length > 0 && (
+                        <p role="alert" className="text-sm text-destructive">
+                            {refusedLocations(storedToReplace)}. Runs read {storedToReplace.length > 1 ? 'each' : 'it'} as
+                            before: as the country it names, or as only the postings that name it. Replace
+                            {storedToReplace.length > 1 ? ' them' : ' it'} with a country or a US state.
+                        </p>
+                    )}
+                    {newToReplace.length > 0 && (
+                        <p role="alert" className="text-sm text-destructive">
+                            {refusedLocations(newToReplace)}: enter a country or a US state to save.
+                        </p>
+                    )}
+                </Field>
+                <div className="space-y-1.5">
+                    <label className={check}>
+                        <input type="checkbox" checked={d.remote} disabled={placeList.length === 0 && !d.remote}
+                            onChange={(e) => set('remote', e.target.checked)} />
+                        Include remote-eligible postings
+                    </label>
+                    <Help>One tied to a country you did not list (Remote - India) is still cut.</Help>
+                </div>
+                <div className="grid gap-6 @2xl:grid-cols-2">
+                    <Field id="s-salary" label={FIELD_LABELS.min_base_salary}
+                        more="A posting is cut only when it states an annual base pay range in USD whose top is below this. One that states no
+                            salary, a single figure, hourly pay, total compensation or another currency is kept.">
+                        <Input id="s-salary" inputMode="numeric" value={d.min_base_salary} aria-describedby="s-salary-help"
                             placeholder="(do not check)" onChange={(e) => set('min_base_salary', e.target.value)} />
-                        <div id="s-salary-help">
-                            <Help>
-                                A posting is cut only when it states an annual base pay range in USD whose top is below this.
-                                One that states no salary, a single figure, hourly pay, total compensation or another
-                                currency is kept.
-                            </Help>
-                        </div>
-                    </div>
+                    </Field>
+                    <Field id="j-max-years" label={FIELD_LABELS.max_required_years}
+                        more="A posting that requires more is cut. Blank = no experience cut; 0 = cut every posting that requires any years. When a
+                            posting asks for different years per degree, your highest degree decides.">
+                        <Input id="j-max-years" inputMode="numeric" value={d.max_required_years} aria-describedby="j-max-years-help"
+                            placeholder="(do not check)" onChange={(e) => set('max_required_years', e.target.value)} />
+                    </Field>
+                </div>
+                <div className="space-y-3">
+                    <label className={check}>
+                        <input type="checkbox" checked={d.exclude_internships} onChange={(e) => set('exclude_internships', e.target.checked)} />
+                        Exclude internships and co-ops
+                    </label>
+                    <label className={check}>
+                        <input type="checkbox" checked={d.exclude_contract} onChange={(e) => set('exclude_contract', e.target.checked)} />
+                        Exclude contract / part-time / temporary
+                    </label>
                 </div>
             </section>
 
-            <section className="space-y-3 border-t pt-8">
-                <h3 className="text-lg font-semibold">Background</h3>
-                <p className="text-sm text-muted-foreground">Your highest degree is a requirement; the rest is context for triage.</p>
+            <section {...shown('work')}>
+                <SectionHead id="s-work" title="Work you want"
+                    more="Your AI provider reads each new posting against the three lists. They and the years you accept were checked on a private
+                        sample before release. You can paste several entries at once, one per line.">
+                    What a job is mostly about decides, not its title. Nothing is judged until you name a target role.
+                </SectionHead>
+                <ListEditor id="j-target" max={MAX_PREFERENCES} label="Target roles" items={d.target_roles} onChange={(v) => set('target_roles', v)}
+                    placeholder="e.g. Backend engineer" />
+                <ListEditor id="j-open" max={MAX_PREFERENCES} label="Open to" items={d.open_to} onChange={(v) => set('open_to', v)}
+                    placeholder="e.g. Data platform" help="Other work you would accept. Work in neither list can be cut." />
+                <ListEditor id="j-not" max={MAX_PREFERENCES} label="Not interested" items={d.not_interested} onChange={(v) => set('not_interested', v)}
+                    placeholder="e.g. Sales engineering" help="One main duty in this list can be enough for a cut, even if the rest matches." />
+                <div className="space-y-1.5 border-t pt-6">
+                    <h3 className="text-base font-semibold">Before a posting is stored</h3>
+                    <Help>What these leave out never shows up, not even as cut. Runs counts it.</Help>
+                </div>
+                <div className="grid gap-6 @2xl:grid-cols-2">
+                    <Field id="s-title-include" label="Title must contain one of (one per line)" note="Blank keeps every title.">
+                        <Textarea id="s-title-include" rows={4} value={d.title_include} onChange={(e) => set('title_include', e.target.value)}
+                            placeholder={'engineer\ndeveloper'} />
+                    </Field>
+                    <Field id="s-title-exclude" label="Title must not contain (one per line)"
+                        note={<>Whole words: &quot;intern&quot; does not drop &quot;international&quot;.</>}>
+                        <Textarea id="s-title-exclude" rows={4} value={d.title_exclude} onChange={(e) => set('title_exclude', e.target.value)}
+                            placeholder={'sales\nmanager'} />
+                    </Field>
+                    <Field id="s-max-age" label={FIELD_LABELS.max_age_days} note="0 = off. Postings without a date are kept.">
+                        <Input id="s-max-age" type="number" min={0} value={d.max_age_days} onChange={(e) => set('max_age_days', e.target.value)} />
+                    </Field>
+                </div>
+            </section>
+
+            <section {...shown('background')}>
+                <SectionHead id="s-background" title="Background">
+                    Your highest degree is checked against each posting. The rest is context for triage.
+                </SectionHead>
                 <fieldset className="space-y-2">
                     <legend className="text-sm font-medium">Education</legend>
                     {d.education.map((e, i) => (
@@ -387,68 +388,41 @@ export function CandidateProfileForm() {
                     ))}
                     <Button type="button" variant="outline" size="sm"
                         onClick={() => set('experience', [...d.experience, { title: '', company: '', years: 0 }])}>Add experience</Button>
-                    <Help>Background only. The years a posting may require are set under Preferences below.</Help>
+                    <Help>The years a posting may require are set under What you need.</Help>
                 </fieldset>
             </section>
 
-            <section className="space-y-3 border-t pt-8">
-                <h3 className="text-lg font-semibold">Preferences and maximum required years</h3>
-                <p className="text-sm text-muted-foreground">
-                    Your AI provider reads each new posting against these. One main duty that is in Not interested can be enough for a cut, even if the rest
-                    matches. A posting can also be cut when its main work is in neither Target roles nor Open to, so
-                    list every kind of work you would accept. One that requires more years of experience than the
-                    maximum you set is cut too. Nothing is judged until you name a target role; until then
-                    postings wait, in progress. In the three lists you can paste several entries at once, one per line.
-                </p>
-                <div className="grid gap-4 @2xl:grid-cols-3">
-                    <ListEditor id="j-target" max={MAX_PREFERENCES} label="Target roles" items={d.target_roles} onChange={(v) => set('target_roles', v)}
-                        placeholder="e.g. Backend engineer" help="The roles you want most." />
-                    <ListEditor id="j-open" max={MAX_PREFERENCES} label="Open to" items={d.open_to} onChange={(v) => set('open_to', v)}
-                        placeholder="e.g. Data platform" help="Other work you would accept. Work in neither list can be cut." />
-                    <ListEditor id="j-not" max={MAX_PREFERENCES} label="Not interested" items={d.not_interested} onChange={(v) => set('not_interested', v)}
-                        placeholder="e.g. Sales engineering" help="One main duty in this list can be enough for a cut, even if the rest matches." />
+            <div className="sticky bottom-0 -mx-1 space-y-1.5 border-t bg-background px-1 py-4">
+                {/* In the bar: below it, a message could be off screen when Save is pressed. */}
+                {clash && (
+                    <p role="alert" className="text-sm text-red-600">
+                        Not saved: the stored profile changed since this form showed it. {clash} Your edit is still in the
+                        form: save again to replace the stored value, or discard your changes.
+                    </p>
+                )}
+                {news && <p role="status" className="text-sm">{news} The form shows what is stored there now.{' '}
+                    <button type="button" className="underline" onClick={() => setNews(null)}>OK</button></p>}
+                {lostNote && !unsure && (
+                    <p role="status" className="text-sm">
+                        The save that got no answer is not stored so far. It can still arrive: if you need to be sure,
+                        reload the page in a minute.
+                    </p>
+                )}
+                {unsure && (
+                    <p role="alert" className="text-sm text-red-600">
+                        The last save got no answer and may not have happened. Your edits are still in the form: save
+                        them again, or discard them to see what is stored.
+                    </p>
+                )}
+                <div className="flex flex-wrap items-center gap-3">
+                    <Button onClick={save}>Save profile</Button>
+                    {(dirty || unsure) && <Button variant="outline" onClick={() => run(reload)}>Discard changes</Button>}
+                    <span className="text-sm text-muted-foreground">
+                        {dirty ? 'Unsaved changes.' : stored ? `Version ${stored.version}, last set by ${stored.actor}.` : 'Nothing is set yet.'}
+                    </span>
                 </div>
-                <Help>The questions about these lists and about the years below were checked on a private sample
-                    before release.</Help>
-                <div className="max-w-xl space-y-1">
-                    <Label htmlFor="j-max-years">{FIELD_LABELS.max_required_years}</Label>
-                    <Input id="j-max-years" inputMode="numeric" className="w-24" value={d.max_required_years} aria-describedby="j-max-years-help"
-                        onChange={(e) => set('max_required_years', e.target.value)} />
-                    <div id="j-max-years-help" className="space-y-1">
-                        <Help>
-                            A posting that requires more is cut. Blank = no experience cut; 0 = cut every posting that
-                            requires any years. When a posting asks for different years per degree, your highest
-                            degree decides.
-                        </Help>
-                        <Help>A change applies to postings evaluated from the next worker pass on.</Help>
-                    </div>
-                </div>
-            </section>
-
-            <div className="flex items-center gap-3 border-t pt-6">
-                <Button onClick={save}>Save profile</Button>
-                {(dirty || unsure) && <Button variant="outline" onClick={() => run(reload)}>Discard changes</Button>}
-                <span className="text-sm text-muted-foreground">Postings already kept or cut stay as they are. If you changed a requirement other than the maximum required years, the worker checks each posting still waiting for triage again by its rules, at no cost.</span>
+                <Help>Postings already kept or cut stay as they are.</Help>
             </div>
-            {clash && (
-                <p role="alert" className="text-sm text-red-600">
-                    Not saved: the stored profile changed since this form showed it. {clash} Your edit is still in the
-                    form: save again to replace the stored value, or discard your changes.
-                </p>
-            )}
-            {news && <p role="status" className="text-sm">{news} The form shows what is stored there now.</p>}
-            {lostNote && !unsure && (
-                <p role="status" className="text-sm">
-                    The save that got no answer is not stored so far. It can still arrive: if you need to be sure,
-                    reload the page in a minute.
-                </p>
-            )}
-            {unsure && (
-                <p role="alert" className="text-sm text-red-600">
-                    The last save got no answer and may not have happened. Your edits are still in the form: save
-                    them again, or discard them to see what is stored.
-                </p>
-            )}
         </fieldset>
     )
 }

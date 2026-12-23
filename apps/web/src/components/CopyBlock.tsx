@@ -15,7 +15,7 @@ export function CopyBlock({ label, text, wrap = false }: { label: string; text: 
     return (
         <div className="space-y-1">
             <div className="flex items-center justify-between">
-                <span className="text-xs font-medium">{label}</span>
+                <span className="text-sm font-medium">{label}</span>
                 <Button type="button" variant="outline" size="sm" className="h-6 px-2 text-xs" onClick={copy}>
                     {copied ? 'Copied' : 'Copy'}
                 </Button>

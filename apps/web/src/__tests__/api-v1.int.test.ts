@@ -127,10 +127,10 @@ test('adding a browser board warns unless the latest pass recorded browser sourc
     await pass('2026-11-01T00:00:00.000Z', '{"browser_sources":false}')  // an older pass, higher id
     expect(await add('on')).not.toHaveProperty('warning')
     await pass('2026-11-03T00:00:00.000Z', 'not json')
-    expect((await add('unknown')).warning).toMatch(/latest worker pass did not record/)
+    expect((await add('unknown')).warning).toMatch(/latest run did not record/)
     await pass('2026-11-04T00:00:00.000Z', '{"browser_sources":false}')
-    expect((await add('off', { dry_run: true })).warning).toMatch(/were off in the latest worker pass/)
-    expect((await add('off')).warning).toMatch(/were off in the latest worker pass/)
+    expect((await add('off', { dry_run: true })).warning).toMatch(/were off in the latest run/)
+    expect((await add('off')).warning).toMatch(/were off in the latest run/)
     expect(await prisma.watchlist.count()).toBe(4)            // warned, never refused
     // Every other source is fetched whatever the flag says; the audit row holds the row alone.
     const known = (await (await addWatch(req({ source: 'lever', slug: 'acme', name: 'Acme' }, RW))).json()).data

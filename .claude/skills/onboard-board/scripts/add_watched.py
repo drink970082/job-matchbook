@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Add ONE board to the live watchlist so it shows up in the web Sources tab.
+"""Add ONE board to the live watchlist so it shows up in the web Companies page.
 
 The add goes through the web's write API (`POST /api/v1/watchlist`), which calls the action
 MCP `add_source` calls: the web validates source, slug, duplicate and recipe, and writes the
@@ -98,7 +98,7 @@ def main(argv=None, has_listings=board_has_listings):
         added = post(client, body)
     except WriteAPIError as exc:  # a timeout may come after the web stored the row
         sys.exit(f"error: {args.source}/{args.slug} not confirmed (run again to see whether it was added): {exc}")
-    print(f"added: {added['source']}/{added['slug']} ({added['name']}) - now in the web Sources tab; "
+    print(f"added: {added['source']}/{added['slug']} ({added['name']}) - now in the web Companies page; "
           f"the worker fetches it next cycle")
     if added.get("warning"):
         print(f"warning: {added['warning']}")

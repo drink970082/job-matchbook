@@ -25,7 +25,7 @@ const reasonText = (stage: FunnelStage): string => listText(stage.reasons, stage
 
 // The newest pass with intake figures can be older than the last pass, so its table says when it
 // started. UTC: the server and the browser print the same text.
-export const latestPassTitle = (funnel: PassFunnel) => `Latest pass, started ${funnel.started_at.slice(0, 16).replace('T', ' ')} UTC`
+export const latestPassTitle = (funnel: PassFunnel) => `Latest run, started ${funnel.started_at.slice(0, 16).replace('T', ' ')} UTC`
 
 // One part of the intake funnel (#248): what came in, what each stage took out, what is kept.
 // The latest pass starts at its listings, the 7 days at the postings they stored.

@@ -34,7 +34,7 @@ data before selecting it.
   re-check closes it on `active: false`, and only a watchlist list or a new listing reopens one.
 - **A watchlist board that fails on every pass stops the closure re-checks of its company's other
   addresses** (workday, phenom, smartrecruiters), so their gone postings stay open until the board
-  is fixed or removed. A board with no postings does the same. Activity counts them on every pass.
+  is fixed or removed. A board with no postings does the same. Runs counts them on every pass.
 - **A board that moved and also changed its company name can still lose live postings** on workday
   (when the tenant changed too), phenom (the domain) and pinpoint: nothing ties the old rows to
   it. On smartrecruiters that happens only in a pass that does not read the new address. A list
@@ -49,7 +49,7 @@ data before selecting it.
   the sources closed by absence, and is then closed by that board's absences even if the first
   board still lists it. It needs one id live on two boards of one source.
 - **A smartrecruiters board that lists only paused postings counts as not read,** so its company's
-  postings under other addresses are held open, and Activity says the board was not read.
+  postings under other addresses are held open, and Runs says the board was not read.
 - **A Workday path listed again under a new posting id reopens the closed row beside the new one,**
   so one job can show twice. Whether Workday reposts that way is not known.
 - **Two custom boards that use the same id for different postings hold each other open:** an id

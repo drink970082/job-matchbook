@@ -8,6 +8,7 @@ import { createContext, useCallback, useContext, useState } from 'react'
 export interface ShownForm {
     version: number | null       // the stored version the form shows; null = it shows none
     dirty: boolean               // it holds edits that are not saved
+    edited: string               // the edited fields, joined by commas (Settings marks their sections)
     news: string | null          // what changed in the profile since the form last showed it
     reload: () => Promise<void>  // replace its fields with what is stored now; call inside `run`
 }

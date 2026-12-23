@@ -51,3 +51,11 @@ export function safeHref(url: string | null | undefined): string {
     return '#'
   }
 }
+
+// "3h ago" for an ISO time or a YYYY-MM-DD date.
+export function ago(at: string | null, now = Date.now()): string {
+    const t = at ? Date.parse(at) : NaN
+    if (Number.isNaN(t)) return at ?? ''
+    const m = Math.max(0, Math.floor((now - t) / 60_000))
+    return m < 60 ? `${m}m ago` : m < 1440 ? `${Math.floor(m / 60)}h ago` : `${Math.floor(m / 1440)}d ago`
+}

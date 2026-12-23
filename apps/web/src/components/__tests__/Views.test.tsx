@@ -32,6 +32,7 @@ jest.mock('next/navigation', () => ({ useRouter: () => ({ refresh }) }))
 jest.mock('@/lib/category-actions')
 jest.mock('@/lib/activity-actions')
 jest.mock('sonner', () => ({ toast: { success: jest.fn(), warning: jest.fn(), error: jest.fn() } }))
+jest.mock('@/components/RunPassButton', () => ({ RunPassButton: () => <button>Run now</button> }))
 jest.mock('@/components/QuotaBar', () => ({ QuotaBar: () => <div data-testid="quota" /> }))
 jest.mock('@/components/SankeyChart', () => ({ SankeyChart: () => <div data-testid="sankey" /> }))
 jest.mock('@/components/TimelineHeatmap', () => ({ TimelineHeatmap: () => <div data-testid="heatmap" /> }))
@@ -558,14 +559,14 @@ test('the Activity view: status strip, one timeline marking only MCP, Load more'
     expect(screen.queryByRole('button', { name: /^Put back/ })).toBeNull()
     expect(screen.getByText('USD 0.0042')).toBeInTheDocument()
     expect(screen.getByText('In progress', { exact: true }).nextSibling).toHaveTextContent('7')
-    expect(screen.getByText(/^A pass failed since the last finished one, 24h 0m ago: abandoned/)).toBeInTheDocument()
+    expect(screen.getByText(/^A run failed since the last finished one, 24h 0m ago: abandoned/)).toBeInTheDocument()
     expect(screen.getByText(/^running for/)).toBeInTheDocument()
     expect(screen.getByText('Fetch: 5 boards, 1 failed; 2 new postings')).toBeInTheDocument()
     expect(screen.getByText('Requirements: not yet')).toBeInTheDocument()
     expect(screen.getByText(/every 24h/)).toBeInTheDocument()
-    expect(screen.getByRole('table', { name: /^Latest pass, started \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC$/ })).toHaveTextContent('Listings seen1,070')
-    expect(screen.getByRole('table', { name: /^Latest pass, started \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC$/ })).toHaveTextContent('Cutby a requirement 29 (authorization 29, degree 1), by you 1-30')
-    expect(screen.getByRole('table', { name: 'Last 7 days, passes: 4' })).toHaveTextContent(/^Last 7 days, passes: 4New postings stored33Cut.*Kept3$/)
+    expect(screen.getByRole('table', { name: /^Latest run, started \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC$/ })).toHaveTextContent('Listings seen1,070')
+    expect(screen.getByRole('table', { name: /^Latest run, started \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC$/ })).toHaveTextContent('Cutby a requirement 29 (authorization 29, degree 1), by you 1-30')
+    expect(screen.getByRole('table', { name: 'Last 7 days, runs: 4' })).toHaveTextContent(/^Last 7 days, runs: 4New postings stored33Cut.*Kept3$/)
     expect(screen.getByText(/stopped before recording their intake: 1/)).toBeInTheDocument()
     expect(screen.getAllByText('via MCP')).toHaveLength(1)
     fireEvent.click(screen.getByRole('button', { name: 'Load more' }))
@@ -624,12 +625,12 @@ test('onboarding: an open step links to its page, and the profile is one step', 
     render(<Onboarding intake={null} profileVersion={1}
         steps={{ aiClient: false, provider: false, requirements: true, sources: false, triage: false, first_fetch: false, confirmed: false }} />)
     // The client's commands and texts are in Settings; the step links to them and holds no copy.
-    expect(screen.getAllByRole('link', { name: 'Settings' })[0]).toHaveAttribute('href', '/settings#ai-client')
+    expect(screen.getAllByRole('link', { name: 'Settings' })[0]).toHaveAttribute('href', '/settings?section=ai-client')
     expect(screen.queryByRole('button', { name: 'Copy' })).toBeNull()
     // The profile is one step: a requirement alone leaves it open (its target role is missing).
     expect(screen.queryAllByLabelText('done')).toHaveLength(0)
     expect(screen.getByText(/at least one target role/)).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Sources' })).toHaveAttribute('href', '/sources')
+    expect(screen.getByRole('link', { name: 'Companies' })).toHaveAttribute('href', '/companies')
     // No confirm button before the first fetch: there is nothing to review yet.
     expect(screen.queryByRole('button', { name: /Confirm profile/ })).toBeNull()
 })
@@ -661,7 +662,7 @@ test('after the first fetch the checklist shows the intake summary and confirms 
     render(<Onboarding intake={intake} wouldCut={3} profileVersion={3} steps={steps} />,
         { wrapper: ShownProfileProvider })
     // The latest pass has the drops by the title lists; the 7 days start after them.
-    expect(screen.getByRole('table', { name: /^Latest pass, started \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC$/ })).toHaveTextContent('title 30')
+    expect(screen.getByRole('table', { name: /^Latest run, started \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC$/ })).toHaveTextContent('title 30')
     expect(screen.queryByText(/Last 7 days/)).toBeNull()
     expect(screen.getByText('by a requirement 5 (location 5)')).toBeInTheDocument()
     expect(screen.getByText(/let 1,204 posting\(s\) through so far/)).toHaveTextContent(

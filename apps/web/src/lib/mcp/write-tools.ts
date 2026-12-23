@@ -236,7 +236,7 @@ export function addWriteTools(server: McpServer) {
             where: { id: posting.application_id },
             select: { id: true, company_name: true, job_title: true, status: true, date_applied: true },
         })
-        const waits = confirmed ? 'It waits to be judged by the next passes of the worker, then it is kept or cut with a reason.' : `It waits to be judged. ${NOT_CONFIRMED}`
+        const waits = confirmed ? 'It waits to be judged by the next runs of the worker, then it is kept or cut with a reason.' : `It waits to be judged. ${NOT_CONFIRMED}`
         return { added, matched_by, job: postingView(posting), application,
             summary: !added ? `Nothing was stored: this is job ${jobId}, ${named(posting)}, which was already there.`
                 : `Stored job ${jobId}, ${named(posting)}. ${posting.state === 'cut' ? 'It is ruled out, as the operator said.' : waits}`,
@@ -247,7 +247,7 @@ export function addWriteTools(server: McpServer) {
     server.registerTool('set_candidate_profile', {
         description: 'Update the candidate profile, only as the operator states it. Omitted fields ' +
             'keep their stored value; a list replaces the whole list. A change bumps the version and ' +
-            'applies from the next worker pass on. Every posting already kept or cut keeps its verdict; a ' +
+            'applies from the next run on. Every posting already kept or cut keeps its verdict; a ' +
             'changed requirement (max_required_years aside) has each posting still waiting for triage checked ' +
             'again by the rules, at no cost. A restatement is a no-op.',
         // Strict: a field that is gone or misspelled is refused by name, not dropped beside the others.
@@ -302,7 +302,7 @@ export function addWriteTools(server: McpServer) {
         const gone = previous && changed.includes('locations') ? locationsToReplace(before!.locations as string[]) : []
         return { candidate_profile: profile, previous,
             summary: profile.unchanged ? 'Nothing changed: the profile already says this.'
-                : `Saved the profile (${changed.join(', ')}). It applies from the next pass; postings already kept or cut stay as they are.` +
+                : `Saved the profile (${changed.join(', ')}). It applies from the next run; postings already kept or cut stay as they are.` +
                     (profile.confirmed_at ? '' : ` ${NOT_CONFIRMED}`),
             undo: previous ? 'set_candidate_profile with the values in `previous`' + (gone.length
                 ? `, except the locations ${gone.map(quoted).join(', ')}, which are no longer accepted: ask for the state or country` : '')
@@ -311,7 +311,7 @@ export function addWriteTools(server: McpServer) {
 
     server.registerTool('set_source_settings', {
         description: 'Change the source settings, only as the operator asks. Omitted settings keep their value; ' +
-            'feed_categories replaces the whole list. A change applies from the next pass, with no restart; the ' +
+            'feed_categories replaces the whole list. A change applies from the next run, with no restart; the ' +
             'worker checks the interval every hour. The answer has the settings now stored, `unchanged`, and ' +
             '`operator_steps`: what the operator still has to do on the worker\'s machine, so tell them each one. The AI ' +
             'provider, its keys and its caps cannot be set here: the operator sets them in the web, Settings.',
@@ -325,7 +325,7 @@ export function addWriteTools(server: McpServer) {
             browser_sources: z.boolean().optional().describe('Fetch the boards whose source is browser, and read a Workday ' +
                 'board behind a bot wall, in a headless Chromium. The worker needs Playwright for it. Off, the browser boards are skipped.'),
             pass_interval_hours: z.number().int().refine((n) => (PASS_INTERVALS as readonly number[]).includes(n),
-                `must be one of ${PASS_INTERVALS.join(', ')}`).optional().describe(`Hours between passes: one of ${PASS_INTERVALS.join(', ')}.`),
+                `must be one of ${PASS_INTERVALS.join(', ')}`).optional().describe(`Hours between runs: one of ${PASS_INTERVALS.join(', ')}.`),
         }),
         annotations: WRITE,
     }, (a) => write(async () => {
@@ -336,14 +336,14 @@ export function addWriteTools(server: McpServer) {
         const now = view.source_settings as Record<string, unknown>
         const changed = Object.keys(now).filter((k) => JSON.stringify(before[k]) !== JSON.stringify(now[k]))
         return { ...view, unchanged, previous: changed.length ? Object.fromEntries(changed.map((k) => [k, before[k]])) : null,
-            summary: changed.length ? `Saved ${changed.join(', ')}. It applies from the next pass.` : unchanged ? 'Nothing changed: the settings already say this.' : 'Saved. The next pass runs on the same values as before.',
+            summary: changed.length ? `Saved ${changed.join(', ')}. It applies from the next run.` : unchanged ? 'Nothing changed: the settings already say this.' : 'Saved. The next run uses the same values as before.',
             undo: changed.length ? 'set_source_settings with the values in `previous`' : null }
     }))
 
     server.registerTool('add_source', {
-        description: 'Add a company board to the watchlist; the worker fetches it from its next pass. ' +
+        description: 'Add a company board to the watchlist; the worker fetches it from its next run. ' +
             'Give the careers/job `url` (preferred: the web resolves it with the same resolver as the ' +
-            'Sources tab) or `source` + `slug`, not both. Known-ATS boards only; a site that needs a custom ' +
+            'Companies page) or `source` + `slug`, not both. Known-ATS boards only; a site that needs a custom ' +
             'recipe fails with that message (the onboard-board skill sets one up: it needs a coding agent and a ' +
             "checkout of the repository on the operator's machine, so a hosted client cannot). A careers page that may be a Phenom " +
             "board is tried as one. Fails with the web UI's message on " +
@@ -377,18 +377,18 @@ export function addWriteTools(server: McpServer) {
         }
         const added = data(await addToWatchlist(ask, 'mcp'))
         return { source: sourceView(added), undo: `remove_source(${added.id})`,
-            summary: `Added ${quoted(added.name)} (${added.source}, ${quoted(added.slug)}). The worker reads it from its next pass on.`,
+            summary: `Added ${quoted(added.name)} (${added.source}, ${quoted(added.slug)}). The worker reads it from its next run on.`,
             ...(refusedBefore && { warning: `Added without a passing board check: ${refusedBefore}` }) }
     }))
 
     server.registerTool('remove_source', {
         description: 'Stop fetching a watchlist board. Already-fetched postings stay. The removed row is ' +
-            "returned (its recipe only as has_recipe) and kept whole in web's Activity, where the operator can put it back.",
+            "returned (its recipe only as has_recipe) and kept whole in web's Runs, where the operator can put it back.",
         inputSchema: { source_id: id.describe('id from list_sources.') },
         annotations: REMOVE,
     }, ({ source_id }) => write(async () => {
         const removed = data(await removeFromWatchlist(source_id, 'mcp'))
-        return { removed: sourceView(removed), undo: 'The operator can put it back on the web Activity page.',
+        return { removed: sourceView(removed), undo: 'The operator can put it back on the web Runs page.',
             summary: `Removed ${quoted(removed.name)} (${removed.source}, ${quoted(removed.slug)}). The postings already stored from it stay.` }
     }))
 }

@@ -25,7 +25,7 @@ executors driven by a declarative recipe stored on the watchlist row, not a fixe
 public API). Two more sources, `oracle` and `jobvite`, are feed-resolution-only (no
 public list endpoint, so they can't be enumerated as a watchlist company).
 
-Each watchlist row (the web Sources page, MCP `add_source`) names one board. `slug` is
+Each watchlist row (the web Companies page, MCP `add_source`) names one board. `slug` is
 the handle in the board's public URL.
 
 | `source` | Public API | Example slug source |
@@ -71,7 +71,7 @@ code), or the board shape of step 5 (without it the board's URL is not recognize
 
 ## Inputs (you provide)
 
-1. The web: the watchlist (Sources page), the candidate profile, the AI provider and the
+1. The web: the watchlist (Companies page), the candidate profile, the AI provider and the
    sources (Settings). The worker reads them from the database at every pass and writes
    none of them; there is no config file. The requirements stage records a verdict per posting in
    `requirements_verdicts` and never deletes one.

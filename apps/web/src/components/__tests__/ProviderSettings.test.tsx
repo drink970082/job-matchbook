@@ -27,7 +27,7 @@ beforeEach(() => {
 it('a new install picks one provider: no none, no provider per stage, and no key field until one needs it', async () => {
     jest.mocked(getProviderSettings).mockResolvedValue(loaded() as any)
     render(<ProviderSettings />)
-    expect(await screen.findByLabelText('Postings read per pass')).toHaveValue(300)
+    expect(await screen.findByLabelText('Postings read per run')).toHaveValue(300)
     expect(options('Provider')).toEqual(['', 'openrouter', 'api', 'codex', 'claude-code', 'ollama'])
     expect(screen.getAllByRole('combobox')).toHaveLength(1)
     expect(screen.queryByRole('group', { name: /key$/ })).toBeNull()
@@ -42,12 +42,12 @@ it('the key field and the spend cap follow the chosen provider; a cleared limit 
     render(<ProviderSettings />)
     fireEvent.change(await screen.findByLabelText('Provider'), { target: { value: 'codex' } })
     expect(screen.queryByRole('group', { name: /key$/ })).toBeNull()
-    expect(screen.queryByLabelText('Spend cap (USD per pass)')).toBeNull()
+    expect(screen.queryByLabelText('Spend cap (USD per run)')).toBeNull()
     expect(screen.queryByRole('link')).toBeNull()       // measured: nothing to warn of
     fireEvent.change(screen.getByLabelText('Provider'), { target: { value: 'openrouter' } })
     expect(screen.getByRole('group', { name: 'openrouter key' })).toBeInTheDocument()
-    expect(screen.getByLabelText('Spend cap (USD per pass)')).toHaveValue(0.1)
-    fireEvent.change(screen.getByLabelText('Postings read per pass'), { target: { value: '' } })
+    expect(screen.getByLabelText('Spend cap (USD per run)')).toHaveValue(0.1)
+    fireEvent.change(screen.getByLabelText('Postings read per run'), { target: { value: '' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save AI provider' }))
     await waitFor(() => expect(saveProviderSettings).toHaveBeenCalledWith(expect.objectContaining({
         provider_backend: 'openrouter-native', triage_limit: '', triage_spend_cap_usd: '0.1' })))
@@ -67,7 +67,7 @@ it('OpenRouter and the CLIs let the user pick a model, or type one, and the CLIs
     expect(screen.queryByLabelText('Effort')).toBeNull()
     pick('Model', 'openai/gpt-6-luna')
     // Another model there reports no cost to cap, and keeps the same key.
-    expect(screen.queryByLabelText('Spend cap (USD per pass)')).toBeNull()
+    expect(screen.queryByLabelText('Spend cap (USD per run)')).toBeNull()
     expect(screen.getByRole('group', { name: 'openrouter key' })).toBeInTheDocument()
     await saved({ provider_backend: 'api', provider_model: 'openai/gpt-6-luna', provider_base_url: 'https://openrouter.ai/api/v1', triage_spend_cap_usd: '' })
 })
@@ -97,7 +97,7 @@ it('JEV typed under api at the OpenRouter URL is saved as JEV, with its spend ca
     render(<ProviderSettings />)
     fireEvent.change(await screen.findByLabelText('Model'), { target: { value: 'typesafe/jev-1.13' } })
     fireEvent.change(screen.getByLabelText('Base URL'), { target: { value: 'https://openrouter.ai/api/v1' } })
-    expect(screen.getByLabelText('Spend cap (USD per pass)')).toHaveValue(0.1)
+    expect(screen.getByLabelText('Spend cap (USD per run)')).toHaveValue(0.1)
     fireEvent.click(screen.getByRole('button', { name: 'Save AI provider' }))
     await waitFor(() => expect(saveProviderSettings).toHaveBeenCalledWith(expect.objectContaining({
         provider_backend: 'openrouter-native', provider_model: '' })))
@@ -108,7 +108,7 @@ it('a stored api row that names JEV at the OpenRouter URL loads as JEV with the 
         provider_model: 'typesafe/jev-1.13', provider_base_url: 'https://openrouter.ai/api/v1', triage_spend_cap_usd: null } }) as any)
     render(<ProviderSettings />)
     expect(await screen.findByLabelText('Model')).toHaveValue('typesafe/jev-1.13')
-    expect(screen.getByLabelText('Spend cap (USD per pass)')).toHaveValue(0.1)
+    expect(screen.getByLabelText('Spend cap (USD per run)')).toHaveValue(0.1)
 })
 
 it('a typed model name can be cleared and pass through a listed one while it is edited', async () => {
@@ -129,7 +129,7 @@ it('a stored JEV with no spend cap keeps none after a look at another model', as
     render(<ProviderSettings />)
     fireEvent.change(await screen.findByLabelText('Model'), { target: { value: 'openai/gpt-6-luna' } })
     fireEvent.change(screen.getByLabelText('Model'), { target: { value: 'typesafe/jev-1.13' } })
-    expect(screen.getByLabelText('Spend cap (USD per pass)')).toHaveValue(null)
+    expect(screen.getByLabelText('Spend cap (USD per run)')).toHaveValue(null)
 })
 
 it('the local default model is marked not recommended, linking to EVALUATION', async () => {
@@ -143,7 +143,7 @@ it('a stored row is shown as stored: its own limit, the key status only, an unva
     jest.mocked(getProviderSettings).mockResolvedValue(loaded({ settings: STORED,
         keys: [{ name: 'api', updated_at: '2026-12-01T10:00:00.000Z' }] }) as any)
     render(<ProviderSettings />)
-    expect(await screen.findByLabelText('Postings read per pass')).toHaveValue(50)
+    expect(await screen.findByLabelText('Postings read per run')).toHaveValue(50)
     const api = screen.getByRole('group', { name: 'api key' })
     expect(within(api).getByText(/set 2026-12-01/)).toBeInTheDocument()
     expect(within(api).getByText('Sent only to https://llm.example/v1.')).toBeInTheDocument()
@@ -172,6 +172,7 @@ it('a container worker is not offered the subscription CLIs', async () => {
     render(<ProviderSettings />)
     await screen.findByLabelText('Provider')
     expect(options('Provider')).toEqual(['', 'openrouter', 'api', 'ollama'])
+    fireEvent.change(screen.getByLabelText('Provider'), { target: { value: 'ollama' } })
     expect(screen.getByText(/http:\/\/host\.docker\.internal:11434/)).toBeInTheDocument()
 })
 
