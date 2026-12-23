@@ -18,6 +18,11 @@ PROVIDER_ERROR_CATEGORIES = frozenset({
 OWN_FAILURE_CATEGORIES = frozenset({"provider_error", "invalid_response", "timeout"})
 
 
+# HTTP statuses that point at the request itself. Every other failure status is the provider's
+# (an overload, a server error, an unknown model): never an attempt on the posting.
+REQUEST_FAULT_STATUSES = frozenset({400, 413, 422})
+
+
 class ModelResponseError(RuntimeError):
     """A model provider returned output that cannot be used safely. `category`, when
     the raiser knows the cause, is one of PROVIDER_ERROR_CATEGORIES. `forbidden`: the cause
@@ -40,8 +45,10 @@ def _one(exc: BaseException) -> str | None:
     status = getattr(getattr(exc, "response", None), "status_code", None)
     if status in (401, 403):
         return "provider_auth"
-    if status == 429:
+    if status in (402, 429):
         return "quota_exhausted"
+    if status is not None and status not in REQUEST_FAULT_STATUSES:
+        return "provider_unreachable"
     name = type(exc).__name__
     if name in _TIMEOUT_NAMES:
         return "timeout"
@@ -86,7 +93,9 @@ def cli_failure_category(message: str) -> str | None:
     (`provider_error`)."""
     text = message.lower()
     if status := _CLI_STATUS.search(text):
-        return {"401": "provider_auth", "429": "quota_exhausted"}.get(status[1])
+        if status[1].startswith("5"):
+            return "provider_unreachable"
+        return {"401": "provider_auth", "402": "quota_exhausted", "429": "quota_exhausted"}.get(status[1])
     if _CLI_QUOTA.search(text):
         return "quota_exhausted"
     if _CLI_AUTH.search(text):

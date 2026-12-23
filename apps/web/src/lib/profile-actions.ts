@@ -15,7 +15,7 @@ import {
 // stamps `changed_at` and is audited with the row it replaced. A no-op writes nothing.
 // The worker reads the row from its next pass on. Look forward only (#225): postings
 // with a verdict keep it. A changed requirement has the postings still waiting for triage
-// checked again, up to one requirements call each (#470).
+// checked again, by code alone (#470).
 
 // The Settings form's read: the stored profile (null until set).
 export async function getCandidateProfile() {

@@ -229,8 +229,8 @@ run `docker compose run --rm worker --test-connection`, or on a native install
 
 The requirements stage is rules alone and costs nothing: location, titles, and the sentences code
 can read for sure. Every posting it leaves gets one call to your provider, which reads the rest:
-degree, sponsorship and citizenship, clearance, salary and years, each only when you set it and the
-posting names it, and how the work fits your preferences. The provider receives the posting, your
+degree and years, and sponsorship, citizenship, clearance and salary where the posting names them,
+each only when you set it, and how the work fits your preferences. The provider receives the posting, your
 preferences, education and experience. Which requirements you set shows in which questions are asked;
 their values are compared on your machine and not sent, except your highest degree.
 One main duty in "Not interested" can be enough for a cut, even if the rest of the

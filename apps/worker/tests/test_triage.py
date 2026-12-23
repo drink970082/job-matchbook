@@ -5,10 +5,11 @@ from __future__ import annotations
 from dataclasses import replace
 from decimal import Decimal
 import json
+import types
 
 import pytest
 
-from ats_worker import db, triage, pipeline, profile, run
+from ats_worker import db, triage, pipeline, profile, requirements, run
 from ats_worker.requirements import candidate_hash
 from ats_worker.requirements.errors import ModelResponseError
 from tests._helpers import NOW, bootstrap_db, link_application, make_posting, run_pass
@@ -520,10 +521,20 @@ def test_judge_extract_rejects_a_bad_reply(reply):
     assert exc.value.category == "invalid_response"
 
 
+def _http_error(status):
+    error = RuntimeError(f"HTTP {status}")
+    error.response = types.SimpleNamespace(status_code=status)
+    return error
+
+
 @pytest.mark.parametrize("error,category", [
     (RuntimeError("secret job text"), "provider_error"), (TimeoutError(), "timeout"),
     (ConnectionError(), "provider_unreachable"), (ModelResponseError("x", category="provider_auth"), "provider_auth"),
-    (ModelResponseError("x", category="quota_exhausted"), "quota_exhausted")])
+    (ModelResponseError("x", category="quota_exhausted"), "quota_exhausted"),
+    # The same line as on openrouter-native: only a status about the request is the posting's.
+    *[(_http_error(code), "provider_error") for code in (400, 413, 422)],
+    *[(_http_error(code), "provider_unreachable") for code in (404, 500, 502, 503, 529)],
+    (_http_error(402), "quota_exhausted")])
 def test_judge_extract_names_the_cause_of_a_provider_failure(error, category):
     def boom(_prompt, _schema):
         raise error
@@ -685,3 +696,41 @@ def test_a_profile_too_large_for_any_request_skips_triage_and_counts_nothing(
     assert tally == {"skipped": "context_too_large"}
     assert _rows(conn) == {} and "request limit" in capsys.readouterr().out
     assert not triage.context_too_large(INPUTS, extract=extract)
+
+
+@pytest.mark.parametrize("broken", ["split_evidence", "check_answers"])
+def test_a_posting_the_checks_raise_on_stops_no_other_and_loses_no_charge(tmp_path, monkeypatch, broken):
+    """Text the checks cannot read once crashed every pass before any later posting was judged."""
+    conn = _passed_requirements_db(tmp_path, ["good", "bad"], candidate=CANDIDATE)
+    conn.execute("UPDATE job_postings SET description='poison' WHERE external_id='bad'")
+    conn.commit()
+    real = getattr(requirements, broken)
+
+    def raising(*args, **kw):
+        if "poison" in str((args, kw)):
+            raise ValueError("secret job text")
+        return real(*args, **kw)
+    monkeypatch.setattr(requirements, broken, raising)
+    tally = pipeline.run_triage(conn, now=NOW, model=MODEL, limit=None, max_usd=Decimal(1), candidate=CANDIDATE,
+                                triage_fn=lambda p: _judge("native", p, _inputs(CANDIDATE)))
+    # Unread text only drops its questions; an answer the checks fail on is a failed attempt.
+    assert _verdicts(conn) == {"good": "kept", "bad": "kept" if broken == "split_evidence" else "in_progress"}
+    one = Decimal(_judge("native", make_posting("x"), _inputs(CANDIDATE))["cost_usd"])
+    assert tally["attempted"] == 2 and tally["spent_usd"] == 2 * one > 0
+
+
+def test_text_with_no_sentence_end_is_neither_quoted_nor_too_large():
+    posting = make_posting("a", description="visa sponsor " + "word " * 5000)
+    asked = triage.ask(posting, _inputs(CANDIDATE))
+    assert "sponsorship_1" not in asked.questions and asked.evidence["asked"]
+    out = _judge("native", posting, _inputs(CANDIDATE))
+    assert out["requirements"]["requirements"]["authorization"]["pass"]
+
+
+def test_a_long_profile_shortens_the_description_not_the_questions():
+    questions = triage.ask(make_posting("a"), INPUTS).questions
+    posting = make_posting("a", description="d" * 20000)
+    prompt = triage.extract_prompt(posting, questions, "c" * 12000)
+    assert len(prompt) < triage.MAX_PROMPT_CHARS + 1000 and "[description truncated" in prompt
+    assert "c" * 12000 in prompt and list(questions)[-1] in prompt[-3000:]
+    assert "d" * triage.MIN_DESCRIPTION_CHARS in triage.extract_prompt(posting, questions, "c" * 40000)

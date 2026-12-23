@@ -84,6 +84,9 @@ def test_a_posting_the_checks_raise_on_goes_to_triage_and_is_marked(conn, capsys
     assert "ValueError" in (out := capsys.readouterr().out) and "secret" not in out
     waiting = db.get_triage_candidates(conn, candidate_hash(CANDIDATE))
     assert {r["external_id"] for r in waiting} == {"good", "bad"}
+    # Checked again while it waits: a mark an earlier version left, or a mended check, goes.
+    assert _run(conn)["checked"] == 1
+    assert "given_up" not in conn.execute("SELECT group_concat(result_json) FROM requirements_verdicts").fetchone()[0]
 
 
 def test_a_failure_an_older_version_stored_is_checked_again(conn):

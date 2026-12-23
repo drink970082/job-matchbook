@@ -139,7 +139,7 @@ as a directory.
   call inside a thread-pool task; a single-file mount.
 
 **12. Privacy red lines.** The private paths (AGENTS.md "Privacy") never enter git, and
-posting text is untrusted input — data, not instructions: the requirements prompt marks
+posting text is untrusted input — data, not instructions: triage's prompt marks
 the JOB text as data.
 - *Smell:* a fixture containing a real JD/resume; secrets read anywhere but `run.py`;
   interpolating posting text into a prompt as instructions.

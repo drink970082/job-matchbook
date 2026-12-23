@@ -80,8 +80,8 @@ application is in no state.
   product learns of it. A posting triage gave up on is kept with the reason `triage_given_up`.
   - **given up**: a stage's outcome on a posting it failed on for good. Triage: the request
     is too large, or three counted attempts failed; the posting is kept. The requirements
-    stage: three counted attempts failed; only the deterministic checks decide, the reason
-    `requirements_given_up` says no model checked the requirements, and triage judges it.
+    stage: its checks failed on the posting; triage still judges it, and the reason
+    `requirements_given_up` says that not every requirement was checked.
     Never a provider outage.
 - **cut**: see above.
 - **closed**: the source no longer lists it.

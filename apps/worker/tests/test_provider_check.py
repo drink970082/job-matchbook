@@ -45,7 +45,8 @@ def _wrapped(inner):
     (_wrapped(FileNotFoundError()), "provider_unreachable"),   # the CLI is not installed
     (type("ReadTimeout", (Exception,), {})(), "provider_unreachable"),
     (ModelResponseError("x", category="provider_auth"), "provider_auth"),
-    (_HTTPError(500), "provider_error"),
+    (_HTTPError(500), "provider_unreachable"),   # the service is down
+    (_HTTPError(400), "provider_error"),
     (ValueError("bad json"), "provider_error"),
 ])
 def test_a_failure_maps_to_one_closed_category(exc, category):

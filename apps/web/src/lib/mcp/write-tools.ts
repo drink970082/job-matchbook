@@ -171,7 +171,7 @@ export function addWriteTools(server: McpServer) {
             'keep their stored value; a list replaces the whole list. A change bumps the version and ' +
             'applies from the next worker pass on. Every posting already kept or cut keeps its verdict; a ' +
             'changed requirement (max_required_years aside) has each posting still waiting for triage checked ' +
-            'again, up to one requirements call each. A restatement is a no-op.',
+            'again by the rules, at no cost. A restatement is a no-op.',
         // Strict: a field that is gone or misspelled is refused by name, not dropped beside the others.
         inputSchema: z.strictObject({
             title_include: words(100, 100).optional().describe('Keep a posting only if its title contains ' +

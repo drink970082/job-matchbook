@@ -1297,7 +1297,7 @@ held by a test (`test_the_worker_issues_no_ddl`), not by the database.
 - **Statuses** (funnel order): `Applied` → `Screening` → `Interviewing` → `Offer` →
   `Accepted`; terminals `Rejected`, `Withdrew`.
 - **Categories:** user-configurable, **not a fixed enum** — the list lives per-install
-  in `app_settings` (key `categories`; the worker's own key `requirements_lead` is no setting)
+  in `app_settings` (key `categories`)
   and is edited in-app (the **Application categories**
   section of `/settings`). `DEFAULT_CATEGORIES` (Software
   Engineering, Data & Analytics, Product, Design, Finance, Marketing, Operations, Sales,
@@ -1390,7 +1390,7 @@ to other adapters.
   HTTP 400, 413 or 422 (`provider_error`) or a reply that breaks the contract
   (`invalid_response`); on the `extract` seam an answer to other questions (`invalid_response`), a
   `timeout`, or a failure that names no cause (`provider_error`). An outage, a login or a quota
-  failure (`provider_unavailable` on the native path, its own category on `extract`) is the provider's
+  failure, any other HTTP status included (`provider_unavailable` on the native path, its own category on `extract`), is the provider's
   fault, never an attempt. A failure counts only when a later verdict in the same pass
   ends its run of failures: a run at the tail of the queue, on a pass with no verdict, or
   of five consecutive failures (which stops the stage as the breaker whatever succeeded
@@ -1994,8 +1994,9 @@ worker natively never gets a second one from `docker compose up`. Every service 
   called keeps its place, with no attempt stored. **An answer that leaves a question out, or
   answers with something not offered, counts the same as a call that raises.** (PRINCIPLES
   "the four kinds of uncertainty" — circuit break.) A posting the code checks raise on gets an
-  empty requirements result marked `given_up` and goes to triage; its reason carries
-  `requirements_given_up`.
+  empty requirements result marked `given_up` and goes to triage, which judges it without the
+  questions that needed what raised; its reason carries `requirements_given_up`. It is checked again
+  on each pass it still waits.
 
 - **A hand-run pass moves the schedule.** The interval counts from the last counted pass, a
   hand `--once` included, so the daemon's next pass is an interval after it. A tick that
@@ -2214,6 +2215,8 @@ changes it.
 | A failed requirement cuts as the requirement, not as a triage reason | `apps/worker/tests/test_triage.py::test_a_failed_requirement_cuts_as_the_requirement_and_not_as_a_triage_reason` |
 | A posting takes experience in place of the degree: it keeps | `apps/worker/tests/test_requirements.py::test_a_sentence_that_takes_experience_for_the_degree_keeps` |
 | A language model's failure counts an attempt only when it can be the posting's own | `apps/worker/tests/test_triage.py::test_only_a_failure_that_can_be_the_postings_own_counts` |
+| A posting the checks raise on during triage stops no other posting and loses no charge | `apps/worker/tests/test_triage.py::test_a_posting_the_checks_raise_on_stops_no_other_and_loses_no_charge` |
+| A provider's error status is an outage, never the posting's attempt, but for 400, 413 and 422 | `apps/worker/tests/test_triage.py::test_judge_extract_names_the_cause_of_a_provider_failure` |
 | A posting the code checks raise on goes to triage and is marked | `apps/worker/tests/test_requirements_pipeline.py::test_a_posting_the_checks_raise_on_goes_to_triage_and_is_marked` |
 | The user sets one provider, on a new install and for every question | `apps/web/src/components/__tests__/ProviderSettings.test.tsx::a new install picks one provider: no none, no provider per stage, and no key field until one needs it` |
 | One pass settles new postings with one provider and one call each | `apps/worker/tests/integration/test_pipeline_e2e.py::test_a_pass_settles_new_postings_with_one_provider_and_one_call_each` |

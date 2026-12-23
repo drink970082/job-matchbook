@@ -528,13 +528,15 @@ _OVERRIDDEN = "EXISTS (SELECT 1 FROM overrides o WHERE o.job_posting_id=p.id)"
 def get_requirements_candidates(conn: sqlite3.Connection, candidate_hash: str) -> list[dict]:
     """The postings the requirements stage owes a check under the candidate `candidate_hash`
     identifies: those waiting for triage whose result was checked against another candidate
-    (#470), and those with no completed result, the latest stored first (highest id).
+    (#470) or could not be finished by the checks (`given_up`; the check is free), and those with
+    no completed result, the latest stored first (highest id).
 
     Any other completed result is never re-queued, an overridden posting is not re-checked,
     and a posting closed at the source is never checked."""
     rechecks = conn.execute(
         "SELECT p.* FROM job_postings p JOIN requirements_verdicts s ON s.job_posting_id=p.id "
-        f"WHERE {_WAITING} AND {_CHECKED_HASH} IS NOT ? AND NOT {_OVERRIDDEN} ORDER BY p.id DESC",
+        f"WHERE {_WAITING} AND ({_CHECKED_HASH} IS NOT ? OR json_extract(s.result_json,'$.given_up')) "
+        f"AND NOT {_OVERRIDDEN} ORDER BY p.id DESC",
         (candidate_hash,)).fetchall()
     fresh = conn.execute(
         "SELECT p.* FROM job_postings p LEFT JOIN requirements_verdicts s ON s.job_posting_id=p.id "

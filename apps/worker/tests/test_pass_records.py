@@ -1031,7 +1031,8 @@ class _HTTPError(Exception):
     (_HTTPError(401), "provider_auth"),
     (_HTTPError(403), "provider_auth"),
     (_HTTPError(429), "quota_exhausted"),
-    (_HTTPError(500), "provider_error"),
+    (_HTTPError(500), "provider_unreachable"),
+    (_HTTPError(400), "provider_error"),
     (ConnectionRefusedError(), "provider_unreachable"),
     (type("ConnectionError", (OSError,), {})(), "provider_unreachable"),  # requests'
     (TimeoutError(), "timeout"),
@@ -1070,7 +1071,7 @@ def _codex_category(prompt, after, *, echo=None, code=1):
     ("unexpected status 401 Unauthorized: x, url: http://x/v1/responses", "provider_auth"),
     ("unexpected status 403 Forbidden: please log in, url: http://x/v1/responses", None),
     ("exceeded retry limit, last status: 429 Too Many Requests", "quota_exhausted"),
-    ("unexpected status 500 Internal Server Error: please log in", None),
+    ("unexpected status 500 Internal Server Error: please log in", "provider_unreachable"),
     ("You've hit your usage limit. Try again later.", "quota_exhausted"),
     ("Reconnecting... 5/5", None),
 ])

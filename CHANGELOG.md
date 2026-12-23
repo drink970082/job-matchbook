@@ -18,15 +18,22 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
   1000 postings, against 1.07 for the two providers before. The default local model, `qwen3.5:4b`,
   cuts postings it should keep and is labelled not recommended (STAGES section 5.9). New results
   carry `requirements-v5`; stored verdicts stay.
-  **Upgrading**: the settings columns of the provider per stage, the call cap and the workers are
-  deleted for good, so the schema push refuses until you accept it. Back up `db/` with the stack
-  stopped, run `docker compose run --rm schema --accept-data-loss` (native: `npx prisma db push
-  --accept-data-loss` in `apps/web`), and start again. A database from before v2.0.0, or with a table
-  `watched_companies` or `worker_runs`, goes through its own steps first (SETUP, "Upgrading"). Then
-  open Settings, AI provider: **the default provider is now the only one, also for triage.** If your
-  triage had its own provider, pick it there again; its key is still stored. With a spend cap stored
-  and a default provider other than `openrouter-native`, passes fail `settings_invalid` until you do.
-
+  **Upgrading**: **the default provider becomes the only one, also for triage, and the verdicts it
+  gives are final**, so choose before the worker runs again:
+  1. Note the provider triage uses now (Settings, AI provider). Stop the stack
+     (`docker compose stop`, and a native worker) and back up `db/`.
+  2. The push refuses until you accept it: it deletes for good the settings of the provider per
+     stage, the call cap and the workers, and the columns `failed_attempts`, `failure_pending` and
+     `failure_candidate_hash` of `requirements_verdicts`. Run
+     `docker compose run --rm schema --accept-data-loss` (native: `npx prisma db push
+     --accept-data-loss` in `apps/web`). A database from before v2.0.0, or with a table
+     `watched_companies` or `worker_runs`, goes through its own steps first (SETUP, "Upgrading").
+  3. Start the web alone, `docker compose up -d web`. In Settings, AI provider, choose the provider
+     and check the limits under "Advanced": without the call cap, the triage limit is the only cap on
+     a metered provider other than `openrouter-native`. Stored keys stay.
+  4. `docker compose up -d`, or start the native worker.
+  A pass fails `settings_invalid` when no default provider was stored, or when a spend cap is
+  stored with one other than `openrouter-native`.
 - **OAuth sign-in verified live (#421)**: claude.ai and ChatGPT sign in by their vendor's client
   metadata document and the Gemini app by registration, and all three refresh their tokens on their
   own; SETUP states the Gemini app's one-app-per-hostname limit.

@@ -54,7 +54,8 @@ posting twice, and two providers would have to be set up.
 - A provider failure keeps the posting, unjudged and retryable (never cut).
 - An answer outside the question's choices, or a missing one, is a failed call, never a cut.
 - A regex veto may only turn a cut into a keep, never a keep into a cut.
-- A question the text gives no reason to ask is not asked, so no answer to it can be invented.
+- Clearance, sponsorship, citizenship and salary are asked about only where the text names them, so
+  no answer can be invented. Degree and years are asked about always: both offer "none stated".
 
 This is one row of four in [PRINCIPLES](PRINCIPLES.md) "the four kinds of uncertainty":
 a dead provider circuit-breaks (section 4.6), a malformed stored profile fails the pass
@@ -134,7 +135,9 @@ a subscription provider after triage (SPEC section 7.1). Both stages run on ever
   names the reason and `waiting`, the postings still in progress for triage, those owed a
   requirements recheck included.
 - **When the code checks raise on a posting, triage judges it** (#471). Its requirements result
-  is empty and marked `given_up`, and its reason carries `requirements_given_up`.
+  is empty and marked `given_up`, and its reason carries `requirements_given_up`. The questions that
+  needed what raised are not asked. A check that raises on the answers is an `invalid_response`, its
+  charge counted.
 - **When triage fails for good, the posting is kept** (DEC-2 (c)). `request_too_large`
   is deterministic (the request is built locally, and the same posting is always too
   large): kept at once. `provider_error` (an HTTP 400, 413 or 422, or no cause named),
@@ -272,7 +275,7 @@ profile's parser fails the pass on one.
    it (at most 8, `triage.MAX_SPONSORSHIP_QUESTIONS`): `refuses`, `offers` or `neither`. It
    never supplies text, so hallucinated evidence cannot reach the decision.
 4. **Code decides** (`_authorization`): an `offers` label keeps, and so does an offer the offer
-   pattern finds in a snippet, whatever its label, or a snippet past the eighth, which nobody
+   pattern finds in a snippet, whatever its label, a snippet past the eighth or one over 2,000 characters, which nobody
    read (an offer and a refusal co-occur only when a posting says *whom* it can sponsor). Else a
    refusal code decided cuts, or any `refuses` label does unless a keep-direction veto overrules
    it. Else the bar on citizenship below. Else keep. The note says who cut: "no visa sponsorship
@@ -526,7 +529,7 @@ context and the questions.
 
 Any other provider answers the same questions through one prompt and an enum JSON schema
 (`triage.judge_extract`). The data comes first and the questions last (Ollama drops overflow from
-the front); the description is truncated to 16384 characters (`triage.MAX_DESCRIPTION_CHARS`) with
+the front); the description is truncated to 16384 characters (`triage.MAX_DESCRIPTION_CHARS`), fewer beside a long profile (`MAX_PROMPT_CHARS`), with
 a visible marker; untrusted text cannot close its data tags. The answers must be exactly the
 questions asked, each with a listed choice; anything else is `invalid_response`. The recorded
 `model` names the prompt version, backend, model, effort and truncation width (provenance only).
@@ -584,8 +587,8 @@ A stored model overrides the default model of its backend.
   (`triage.ERROR_CATEGORIES`, never provider text) and retried oldest attempt first after fresh
   work. A language model's names its cause (`requirements.errors.PROVIDER_ERROR_CATEGORIES`):
   `provider_auth` (HTTP 401/403, or a
-  CLI login failure), `quota_exhausted` (HTTP 429, or a CLI usage or rate-limit
-  message), `provider_unreachable` (connection refused, such as a stopped Ollama),
+  CLI login failure), `quota_exhausted` (HTTP 402 or 429, or a CLI usage or rate-limit
+  message), `provider_unreachable` (connection refused, such as a stopped Ollama, or any other HTTP error status but 400, 413 and 422),
   `timeout`, `executable_missing`, else `provider_error` (no cause named). Only exception types, status codes and the
   CLI's own error message are read, never stored. For `codex` that is the last line of its
   stderr, not counting the lines its logger adds after it (they start with a timestamp), if it
