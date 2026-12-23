@@ -22,7 +22,7 @@ before spending subscription allowance or money. Hermetic checks need no provide
 
 ## The triage stage's evidence
 
-[STAGES](STAGES.md) section 5.9 has the figures: JEV and `gpt-5.6-luna` cut nothing wrongly on a
+[STAGES](STAGES.md) section 5.9 has the figures: JEV, `gpt-5.6-luna` and `gpt-6-luna` cut nothing wrongly on a
 requirement, and `qwen3.5:4b` did. They rest on the agreement of two strong models, not on human
 truth, and postings where those two disagree are left out. The profiles were invented, over several
 fields, degrees and work authorizations; the postings are real and private, and no `make` target

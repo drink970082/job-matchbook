@@ -53,7 +53,7 @@ test('the key a provider sends and the URL it is bound to', () => {
 
 test('what the evaluation says of a provider and model', () => {
     expect(standing('openrouter-native', null)).toBe('measured')
-    expect([standing('codex', ''), standing('api', 'openai/gpt-5.6-luna')]).toEqual(['measured', 'measured'])
+    expect([standing('codex', ''), standing('codex', 'gpt-6-luna'), standing('api', 'openai/gpt-5.6-luna')]).toEqual(Array(3).fill('measured'))
     expect(standing('ollama', '')).toBe('not recommended')
     expect([standing('codex', 'gpt-5'), standing('ollama', 'other:7b'), standing('api', ''), standing('claude-code', '')])
         .toEqual(Array(4).fill('unvalidated'))

@@ -57,8 +57,8 @@ import) is.
 - Imported/manual applications may have no posting link. Deduplicate against the
   applications table, not only `application_id`.
 - A provider and model outside STAGES section 5.9 is unmeasured, and there is no shadow mode: every posting triaged
-  while it runs keeps that verdict for good (nothing re-evaluates). Through their CLIs, `codex` and
-  `claude-code` were tried on 8 postings only.
+  while it runs keeps that verdict for good (nothing re-evaluates). Through its CLI, `claude-code`
+  was tried on 8 postings only.
 - Model quality remains bounded by corpus provenance.
   These limitations matter for judgment changes, not as blockers for unrelated work.
 

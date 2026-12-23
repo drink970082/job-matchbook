@@ -113,11 +113,13 @@ export function providerKey(row: { provider_backend: unknown; provider_base_url:
     return name && { name, url }
 }
 
+const MEASURED_MODELS = ['gpt-5.6-luna', 'gpt-6-luna']
+
 // What the evaluation says of a provider (docs/EVALUATION.md): measured, measured and cutting
 // postings it should keep, or not measured.
 export function standing(backend: string, model: string | null): 'measured' | 'not recommended' | 'unvalidated' {
     const m = model || DEFAULT_MODEL[backend]
     if (backend === 'openrouter-native') return 'measured'
     if (backend === 'ollama' && m === DEFAULT_MODEL.ollama) return 'not recommended'
-    return m?.split('/').pop() === DEFAULT_MODEL.codex ? 'measured' : 'unvalidated'
+    return MEASURED_MODELS.includes(m?.split('/').pop() ?? '') ? 'measured' : 'unvalidated'
 }

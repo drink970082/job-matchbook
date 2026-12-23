@@ -904,6 +904,7 @@ set (104 postings nobody had tuned on, questions frozen before) decides:
 |---|---|---|---|---|
 | `openrouter-native`, 3 draws | 0 | 3 | 50 of 51 | 0.12 |
 | `gpt-5.6-luna`, 3 draws | 0 | 0 | 41 of 51 | 0.39 |
+| `gpt-6-luna` through `codex`, 3 draws | 0 | 0 | 39 of 51 | subscription |
 | a small Claude model, 1 draw | 0 | 0 | 40 of 51 | 0.57 |
 | `qwen3.5:4b` (Ollama), 1 draw | 6 | 8 | 45 of 51 | 0 |
 | two stages, two providers (78 of the postings) | 0 | 8 | 37 of 37 | 1.07 |
@@ -920,16 +921,20 @@ set (104 postings nobody had tuned on, questions frozen before) decides:
   the answer schema enforced, so it is not recommended. Without the schema it leaves out questions.
 - **Splitting the preference into facts and letting code combine them** cut fewer postings wrongly
   on JEV and missed more; not worth the extra questions.
-- `gpt-5.6-luna` and the Claude model ran through OpenRouter's API. Through `codex` and
-  `claude-code` 8 of the 104 were asked: every one was kept or cut as on JEV. That shows the CLIs
-  work, not how accurate they are.
+- `gpt-5.6-luna` and the Claude model ran through OpenRouter's API. Through `codex`, one draw of 87 of
+  the 104 (2026-12-23): no wrong cut, 35 of 45 on preference, against 32 to 36 a draw over the API.
+  Through `claude-code` only 8 were asked: every one was kept or cut as on JEV.
+- **`gpt-6-luna` is as safe and not better, so `codex` stays on `gpt-5.6-luna`.** On the same 87
+  postings through `codex` it cut nothing wrongly and found 32 to 36 of 45 on preference; over all 104
+  its verdict moved on 10 postings between three draws, against 3. On the requirements corpus: no wrong
+  cut in 3 draws, 31 of 37 bars (32 for `gpt-5.6-luna`), 10 of 11 on salary. One call at a time both
+  took about 7 s; many at once, `gpt-5.6-luna` slowed to a minute and more.
 
 ---
 
 ## 6. Open questions
 
-Open: whether `codex` and `claude-code` answer the triage questions like the same models over an
-API (section 5.9); the `claude-code` flags (section 4.5); a person's labels for the postings the two
+Open: how accurate `claude-code` is (section 5.9); the `claude-code` flags (section 4.5); a person's labels for the postings the two
 labelling models disagree on.
 Take one up only when changing that capability; a model change needs a new
 scoped question and representative evidence, not a repeat of an old passing run.
