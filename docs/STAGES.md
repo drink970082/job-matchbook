@@ -931,7 +931,7 @@ set (104 postings nobody had tuned on, questions frozen before) decides:
   took about 7 s; many at once, `gpt-5.6-luna` slowed to a minute and more.
 - **A person settled 12 of the 25 disputed answers** (three of them on the 104; the table's figures
   stand). JEV, one draw each: of 7 postings to cut on a requirement or years it cut 6, two of those on
-  years alone; of 4 preference keeps it cut 2, both Android roles for a backend profile that does not
+  other grounds than the one asked; of 4 preference keeps it cut 2, both Android roles for a backend profile that does not
   rule them out. Missed on both of those two: "may not be able to ... support future H-1B sponsorship",
   which the person reads as a refusal.
 
