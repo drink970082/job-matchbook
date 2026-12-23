@@ -7,6 +7,9 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **The README is rewritten** for someone deciding whether to install: what it does, who it is for and
+  not, the demo, the install, connecting an AI client, what leaves the machine and the known limits.
+  Its logo and screenshot follow GitHub's light or dark theme.
 - **A new look for the web.** Black on white (or the dark theme, following the system), with one
   color, red, for a cut; Archivo replaces Inter. A sidebar replaces the tab row and collapses to a rail
   of icons. Each page has its title on the canvas instead of inside a card, Jobs picks its state with
