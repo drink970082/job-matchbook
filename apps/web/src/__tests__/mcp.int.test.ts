@@ -391,8 +391,8 @@ test('list_jobs quotes what a posting says of pay, years and sponsorship, and na
         'What you will do\nYou will build payment services in Go for merchants.\nRequirements\n3+ years of experience with Go.\n'
         + 'We are unable to sponsor visas for this role.\nThe base salary range is $120,000 - $150,000.' }) })
     const [row] = (await call('list_jobs')).data.items
-    expect(row.facts).toEqual({ pay: ['The base salary range is $120,000 - $150,000.'], years: ['3+ years of experience with Go'],
-        work_authorization: ['We are unable to sponsor visas for this role'], work: ['You will build payment services in Go for merchants.'] })
+    expect(row.facts).toEqual({ pay: ['The base salary range is $120,000 - $150,000.'], years: ['3+ years of experience with Go.'],
+        work_authorization: ['We are unable to sponsor visas for this role.'], work: ['You will build payment services in Go for merchants.'] })
     expect(row.facts_not_found).toEqual(['degree', 'clearance'])
     expect((await call('get_job', { job_id: row.id })).data).toMatchObject({ facts: row.facts, facts_not_found: row.facts_not_found })
     expect(row).not.toHaveProperty('applied_match')
@@ -402,6 +402,9 @@ test('list_jobs and the instructions say how to answer: plain words, not found i
     const tool = (await listTools(READ)).find((t) => t.name === 'list_jobs')!
     for (const rule of ['never a field, state or stage name', 'newest first is not a recommendation', 'say "not found"',
         'Do not guess why a posting was kept', 'things they can say next']) expect(tool.description).toContain(rule)
+    // A read key is offered no write it does not have.
+    expect(tool.description).not.toMatch(/override_job|mark_job_applied/)
+    expect((await listTools(RW)).find((t) => t.name === 'list_jobs')!.description).toContain('mark_job_applied')
     for (const key of [READ, RW]) expect(await instructions(key)).toContain('Answer in plain words, never field or state names')
 })
 

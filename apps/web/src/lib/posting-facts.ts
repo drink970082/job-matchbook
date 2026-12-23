@@ -1,10 +1,180 @@
 // What a posting's own text says of the things a person decides on (#595), as short quotes. Read
 // from the stored description on each call: nothing is stored, no model is asked, and no verdict
-// uses it. An empty list means that no such sentence was FOUND, never that the posting does not
-// say it: the patterns know the common wordings only.
+// uses it. A fact with no quote means that no such sentence was FOUND, never that the posting does
+// not say it: the patterns know the common wordings only.
 
 export const FACTS = ['pay', 'years', 'degree', 'work_authorization', 'clearance', 'work'] as const
-export type PostingFacts = Record<(typeof FACTS)[number], string[]>
+type Fact = (typeof FACTS)[number]
+export type PostingFacts = Record<Fact, string[]>
+
+// A person can add a posting with any text (add_posting), and this runs in the web process: the
+// text is cut once into sentences of at most MAX_SENTENCE, so every pattern reads a short string.
+const MAX_TEXT = 60_000
+const MAX_SENTENCE = 600
+const QUOTE_CHARS = 180
+const MOST = 2
+
+// Tags and the few entities boards leave in, as line breaks and characters.
+const plain = (text: string) => text.slice(0, MAX_TEXT)
+    .replace(/<\/?(?:br|p|li|ul|ol|div|h\d|tr)\b[^<>]{0,300}>/gi, '\n').replace(/<\/?[a-z][^<>]{0,300}>/gi, ' ')
+    .replace(/&nbsp;|\u00a0/g, ' ').replace(/&amp;/g, '&').replace(/&#39;|&rsquo;|\u2019/g, "'").replace(/&[mn]dash;/g, '-')
+    .replace(/[^\S\n]+/g, ' ')
+
+// "U.S. citizen", "B.S. in": a full stop inside an abbreviation ends no sentence.
+const ABBREVIATION = /(?:\b[A-Za-z]|\b(?:Ph\.D|Inc|Ltd|Corp|Co|e\.g|i\.e|etc|vs|approx|Sr|Jr|St|No))$/
+
+function sentencesOf(text: string): string[] {
+    const lines: string[] = []
+    for (const raw of text.split('\n')) {
+        const line = raw.trim()
+        if (!line) continue
+        const last = lines.length - 1
+        // A line that starts in lower case goes on from the one before ("does not\noffer").
+        if (last >= 0 && /^[a-z]/.test(line) && !/[.!?:;]$/.test(lines[last]) && lines[last].length < MAX_SENTENCE) lines[last] += ` ${line}`
+        else lines.push(line)
+    }
+    const out: string[] = []
+    for (const line of lines) {
+        let start = 0
+        const push = (end: number) => {
+            for (let s = line.slice(start, end).trim(); s; ) {
+                const cut = s.length <= MAX_SENTENCE ? s.length : Math.max(s.lastIndexOf(' ', MAX_SENTENCE), MAX_SENTENCE / 2)
+                out.push(s.slice(0, cut).trim())
+                s = s.slice(cut).trim()
+            }
+            start = end
+        }
+        for (const m of line.matchAll(/[.!?;] (?=[A-Z0-9(])/g)) {
+            if (m[0][0] !== '.' || !ABBREVIATION.test(line.slice(Math.max(start, m.index! - 6), m.index!))) push(m.index! + 1)
+        }
+        push(line.length)
+    }
+    return out
+}
+
+// The quote for a match in sentence `i`. A question, a label or a heading takes its answer along
+// ("Do you sponsor visas? No."); `whole` keeps the sentence uncut, where a "not" may stand far off.
+function quote(all: string[], i: number, at: number, whole: boolean) {
+    let text = all[i]
+    if (i + 1 < all.length && (/[?:]$/.test(text) || (text.length < 45 && /^(?:yes|no|not|none|available|unavailable|required|n\/a)\b/i.test(all[i + 1])))) text += ` ${all[i + 1]}`
+    const chars = Array.from(text)
+    if (whole || chars.length <= QUOTE_CHARS) return text
+    const from = Math.max(0, Math.min(Array.from(text.slice(0, at)).length - 60, chars.length - QUOTE_CHARS))
+    const to = Math.min(chars.length, from + QUOTE_CHARS)
+    return `${from > 0 ? '...' : ''}${chars.slice(from, to).join('').trim()}${to < chars.length ? '...' : ''}`
+}
+
+type Match = { at: number; weight: number } // the heavier sentences are quoted first
+type Reader = (sentence: string, before: string) => Match | null
+
+// The heaviest MOST sentences, in the order of the text; the rest are counted, never dropped unsaid.
+function find(all: string[], read: Reader, whole = false): string[] {
+    const hits: Array<Match & { i: number }> = []
+    const seen = new Set<string>()
+    all.forEach((sentence, i) => {
+        const m = seen.has(sentence) ? null : read(sentence, all[i - 1] ?? '')
+        if (m) { hits.push({ ...m, i }); seen.add(sentence) }
+    })
+    const best = [...hits].sort((a, b) => b.weight - a.weight || a.i - b.i).slice(0, MOST).sort((a, b) => a.i - b.i)
+    const quotes = [...new Set(best.map((h) => quote(all, h.i, h.at, whole)))]
+    return hits.length > MOST ? [...quotes, `(${hits.length - MOST} more in the description)`] : quotes
+}
+
+const CURRENCY = '(?:[$\u20ac\u00a3]|\\b(?:USD|CAD|EUR|GBP|AUD|SGD|HKD|CHF|INR|PLN|RON|SEK|DKK|NOK|JPY|lei|kr|K\u010d|z\u0142)(?![a-z]))'
+const DASH = '\\s?(?:-|to|and|[\\u2010-\\u2015])\\s?'
+const AMOUNT = '\\d{1,3}(?:[,. ]\\d{3})+(?:[.,]\\d\\d)?(?!\\d)|\\d{1,6}(?:\\.\\d{1,2})?(?![\\d,])'
+const MONEY = new RegExp(`(${CURRENCY})?\\s?\\$?\\s?(${AMOUNT})\\s?([kK]\\b)?(?:\\s?${CURRENCY})?`
+    + `(?:${DASH}(?:${CURRENCY})?\\s?\\$?\\s?(${AMOUNT})\\s?([kK]\\b)?)?(\\s?${CURRENCY})?`, 'g')
+const PAY_WORDS = /\bsalar(?:y|ies)\b|\bbase (?:pay|compensation|range)|\bpay (?:range|rate|scale|band|transparency)|\bcompensation\b|\bwages?\b|\bOTE\b|\bhiring range|\bpay:|\brange for this|\bannual(?:ized)? (?:pay|base)|\bbase\b/i
+const NOT_PAY = /\b(?:raised|funding|revenue|assets|valuation|budget|customers|savings?|save|deals?|contracts?|spend)\b/i
+const BIG = /^(?:\+(?!\s)|\s?(?:billion|million|trillion|bn|mm|[MBT])\b)/i
+
+const readPay: Reader = (s, before) => {
+    if (!/\d/.test(s)) return null
+    const says = PAY_WORDS.test(s) || (before.length < 80 && PAY_WORDS.test(before))
+    for (const m of s.matchAll(MONEY)) {
+        const [, currency, low, lowK, high, highK, after] = m
+        if (/^401 ?k/i.test(m[0].trim()) || BIG.test(s.slice(m.index! + m[0].length))) continue
+        const value = (raw: string) => Number(raw.replace(/[.,]\d\d$/, '').replace(/[,. ](?=\d{3})/g, ''))
+        const amount = value(low) * (lowK || (highK && value(low) < 1000) ? 1000 : 1)
+        const paid = Boolean(currency || after) || m[0].includes('$')
+        const near = s.slice(m.index!, m.index! + m[0].length + 40)
+        const enough = /\bhour|\/ ?hr\b|\bper hr\b/i.test(s) || (/\bpay (?:range|rate)\b/i.test(s) && high) ? amount >= 10 && amount < 500 : false
+        const period = /month/i.test(near) ? amount >= 1000 : /week/i.test(near) ? amount >= 300 : false
+        const ok = (amount >= 20_000 && (says || (paid && high !== undefined && !NOT_PAY.test(s))))
+            || (enough && (paid || says)) || (period && says)
+        if (ok) return { at: m.index!, weight: (says ? 2 : 0) + (high ? 1 : 0) }
+    }
+    return null
+}
+
+const NUMBER = '(?:\\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten)'
+const YEARS = new RegExp(`(?<![\\d,.$])\\b${NUMBER}(?:\\s?\\(\\d{1,2}\\))?\\s?\\+?(?:${DASH}${NUMBER}(?:\\s?\\(\\d{1,2}\\))?\\s?\\+?)?`
+    + '(?:\\s(?:or more|plus|full))?[\\s-]?(?:years?|yrs?|YOE)\\b|\\byears of experience:?\\s?\\d{1,2}\\+?', 'gi')
+const YEARS_USED = /^'?\s(?:of (?!age|employment|service)|in\b|with\b|as\b|\w+ing\b|exp\b|[A-Z])/
+const COMPANY_YEARS = /\b(?:we(?:'ve| have| are)|has been|have been|founded|company|firm|history|for (?:over|more than|nearly|the past)|over the (?:last|past)|every|first|next|course of|their)\b[^.]{0,30}$/i
+const NOT_WORKED = /vacation|\bPTO\b|accru|anniversar|years? ago|background check|sabbatical/i
+
+const readYears: Reader = (s) => {
+    if (NOT_WORKED.test(s)) return null
+    const none = s.search(/\bno (?:previous |prior |minimum |work |years of |professional )*experience\b/i)
+    if (none >= 0) return { at: none, weight: 1 }
+    for (const m of s.matchAll(YEARS)) {
+        if (!/\d/.test(m[0]) && /year (?:program|term|rotation)|-year/i.test(s.slice(m.index!, m.index! + m[0].length + 12))) continue
+        const past = COMPANY_YEARS.test(s.slice(Math.max(0, m.index! - 60), m.index!))
+        if (!past && (/experience|track record|\bYOE\b/i.test(s) || YEARS_USED.test(s.slice(m.index! + m[0].length)))) return { at: m.index!, weight: 1 }
+    }
+    return null
+}
+
+const DEGREE = /\bbachelor|\bmaster's\b|\bmasters?\b(?= (?:degree|or|in (?!data)|of (?:science|arts|engineering)))|\bph\.?\s?d\b|\bdoctora|\b(?:B\.?Sc?|B\.?A|M\.?Sc?|B\.?Eng|M\.?Eng)\b\.?(?=\s?(?:\/|,|\+|or\b|in\b|from\b|degree|and\b|preferred|required))|\bdiploma\b|(?<!\b(?:high|higher|some|certain|varying|great|large|strong|any|the) )\bdegrees?\b(?! (?:of\b|to which))/i
+const readDegree: Reader = (s) => {
+    const at = s.search(DEGREE)
+    return at < 0 ? null : { at, weight: 1 }
+}
+
+const EQUAL_OPPORTUNITY = /regardless of|without regard|on the basis of|discriminat|protected (?:by|status|class|characteristic|veteran)|national origin|marital|gender identity|know your rights|right to work poster/i
+const VISA = /\bvisas?\b|\bH-?1B\b|\bimmigration (?:sponsor|support|case)/i
+const SPONSOR = /\bsponsor(?:ship|ing)?\b/i
+const OTHER_SPONSOR = /sponsor(?:ed|s)? (?:ads|products|brands|sports|shopping|benefits|events?|by|of)\b|(?:company|employer|training|conference|event|executive)[- ]sponsor/i
+const STATUS = /\bcitizenship\b|\b(?:U\.?S\.?|United States|American|EU|UK|Canadian|an?|be) citizens?\b|\bcitizens? (?:or|only|and permanent)\b|\bgreen card|\bpermanent resident|\bU\.?S\.? persons?\b|\b(?:authori[sz]ed|eligible|permitted|authori[sz]ation|right|eligibility) to work\b|\bwork (?:authori[sz]ation|permit)/i
+const NEGATION = /\b(?:not?|cannot|never|unable|without|neither|nor)\b|n't\b/i
+
+const readAuthorization: Reader = (s) => {
+    const visa = VISA.test(s)
+    const sponsor = SPONSOR.test(s) && (visa || !OTHER_SPONSOR.test(s))
+    if (sponsor || visa) return { at: 0, weight: NEGATION.test(s) ? 3 : 2 }
+    if (!STATUS.test(s) || (EQUAL_OPPORTUNITY.test(s) && !/\bmust (?:be|have)\b/i.test(s))) return null
+    return { at: 0, weight: /\bmust\b|requir|only/i.test(s) ? 2 : 1 }
+}
+
+const CLEARANCE = /\b(?:security|secret|sci|public trust|government|dod|active|current|program) clearances?\b|\bclearances? (?:level|required|is required|eligib)|\b(?:requires?|obtain|maintain|hold|possess|eligible for)\b.{0,60}\bclearances?\b|\bpublic trust\b|\btop secret\b|\bts\/sci\b|\bpolygraph\b(?! protection)/i
+const readClearance: Reader = (s) => {
+    const at = s.search(CLEARANCE)
+    return at < 0 || /customs|clearance sale/i.test(s) ? null : { at, weight: /requir|must|active/i.test(s) ? 2 : 1 }
+}
+
+const DUTIES = /\b(?:what you(?:'ll| will) (?:do|be doing|work on|own)|(?:key |job |your |core |primary )*(?:responsibilities|duties)|your (?:role|impact)|day[- ]to[- ]day|in this role)\b/i
+const ABOUT = /\b(?:the role|about the (?:role|job|position)|job (?:summary|description)|position summary|role (?:overview|summary))\b/i
+const INLINE = /\b(?:in this role,? you|you(?: will|'ll) (?:be|work|build|design|develop|help|own)|as an? [A-Z][\w /&:,()-]{3,90}(?:,? you| at )|(?:is|are) (?:looking for|seeking|hiring) an?\b|responsible for)/i
+
+function work(all: string[]): string[] {
+    for (const heading of [DUTIES, ABOUT]) {
+        const i = all.findIndex((s) => s.length < 60 && heading.test(s))
+        const next = i < 0 ? -1 : all.findIndex((s, n) => n > i && n < i + 6 && s.length > 40 && !EQUAL_OPPORTUNITY.test(s) && !/equal opportunity/i.test(s))
+        if (next >= 0) return [quote(all, next, 0, false)]
+    }
+    const i = all.findIndex((s) => INLINE.test(s))
+    return i < 0 ? [] : [quote(all, i, all[i].search(INLINE), false)]
+}
+
+export function postingFacts(description: string | null): PostingFacts {
+    const all = sentencesOf(plain(description ?? ''))
+    return {
+        pay: find(all, readPay), years: find(all, readYears), degree: find(all, readDegree),
+        work_authorization: find(all, readAuthorization, true), clearance: find(all, readClearance, true), work: work(all),
+    }
+}
 
 // As a client reads them: the quotes that were found, and the names of the facts that were not.
 export function factsView(description: string | null) {
@@ -12,100 +182,5 @@ export function factsView(description: string | null) {
     return {
         facts: Object.fromEntries(FACTS.filter((f) => all[f].length).map((f) => [f, all[f]])),
         facts_not_found: FACTS.filter((f) => !all[f].length),
-    }
-}
-
-const QUOTE_CHARS = 180
-const CURRENCY = '(?:[$€£]|\\b(?:USD|CAD|EUR|GBP|AUD|SGD|HKD|CHF|INR|PLN|RON|SEK|DKK|NOK|JPY)\\b|\\b(?:lei|kr|K\u010d|z\u0142)\\s)'
-const FIGURE = '\\d{1,3}(?:[,. ]\\d{3})+(?:[.,]\\d\\d)?(?!\\d)|\\d+(?:\\.\\d+)?\\s?[kK]\\b|\\d{5,6}(?:\\.\\d\\d)?|\\d{2,3}(?:\\.\\d\\d)?'
-const MONEY = new RegExp(`${CURRENCY}\\s?\\$?\\s?(${FIGURE})|(?<![\\d,.$])(${FIGURE})\\s?${CURRENCY}`
-    + '|(?<![\\d,.])(\\d{2,3},\\d{3})\\s?(?:-|to|[\\u2010-\\u2015])\\s?\\$?\\d{2,3},\\d{3}', 'g')
-const HOURLY = /\bhour(?:ly)?\b|\/\s?hr\b|\bper hr\b/i
-const PAY_WORDS = /\bpay\b|salar|compensation|\bbase\b|\bwage|\bOTE\b|\brange\b|per (?:year|annum)|annual/i
-const NOT_PAY = /\b(?:billion|million|bn|mm|raised|funding|revenue|assets|valuation|stipend|reimburse\w*|match|benefit up to|referral)\b/i
-const NUMBER = '(?:\\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten)'
-const YEARS = new RegExp(`\\b${NUMBER}(?:\\s?\\(\\d{1,2}\\))?\\s?\\+?(?:\\s?(?:-|to|or|[\\u2010-\\u2015])\\s?${NUMBER}(?:\\s?\\(\\d{1,2}\\))?\\s?\\+?)?`
-    + '(?:\\s(?:or more|plus|full))?[\\s-]?(?:years?|yrs?|YOE)\\b', 'gi')
-const DEGREE = /\bbachelor|\bmaster(?:'|’)?s?\b(?! data)(?=.{0,25}(?:degree|in\b|or\b|,|\/))|\bph\.?\s?d\b|\bdoctora|\b(?:B\.?S|B\.?A|M\.?S|B\.?Eng|M\.?Eng)\b\.?(?=\s?(?:\/|,|\+|or\b|in\b|from\b|degree|and\b|preferred|required))|\b(?:university|college|undergraduate|graduate|advanced|technical|associate'?s?|relevant|related|4-year|four-year)\s(?:\w+\s)?degree|\bdegree\s(?:in|or|from|required|preferred)\b|\bdiploma\b/gi
-const AUTHORIZATION = /\bsponsor(?:ship|ing|s|ed)?\b|\bvisas?\b|\bH-?1B\b|\bcitizenship\b|\b(?:U\.?S\.?|United States|American|EU|UK|Canadian|a|be) citizens?\b|\bcitizens? (?:or|only|and permanent)\b|\bgreen card|\bpermanent resident|\bU\.?S\.? persons?\b|\bauthori[sz]ed to work|\bwork authori[sz]ation|\bright to work\b/gi
-const SPONSOR_OF_PEOPLE = /visa|immigra|H-?1B|\bemployment\b|authori[sz]|\bwork\b|candidate|applicant|\b(?:no|not|unable|offer|provide|available)\b/i
-const OTHER_SPONSOR = /sponsored (?:ads|products|brands|sports|shopping|benefits|events?|by)|(?:company|employer|training|conference|event)[- ]sponsor|sponsored|executive sponsor|sponsors? of\b/i
-const EQUAL_OPPORTUNITY = /regardless of|without regard|on the basis of|discriminat|protected (?:by|status|class|characteristic|veteran)|national origin|marital|gender identity|know your rights|right to work poster|e-verify/i
-const CLEARANCE = /\b(?:security |secret |sci )clearance|\bpublic trust\b|\bclearance\b(?=.{0,40}(?:require|obtain|eligib|active|maintain))|\bts\/sci\b|\bpolygraph\b/gi
-const DUTIES = /^(?:.{0,30}\b)?(?:what you(?:'|’)?(?:ll| will) (?:do|be doing|work on|own)|responsibilities|key job responsibilities|your (?:role|impact|responsibilities)|the role|about the (?:role|job|position|team)|job (?:summary|description|duties)|position summary|role (?:overview|summary)|day[- ]to[- ]day|in this role)\b.{0,30}$/i
-const DUTIES_INLINE = /\b(?:in this role,? you|you will (?:be|work|build|design|develop|help|own)|you(?:'|’)ll (?:be|work|build|design|develop|help|own)|[Aa]s an? [A-Z][\w /&:,()-]{3,90}(?:,? you| at )|(?:is|are) (?:looking for|seeking|hiring) an?\b|responsible for)/
-
-// Tags and the few entities boards leave in, as line breaks and characters.
-const plain = (text: string) => text
-    .replace(/<\s*(?:br|\/?(?:p|li|ul|ol|div|h\d|tr))\b[^>]*>/gi, '\n').replace(/<[^>\n]{1,300}>/g, ' ')
-    .replace(/&nbsp;|\u00a0/g, ' ').replace(/&amp;/g, '&').replace(/&#39;|&rsquo;/g, "'").replace(/&[mn]dash;/g, '-').replace(/[ \t]+/g, ' ')
-
-// The sentence or list line around a match, cut to QUOTE_CHARS about the match.
-// "U.S. citizen", "B.S. in": a full stop inside an abbreviation ends no sentence.
-const ABBREVIATION = /(?:\b[A-Za-z]|\b(?:Ph\.D|Inc|Ltd|Corp|Co|e\.g|i\.e|etc|vs|approx|Sr|Jr|St|No))$/
-const endsSentence = (text: string, i: number) => text[i] !== '.' || !ABBREVIATION.test(text.slice(Math.max(0, i - 6), i))
-function sentenceAt(text: string, at: number) {
-    const from = Math.max(text.lastIndexOf('\n', at - 1) + 1, at - 600)
-    let start = from
-    for (const m of text.slice(from, at).matchAll(/[.!?;]\s+(?=[A-Z0-9(])/g)) {
-        if (endsSentence(text, from + m.index!)) start = from + m.index! + m[0].length
-    }
-    for (const m of text.slice(at).matchAll(/\n|[.!?;](?=\s+[A-Z(])/g)) {
-        if (m[0] === '\n' || endsSentence(text, at + m.index!)) return { start, end: at + m.index! }
-    }
-    return { start, end: text.length }
-}
-function quote(text: string, at: number) {
-    const { start, end } = sentenceAt(text, at)
-    if (end - start <= QUOTE_CHARS) return text.slice(start, end).replace(/\s+/g, ' ').trim()
-    const from = Math.max(start, Math.min(at - 60, end - QUOTE_CHARS))
-    const to = Math.min(end, from + QUOTE_CHARS)
-    return `${from > start ? '...' : ''}${text.slice(from, to).replace(/\s+/g, ' ').trim()}${to < end ? '...' : ''}`
-}
-
-function find(text: string, pattern: RegExp, keep: (sentence: string, m: RegExpMatchArray) => boolean, most: number) {
-    const found: string[] = []
-    let past = -1
-    for (const m of text.matchAll(pattern)) {
-        if (m.index! < past) continue // one quote a sentence
-        const { start, end } = sentenceAt(text, m.index!)
-        if (!keep(text.slice(start, end), m)) continue
-        const q = quote(text, m.index!)
-        past = Math.min(end, m.index! + QUOTE_CHARS)
-        if (!found.includes(q)) found.push(q)
-        if (found.length === most) break
-    }
-    return found
-}
-
-function isPay(sentence: string, m: RegExpMatchArray) {
-    const raw = (m[1] ?? m[2] ?? m[3]).trim()
-    const amount = Number(raw.replace(/[.,]\d\d$|[kK]$/, '').replace(/(?<=\d)[,. ](?=\d{3})|\s/g, '')) * (/k$/i.test(raw) ? 1000 : 1)
-    const near = sentence.slice(Math.max(0, sentence.indexOf(m[0]) - 120), sentence.indexOf(m[0]) + 120)
-    if (NOT_PAY.test(near)) return false
-    return amount >= 20_000 ? m[3] === undefined || PAY_WORDS.test(near) : amount >= 10 && amount < 500 && (HOURLY.test(near) || /\bpay (?:range|rate)\b/i.test(near))
-}
-
-function duties(text: string): string[] {
-    const lines = text.split('\n').map((l) => l.trim())
-    const heading = lines.findIndex((l) => l.length < 80 && DUTIES.test(l.replace(/[:\s]+$/, '')))
-    const after = heading < 0 ? undefined : lines.slice(heading + 1).find((l) => l.length > 40)
-    if (after) return [quote(after, 0)]
-    const inline = text.search(DUTIES_INLINE)
-    return inline < 0 ? [] : [quote(text, inline)]
-}
-
-export function postingFacts(description: string | null): PostingFacts {
-    const text = plain(description ?? '')
-    return {
-        pay: find(text, MONEY, isPay, 2),
-        years: find(text, YEARS, (s, m) => (/experience|\bYOE\b|track record|working (?:with|in|as)/i.test(s)
-            || /experience/i.test(text.slice(Math.max(0, m.index! - 40), m.index!))
-            || /^\s(?:in|of (?!age|employment|service)|building|with|as|working|developing|writing|shipping|designing|programming|coding)\b/i.test(text.slice(m.index! + m[0].length))) && !/vacation|\bPTO\b|accru|anniversar|years ago/i.test(s) && !/\b(?:our|we have|founded|history|over the course of|every)\b.{0,40}years/i.test(s), 2),
-        degree: find(text, DEGREE, (s) => !EQUAL_OPPORTUNITY.test(s), 2),
-        work_authorization: find(text, AUTHORIZATION, (s, m) => !EQUAL_OPPORTUNITY.test(s)
-            && (!/^sponsor/i.test(m[0]) || (!OTHER_SPONSOR.test(s) && SPONSOR_OF_PEOPLE.test(s))), 2),
-        clearance: find(text, CLEARANCE, (s) => !EQUAL_OPPORTUNITY.test(s), 1),
-        work: duties(text),
     }
 }

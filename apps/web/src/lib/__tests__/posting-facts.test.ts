@@ -14,11 +14,16 @@ test.each([
 
 test.each([
     "We've raised $230 million from investors.", 'Commuter benefit: $150/month.', 'With $43M in funding we grow fast.',
-    'Over 85,000+ companies use us.', 'We manage $124 trillion of assets.',
+    'Over 85,000+ companies use us.', 'Compensation and benefits: 401k', 'We manage $124 trillion of assets.',
 ])('money that is no pay is not: %s', (text) => { expect(of('pay', text)).toEqual([]) })
 
 test.each([
-    '2+ years of experience with Go', 'Minimum of one (1) year of cumulative work experience', '3-5 years building backend services',
+    'The base salary range is $120,000 - $150,000, plus equity, 401(k) match and more.', 'Salary Range: $120-150K', 'Annual salary: 95,000',
+    'Salary: $8,000 - $10,000 per month', 'Compensation: $180,000 + referral bonus',
+])('pay beside benefits, or in another format, is quoted: %s', (text) => { expect(of('pay', text)).toEqual([text]) })
+
+test.each([
+    'Our ideal candidate has 5+ years of experience', '5+ years Python', 'Years of experience: 5+', 'No previous work experience needed', '2+ years of experience with Go', 'Minimum of one (1) year of cumulative work experience', '3-5 years building backend services',
     'Experience: 0\u20132 years (internships acceptable)',
 ])('years asked are quoted: %s', (text) => { expect(of('years', text)).toEqual([text]) })
 
@@ -40,7 +45,7 @@ test.each([
 
 test.each([
     'We hire without regard to age, ancestry, citizenship or color', 'You will build the Sponsored Ads business',
-    'Benefits: conference and training sponsorship', 'We serve and safeguard citizens and consumers',
+    'Benefits: conference and training sponsorship', 'We serve and safeguard citizens and consumers', 'We serve private-market sponsors and investors',
 ])('equal opportunity text and other sponsors are not: %s', (text) => { expect(of('work_authorization', text)).toEqual([]) })
 
 test('a clearance is quoted, HTML and entities are read as text, and a long sentence is cut around the match', () => {
@@ -50,7 +55,38 @@ test('a clearance is quoted, HTML and entities are read as text, and a long sent
     expect(cut.length).toBeLessThan(190)
 })
 
-test('at most two quotes a fact, and none is reported as not found, never as absent', () => {
-    expect(of('pay', ['$100,000', '$110,000', '$120,000'].map((p) => `Base salary ${p}`).join('\n'))).toHaveLength(2)
+test.each([
+    ['Do you sponsor visas? No.', 'Do you sponsor visas? No.'],
+    ['Visa sponsorship:\nNo', 'Visa sponsorship: No'],
+    ['Visa Sponsorship\nNot available', 'Visa Sponsorship Not available'],
+    ['Acme does not\noffer visa sponsorship.', 'Acme does not offer visa sponsorship.'],
+    [`We are not, ${'given our size, '.repeat(15)}able to sponsor visas.`, `We are not, ${'given our size, '.repeat(15)}able to sponsor visas.`],
+])('a quote keeps its "no": %j', (text, quoted) => { expect(of('work_authorization', text)).toEqual([quoted]) })
+
+test('at most two quotes a fact, the deciding ones first, and the rest are counted', () => {
+    expect(of('work_authorization', 'Must be authorized to work in the US.\nGreen card holders are checked at hire.\nWe do not offer visa sponsorship.'))
+        .toEqual(['Must be authorized to work in the US.', 'We do not offer visa sponsorship.', '(1 more in the description)'])
+    expect(of('pay', 'You will own a $500,000 media budget.\nOur customers save $100,000 per year.\nBase salary: $120,000 - $150,000'))
+        .toEqual(['Base salary: $120,000 - $150,000'])
+})
+
+test('nothing found is reported as not found, never as absent', () => {
     expect(factsView(null)).toEqual({ facts: {}, facts_not_found: ['pay', 'years', 'degree', 'work_authorization', 'clearance', 'work'] })
+})
+
+test('the duties are the work, not the team or the company', () => {
+    expect(of('work', 'About the job\nAcme was founded in 1990 and has offices in many places.\nResponsibilities\nBuild payment services for merchants everywhere.'))
+        .toEqual(['Build payment services for merchants everywhere.'])
+})
+
+// add_posting stores up to 100,000 characters, and the read is synchronous in the web process.
+test.each(['sponsor ', '<br', '5 years ', '$120,000 ', '<', 'x\n', '111 '])('hostile text %j is read in bounded time', (unit) => {
+    const start = performance.now()
+    postingFacts(unit.repeat(100_000 / unit.length))
+    expect(performance.now() - start).toBeLessThan(1000)
+})
+
+test('a quote never splits a character', () => {
+    const [q] = of('years', `${'\u{1F600}'.repeat(100)} 5 years of experience ${'\u{1F600}'.repeat(100)}`)
+    expect(q.isWellFormed()).toBe(true)
 })
