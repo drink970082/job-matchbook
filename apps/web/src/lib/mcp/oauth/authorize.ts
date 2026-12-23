@@ -223,7 +223,7 @@ async function authorizePost(req: Request, pub: PublicUrl): Promise<Response> {
             resource: p.resource, created_at: at } })
         await tx.oauth_tokens.create({ data: { token_hash: hashToken(code), grant_id: grant.id, kind: 'code',
             expires_at: new Date(now + CODE_TTL_MS).toISOString(), code_challenge: p.code_challenge } })
-        // The operator approved, with a code from the web: a change of theirs, and it shows in Activity.
+        // The operator approved, with a code from the web: a change of theirs, and it shows in Runs.
         await tx.audit_log.create({ data: { at, actor: 'web', action: 'add', entity: 'oauth_grants', entity_id: grant.id,
             payload: JSON.stringify({ client_name: p.client.client_name || p.client.client_id, redirect_host: hostOf(p.redirect_uri), scope }) } })
     })

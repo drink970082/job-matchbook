@@ -37,7 +37,7 @@ for (const colorScheme of ['light', 'dark']) {
     const name = (base) => path.join(out, colorScheme === 'dark' ? `${base}-dark.png` : `${base}.png`)
     await listed(shots, 'cut')
     await shots.screenshot({ path: name('jobs-cut') })
-    await shots.goto(`${WEB}/activity`)
+    await shots.goto(`${WEB}/runs`)
     await shots.waitForTimeout(600)
     await shots.screenshot({ path: name('activity'), fullPage: true })
     await shots.close()
@@ -86,7 +86,7 @@ await rescue.click()
 await hold(5)
 
 shown = 'Listed, dropped, cut, kept: every number adds up.'
-await go(`${WEB}/activity`)
+await go(`${WEB}/runs`)
 await page.getByText('Intake funnel').evaluate((el) => window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 40 }))
 await hold(9.5)
 

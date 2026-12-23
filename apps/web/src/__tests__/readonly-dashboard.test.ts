@@ -25,7 +25,7 @@ test('the Jobs view wires only reads, Mark Applied, Not interested and Rescue fr
 })
 
 test('the Sources and Activity pages read only; Sources writes only the watchlist, and Activity only puts a board back', () => {
-    const pages = src('app/sources/page.tsx') + src('app/activity/page.tsx')
+    const pages = src('app/companies/page.tsx') + src('app/runs/page.tsx')
     expect([...pages.matchAll(/^import \{([^}]*)\} from '@\/lib\/watchlist-actions'/gm)].map((m) => m[1].trim())).toEqual(['getWatchlist', 'putBackBoard'])
     expect(pages.match(/^import \{([^}]*)\} from '@\/lib\/activity-actions'/m)?.[1].trim()).toBe('getActivityStatus')
     expect(pages.match(/^import \{([^}]*)\} from '@\/lib\/audit-actions'/m)?.[1].trim()).toBe('getActivityTimeline')

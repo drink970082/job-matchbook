@@ -34,8 +34,8 @@ describe('JobDetailModal', () => {
             return text
         }
         for (const description of [null, '', ' \n']) expect(shown({ description })).toBe(none)
-        expect(shown({ state: 'cut' })).toBe(`${none} If you rescue it, a later pass ${can}`)
-        expect(shown({ override: rescued })).toBe(`${none} A later pass ${can}`)
+        expect(shown({ state: 'cut' })).toBe(`${none} If you rescue it, a later run ${can}`)
+        expect(shown({ override: rescued })).toBe(`${none} A later run ${can}`)
         expect(shown({ override: rescued, source_lifecycle: { ...job.source_lifecycle, last_check_outcome: 'inconclusive',
             last_check_error_category: 'incomplete_content' } })).toBe(`${none} Its source was asked and gave none.`)
         render(<JobDetailModal {...props} job={{ ...job, description: 'The text.' }} />)

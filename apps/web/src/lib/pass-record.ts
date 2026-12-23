@@ -85,7 +85,7 @@ const DEFAULT_INTERVAL_HOURS = 24
 const SLACK_MS = HOUR
 
 const FAILURE_HINT: Record<string, string> = {
-    abandoned: 'it died before finishing and the next pass marked it',
+    abandoned: 'it died before finishing and the next run marked it',
     profile_invalid: 'the stored candidate profile could not be read; the worker log names the field',
     settings_invalid: 'no provider is set, or a runtime setting is invalid; the worker log names the setting',
 }
@@ -130,7 +130,7 @@ const failureText = (cat: string) => `${cat}${FAILURE_HINT[cat] ? ` (${FAILURE_H
 export function describePass(pass: PassRecord | null, now: number, failure: PassFailure | null = null,
     intervalHours = DEFAULT_INTERVAL_HOURS, lastOk: OkPass | null = null): PassView {
     if (!pass) {
-        return { problem: 'No pass recorded yet: the worker has not run against this database.', cause: null, state: 'never',
+        return { problem: 'No run recorded yet: the worker has not run against this database.', cause: null, state: 'never',
             ranWith: '', lines: [] }
     }
     const { config: cfg, counts: c } = pass
@@ -144,10 +144,10 @@ export function describePass(pass: PassRecord | null, now: number, failure: Pass
         const cat = pass.errorCategory ?? 'unknown'
         state = `failed: ${cat}`
         cause = { code: cat, startedAt: pass.startedAt }
-        problem = `Last pass failed: ${failureText(cat)}.`
+        problem = `Last run failed: ${failureText(cat)}.`
     } else if (pass.status === 'running') {
         state = `running for ${duration(age)}`
-        if (age > hours * HOUR) problem = `The last pass has been running for ${duration(age)}, longer than the ${hours}h pass interval: it may be hung.`
+        if (age > hours * HOUR) problem = `The last run has been running for ${duration(age)}, longer than the ${hours}h run interval: it may be hung.`
     } else {
         state = pass.finishedAt ? `finished in ${duration(Date.parse(pass.finishedAt) - Date.parse(pass.startedAt))}` : pass.status
     }
@@ -155,21 +155,21 @@ export function describePass(pass: PassRecord | null, now: number, failure: Pass
     // old one, and a shorter one applies from the worker's next hourly check.
     const due = Math.max(hours, intervalHours)
     if (!problem && pass.status !== 'running' && age > due * HOUR + SLACK_MS) {
-        problem = `No pass started in ${duration(age)} (the pass interval is ${due}h): the worker may be stopped.`
+        problem = `No run started in ${duration(age)} (the run interval is ${due}h): the worker may be stopped.`
     }
     // The worker runs no pass while the newest one starts after its clock. A pass that failed
     // before any work does not count there (schedule.py NO_WORK_FAILURES).
     const counted = !(pass.status === 'failed' && ['settings_invalid', 'profile_invalid'].includes(pass.errorCategory ?? ''))
     if (counted && age < -SLACK_MS) {
-        problem = `The last pass is recorded in the future (${pass.startedAt}): the clock was wrong when it ran or is wrong now, `
-            + 'and the worker runs no pass until then. The worker log names the row.'
+        problem = `The last run is recorded in the future (${pass.startedAt}): the clock was wrong when it ran or is wrong now, `
+            + 'and the worker starts no run until then. The worker log names the row.'
         cause = null
     }
     if (!problem && failure && pass.status !== 'failed') {
         const when = `${duration(now - Date.parse(failure.startedAt))} ago`
         const lead = failure.since > 1
-            ? `${failure.since} passes failed since the last finished one, the latest ${when}`
-            : `A pass failed since the last finished one, ${when}`
+            ? `${failure.since} runs failed since the last finished one, the latest ${when}`
+            : `A run failed since the last finished one, ${when}`
         cause = { code: failure.errorCategory ?? 'unknown', startedAt: failure.startedAt }
         problem = `${lead}: ${failureText(cause.code)}.`
     }
@@ -178,7 +178,7 @@ export function describePass(pass: PassRecord | null, now: number, failure: Pass
     const skipped = from?.counts.triage?.skipped
     if (!problem && from && skipped && skipped !== GATE_SKIPPED) {
         cause = { code: skipped, startedAt: from.startedAt }
-        problem = `Triage was skipped in the last pass (${skipText(skipped)}).`
+        problem = `Triage was skipped in the last run (${skipText(skipped)}).`
     }
 
     const ran: string[] = []
@@ -281,5 +281,5 @@ function notStartedSince({ lastPass, lastFailure, lastOk, passIntervalHours, set
     const since = now - Date.parse(settingsSavedAt!)
     const wait = lastOk || (lastFailure?.since ?? 0) > 1 ? passIntervalHours * HOUR : 0
     return since > wait + 2 * HOUR
-        ? `No pass has started since the settings were saved ${duration(since)} ago: the worker may be stopped.` : null
+        ? `No run has started since the settings were saved ${duration(since)} ago: the worker may be stopped.` : null
 }

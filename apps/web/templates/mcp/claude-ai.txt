@@ -2,7 +2,7 @@
 # cloud, so the MCP port must be on a public https URL, on port 443 (no other port is reached):
 # docs/SETUP.md, Path D, "Hosted clients: a public URL". <public URL> is that URL, such as
 # https://box.example.ts.net, or https://box.example.ts.net/ats with a path prefix.
-# The key is one made in Settings, "Connect an AI client"; make one for this connector alone.
+# The key is one made in Settings, AI client; make one for this connector alone.
 # Anthropic stores it, and anyone who has it can use MCP at that URL until you revoke it.
 #
 # In claude.ai: Customize -> Connectors -> Add -> Add custom connector.

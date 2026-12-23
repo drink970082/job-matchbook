@@ -264,7 +264,7 @@ test('every write answers with a sentence that says what changed and how to undo
         ['set_source_settings', { pass_interval_hours: 12 }, /Nothing changed/, null],
         ['add_posting', { url: 'https://boards.greenhouse.io/zeta/jobs/7', company_name: 'Zeta', job_title: 'Dev', description: 'Text.' }, /Stored job .*"Dev" at "Zeta".*Nothing is judged until the operator confirms/, /'cut'/],
         ['add_posting', { url: 'https://boards.greenhouse.io/zeta/jobs/7', company_name: 'Zeta', job_title: 'Dev', description: 'Text.' }, /Nothing was stored/, null],
-        ['remove_source', { source_id: board.id }, /Removed "Beta" \(greenhouse, "beta"\)/, /Activity page/],
+        ['remove_source', { source_id: board.id }, /Removed "Beta" \(greenhouse, "beta"\)/, /Runs page/],
     ]
     // add_source needs a worker's check: its answer is tested with one below.
     expect([...new Set(calls.map(([name]) => name)), 'add_source'].sort()).toEqual(WRITE_TOOLS)
@@ -348,7 +348,7 @@ test('a summary says what was stored: a future date is today, an old city cannot
     await prisma.candidate_profile.create({ data: { id: 1, actor: 'web', updated_at: 'x', confirmed_at: 'x', locations: '["Boston","USA"]' } })
     expect((await write('set_candidate_profile', { locations: ['USA'] })).data.undo).toContain('except the locations "Boston"')
     const added = await write('add_posting', { url: 'https://boards.greenhouse.io/zeta/jobs/8', company_name: 'Zeta', job_title: 'Dev', description: 'Text.' })
-    expect(added.data.summary).toContain('judged by the next passes')
+    expect(added.data.summary).toContain('judged by the next runs')
 })
 
 test('override: set, replace and clear, each audited with actor=mcp', async () => {
@@ -612,10 +612,10 @@ test('set_source_settings names the browser worker image until a pass found it t
     const pass = (started_at: string, config: object) => prisma.pass_records.create({ data: {
         started_at, status: 'ok', config_json: JSON.stringify(config), counts_json: '{}' } })
     const first = (await write('set_source_settings', { browser_sources: true })).data
-    expect(first.operator_steps).toEqual([expect.stringMatching(/no pass has checked.*WORKER_TARGET=worker-browser/)])
+    expect(first.operator_steps).toEqual([expect.stringMatching(/no run has checked.*WORKER_TARGET=worker-browser/)])
     await pass('2026-12-04T00:00:00.000Z', { browser_sources: true, playwright: false })
     expect((await call('get_source_settings')).data.operator_steps)
-        .toEqual([expect.stringMatching(/no Playwright at the last pass that looked \(2026-12-04.*WORKER_TARGET=worker-browser/)])
+        .toEqual([expect.stringMatching(/no Playwright at the last run that looked \(2026-12-04.*WORKER_TARGET=worker-browser/)])
     await pass('2026-12-05T00:00:00.000Z', { browser_sources: true, playwright: true })
     expect((await call('get_source_settings')).data.operator_steps).toEqual([])
     expect((await write('set_source_settings', { browser_sources: false })).data.operator_steps).toEqual([])
@@ -628,7 +628,7 @@ test('set_source_settings names the browser worker image until a pass found it t
     await pass('2026-12-08T00:00:00.000Z', { browser_sources: true, playwright: false })
     await pass('2026-12-09T00:00:00.000Z', { browser_sources: false, playwright: null })
     expect((await call('get_source_settings')).data.operator_steps)
-        .toEqual([expect.stringMatching(/at the last pass that looked \(2026-12-08/)])
+        .toEqual([expect.stringMatching(/at the last run that looked \(2026-12-08/)])
 })
 
 test('add_source adds a board only after the worker verified it; remove_source returns the row', async () => {

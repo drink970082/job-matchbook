@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { setCategories } from '@/lib/category-actions'
 import { answer, tellWriteFailed } from '@/lib/answer'
+import { SectionHead } from './ProfileEditors'
 import { toast } from 'sonner'
 import { X, Plus } from 'lucide-react'
 
@@ -37,11 +38,8 @@ export function CategoriesEditor({ initial }: { initial: string[] }) {
     }
 
     return (
-        <section className="space-y-3">
-            <h3 className="text-lg font-semibold">Application categories</h3>
-            <p className="text-sm text-muted-foreground">
-                Labels for your applications. Just labels - edit them anytime.
-            </p>
+        <section className="space-y-6">
+            <SectionHead id="s-categories-head" title="Categories">Labels for your applications.</SectionHead>
             {/* Locked while a save runs: its answer replaces the list. */}
             <fieldset disabled={saving} className="min-w-0 space-y-3">
             <div className="flex flex-wrap gap-1.5">

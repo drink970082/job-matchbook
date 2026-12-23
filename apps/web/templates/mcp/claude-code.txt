@@ -1,5 +1,5 @@
 # Claude Code: run once in a terminal. The web app serves MCP at http://127.0.0.1:3001/mcp
-# (streamable HTTP, loopback only). The key is one made in Settings, "Connect an AI client", or
+# (streamable HTTP, loopback only). The key is one made in Settings, AI client, or
 # the value of an ATS_API_KEY_ line in the .env beside docker-compose.yml.
 # Claude Code stores the header, key included, in plain text in ~/.claude.json, and your shell
 # history can keep this command.

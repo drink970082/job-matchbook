@@ -136,24 +136,22 @@
   font-variation-settings: "wdth" 112;
 }
 
-/* The app shell (components/AppShell.tsx). From md up the sidebar is a column: full width, or a
-   rail of icons. With no choice stored it is a rail below lg; html[data-sidebar] holds the choice
-   (set before paint by the script in layout.tsx). Below md it is a bar across the top. */
+/* The app shell (components/AppShell.tsx). From md up the sidebar is a column: narrow, each page an
+   icon over its name, or wider for the sections of Settings. Below md it is a bar across the top. */
 @layer components {
+  .rail-item {
+    @apply flex shrink-0 flex-col items-center gap-1 rounded-md px-1 py-2 text-[11px] whitespace-nowrap text-muted-foreground transition-colors md:w-full md:px-1.5 md:text-xs;
+  }
+  .rail-item:hover:not(:disabled) { @apply text-sidebar-foreground; }
+  .rail-item[aria-current] {
+    @apply bg-sidebar-accent text-sidebar-accent-foreground;
+    box-shadow: 0 0 0 1px var(--sidebar-border);
+  }
   @media (min-width: 48rem) {
     .shell {
       display: grid;
-      grid-template-columns: 13.5rem minmax(0, 1fr);
-      transition: grid-template-columns 0.2s cubic-bezier(0.2, 0.7, 0.2, 1);
+      grid-template-columns: 6rem minmax(0, 1fr);
     }
-    :root[data-sidebar="collapsed"] .shell { grid-template-columns: 3.5rem minmax(0, 1fr); }
-    :root[data-sidebar="collapsed"] .shell-label { display: none; }
-  }
-  @media (min-width: 48rem) and (max-width: 63.99rem) {
-    :root:not([data-sidebar="expanded"]) .shell { grid-template-columns: 3.5rem minmax(0, 1fr); }
-    :root:not([data-sidebar="expanded"]) .shell-label { display: none; }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .shell { transition: none; }
+    .shell[data-menu="sections"] { grid-template-columns: 13rem minmax(0, 1fr); }
   }
 }

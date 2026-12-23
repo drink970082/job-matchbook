@@ -67,7 +67,7 @@ make up
 
 It writes `.env`, creates `db/`, builds and starts everything, and waits until the web is healthy.
 Then open http://127.0.0.1:3000 and follow the checklist: your profile, one company board, the first
-pass, a model provider, confirm. Nothing is sent to a model before you confirm.
+run, a model provider, confirm. Nothing is sent to a model before you confirm.
 
 - Port taken? Set `WEB_PUBLISH_PORT` or `MCP_PUBLISH_PORT` in `.env`, then `make up`.
 - No `make`? Three commands instead: [SETUP](docs/SETUP.md#docker-install-default).
@@ -75,7 +75,7 @@ pass, a model provider, confirm. Nothing is sent to a model before you confirm.
 
 ## Connect your AI client (MCP)
 
-In Settings, "Connect an AI client", create a key and copy the command. For Claude Code:
+In Settings, AI client, create a key and copy the command. For Claude Code:
 
 ```bash
 claude mcp add --scope user --transport http ats http://127.0.0.1:3001/mcp \

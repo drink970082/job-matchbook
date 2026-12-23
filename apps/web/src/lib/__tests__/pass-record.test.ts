@@ -43,7 +43,7 @@ test('a finished pass: when, how long, what it ran with, one line per stage', ()
 test('a failed pass is a problem that names its error category', () => {
     const d = describePass(pass({ status: 'failed', errorCategory: 'abandoned', finishedAt: null,
         counts: { fetch: COUNTS.fetch } }), at(1))
-    expect(d.problem).toMatch(/^Last pass failed: abandoned/)
+    expect(d.problem).toMatch(/^Last run failed: abandoned/)
     expect(d.state).toBe('failed: abandoned')
     expect(d.lines.map((l) => l.text)).toEqual(['Fetch: 168 boards, 31 failed; 12 new postings',
         'Requirements: not reached', 'Triage: not reached'])
@@ -52,12 +52,12 @@ test('a failed pass is a problem that names its error category', () => {
 test('a pass that failed before its first stage names why, and a failed feed download is a warning', () => {
     const early = describePass(pass({ status: 'failed', errorCategory: 'profile_invalid', counts: {},
         config: { schedule_hours: 6, triage: null } }), at(1))
-    expect(early.problem).toBe('Last pass failed: profile_invalid (the stored candidate profile could not be '
+    expect(early.problem).toBe('Last run failed: profile_invalid (the stored candidate profile could not be '
         + 'read; the worker log names the field).')
     expect(early.lines.map((l) => l.text)).toEqual(['Requirements: not reached', 'Triage: not reached'])
     const unset = describePass(pass({ status: 'failed', errorCategory: 'settings_invalid', counts: {},
         config: { schedule_hours: 6, triage: null } }), at(1))
-    expect(unset.problem).toBe('Last pass failed: settings_invalid (no provider is set, or a runtime setting '
+    expect(unset.problem).toBe('Last run failed: settings_invalid (no provider is set, or a runtime setting '
         + 'is invalid; the worker log names the setting).')
     const dead = describePass(pass({ counts: { ...COUNTS, feed: { simplify: { download_failed: 'timeout' } } } }), at(1))
     expect(dead.lines.find((l) => l.stage === 'feed')).toEqual(
@@ -70,9 +70,9 @@ test('a pass that keeps dying shows as a problem even while the next one runs', 
     const failure = { startedAt: '2026-11-21T18:00:00.000Z', errorCategory: 'abandoned', since: 3 }
     const d = describePass(running, at(0.5), failure)
     expect(d.state).toBe('running for 30m 0s')
-    expect(d.problem).toBe('3 passes failed since the last finished one, the latest 6h 30m ago: abandoned '
-        + '(it died before finishing and the next pass marked it).')
-    expect(describePass(running, at(0.5), { ...failure, since: 1 }).problem).toMatch(/^A pass failed since the last finished one, 6h 30m ago: abandoned/)
+    expect(d.problem).toBe('3 runs failed since the last finished one, the latest 6h 30m ago: abandoned '
+        + '(it died before finishing and the next run marked it).')
+    expect(describePass(running, at(0.5), { ...failure, since: 1 }).problem).toMatch(/^A run failed since the last finished one, 6h 30m ago: abandoned/)
     // A hung current pass is the more urgent notice.
     expect(describePass(running, at(7), failure).problem).toMatch(/running for 7h 0m/)
 })
@@ -80,22 +80,22 @@ test('a pass that keeps dying shows as a problem even while the next one runs', 
 test('a running pass is fine within the pass interval and a problem past it', () => {
     const running = pass({ status: 'running', finishedAt: null, counts: {} })
     expect(describePass(running, at(1))).toMatchObject({ problem: null, state: 'running for 1h 0m' })
-    expect(describePass(running, at(7)).problem).toMatch(/running for 7h 0m, longer than the 6h pass interval/)
+    expect(describePass(running, at(7)).problem).toMatch(/running for 7h 0m, longer than the 6h run interval/)
 })
 
 test('no pass within the interval means the worker may be stopped; none at all says so', () => {
     expect(describePass(pass(), at(6.5), null, 6).problem).toBeNull()
-    expect(describePass(pass(), at(8), null, 6).problem).toMatch(/No pass started in 8h 0m .*6h.*worker may be stopped/)
+    expect(describePass(pass(), at(8), null, 6).problem).toMatch(/No run started in 8h 0m .*6h.*worker may be stopped/)
     // A record without schedule_hours falls back to the 24h default.
     expect(describePass(pass({ config: {} }), at(8)).problem).toBeNull()
-    expect(describePass(null, at(0)).problem).toMatch(/No pass recorded yet/)
+    expect(describePass(null, at(0)).problem).toMatch(/No run recorded yet/)
 })
 
 test('overdue follows the interval stored in Settings once it is the longer one', () => {
     // 6h to 24h: the worker waits for 24h now, so no alarm at 8h.
     expect(describePass(pass(), at(8), null, 24).problem).toBeNull()
     expect(describePass(pass(), at(25)).problem).toBeNull()      // the day the clock goes back
-    expect(describePass(pass(), at(26), null, 24).problem).toMatch(/No pass started in 26h 0m .*24h/)
+    expect(describePass(pass(), at(26), null, 24).problem).toMatch(/No run started in 26h 0m .*24h/)
     // 24h to 1h: the pass comes at the next hourly check; no alarm before it.
     expect(describePass(pass({ config: { schedule_hours: 24 } }), at(8), null, 1).problem).toBeNull()
 })
@@ -106,8 +106,8 @@ test('a last pass recorded in the future is a problem: the worker runs none unti
     const failed = (errorCategory: string) => describePass(pass({ status: 'failed', errorCategory }), at(-5), null, 6).problem
     expect(failed('crashed')).toMatch(/recorded in the future/)
     // The worker does not count these two, so it carries on.
-    expect(failed('settings_invalid')).toMatch(/^Last pass failed: settings_invalid/)
-    expect(failed('profile_invalid')).toMatch(/^Last pass failed: profile_invalid/)
+    expect(failed('settings_invalid')).toMatch(/^Last run failed: settings_invalid/)
+    expect(failed('profile_invalid')).toMatch(/^Last run failed: profile_invalid/)
 })
 
 test('postings passed over behind a bot wall are named beside the re-checked ones', () => {
@@ -193,7 +193,7 @@ test('the stage lines of the records a real pass writes (#449)', () => {
         const d = describePass(pass(record), at(1))
         // The gate's skip is the checklist's to say, so only the missing key is a problem (#448).
         expect(d.problem).toBe(name === 'triage_skipped'
-            ? 'Triage was skipped in the last pass (no_api_key: no OpenRouter key was stored; add one in Settings).' : null)
+            ? 'Triage was skipped in the last run (no_api_key: no OpenRouter key was stored; add one in Settings).' : null)
         expect(d.ranWith).toBe('triage openrouter-native, USD 0.25 cap; every 24h')
         return [name, d.lines.map((l) => [l.stage, l.warn, l.text])]
     }))
@@ -263,11 +263,11 @@ const failed = (errorCategory: string) => health(pass({ status: 'failed', errorC
 const NO_KEY = { ...COUNTS, triage: { skipped: 'no_api_key', waiting: 14 } }
 
 test('the user has to act on a failed pass, a stopped or hung worker, a skipped stage and a logout', () => {
-    expect(needsAction(failed('crashed'), [], DONE, at(1))).toBe('Last pass failed: crashed.')
+    expect(needsAction(failed('crashed'), [], DONE, at(1))).toBe('Last run failed: crashed.')
     expect(needsAction(health(pass()), [], DONE, at(8))).toMatch(/the worker may be stopped\.$/)
     const running = pass({ status: 'running', finishedAt: null, counts: {} })
     expect(needsAction(health(running), [], DONE, at(7))).toMatch(/it may be hung\.$/)
-    const skipped = 'Triage was skipped in the last pass (no_api_key: no OpenRouter key was stored; add one in Settings).'
+    const skipped = 'Triage was skipped in the last run (no_api_key: no OpenRouter key was stored; add one in Settings).'
     expect(needsAction(health(pass({ counts: NO_KEY })), [], DONE, at(1))).toBe(skipped)
     expect(needsAction(health(pass()), ['codex'], DONE, at(1))).toBe('Codex needs a new login.')
     expect(needsAction(health(pass({ counts: NO_KEY })), ['codex', 'claude-code'], DONE, at(1)))
@@ -288,7 +288,7 @@ test('what the setup checklist already says is not repeated, the rest is', () =>
     const open = (provider: boolean, triage = true) => ({ complete: false, steps: { provider, triage, confirmed: true } })
     const gated = { requirements: { skipped: 'profile not confirmed' }, triage: { skipped: 'profile not confirmed' } }
     expect(needsAction(health(null), [], open(true), at(0))).toBeNull()
-    expect(needsAction(health(null), [], DONE, at(0))).toMatch(/^No pass recorded yet/)
+    expect(needsAction(health(null), [], DONE, at(0))).toMatch(/^No run recorded yet/)
     // Also just after the confirmation, when the next pass will evaluate.
     for (const setup of [open(true), DONE]) expect(needsAction(health(pass({ counts: gated })), [], setup, at(1))).toBeNull()
     const noRole = health(pass({ counts: { triage: { skipped: 'no_profile', waiting: 1 } } }))
@@ -296,7 +296,7 @@ test('what the setup checklist already says is not repeated, the rest is', () =>
     expect(needsAction(noRole, [], DONE, at(1))).toMatch(/no_profile/)
     // An overdue pass is named whatever it skipped.
     expect(needsAction(noRole, [], open(true, false), at(8))).toMatch(/the worker may be stopped/)
-    expect(needsAction(failed('crashed'), [], open(false), at(1))).toBe('Last pass failed: crashed.')
+    expect(needsAction(failed('crashed'), [], open(false), at(1))).toBe('Last run failed: crashed.')
 })
 
 const saved = (hours: number) => new Date(at(hours)).toISOString()
@@ -328,7 +328,7 @@ test('invalid settings during setup: the checklist says it, and the worker is no
     const settingsSavedAt = saved(72)
     expect(line({ settingsSavedAt }, 72.1)).toBeNull()
     expect(line({ settingsSavedAt }, 73.5)).toBeNull()
-    expect(line({ settingsSavedAt }, 75)).toBe('No pass has started since the settings were saved 3h 0m ago: the worker may be stopped.')
+    expect(line({ settingsSavedAt }, 75)).toBe('No run has started since the settings were saved 3h 0m ago: the worker may be stopped.')
     // An earlier pass that counts can make the worker wait for the interval (6h).
     const lastOk = { startedAt: saved(-1), counts: COUNTS }
     expect(line({ settingsSavedAt, lastOk }, 75)).toBeNull()
@@ -341,5 +341,5 @@ test('invalid settings during setup: the checklist says it, and the worker is no
     expect(line({ settingsSavedAt: saved(-1) }, 1)).toMatch(/settings_invalid/)
     expect(needsAction(unset, [], DONE, at(1))).toMatch(/settings_invalid/)
     // Recorded in the future, it holds no pass back.
-    for (const provider of [true, false]) expect(line({}, -5, provider) ?? '').not.toMatch(/runs no pass until then/)
+    for (const provider of [true, false]) expect(line({}, -5, provider) ?? '').not.toMatch(/starts no run until then/)
 })

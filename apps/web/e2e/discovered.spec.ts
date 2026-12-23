@@ -164,7 +164,7 @@ test('the dialog of a rescued posting with no stored description says so (#441)'
     await page.goto('/jobs')
     await page.locator('tr', { hasText: 'Initech Cloud' }).getByTitle('View JD').click()
     await expect(page.getByRole('dialog')).toContainText(
-        'No description is stored for this posting. A later pass can ask for the text, if a board on your watchlist still lists the posting and has a page for it.')
+        'No description is stored for this posting. A later run can ask for the text, if a board on your watchlist still lists the posting and has a page for it.')
 })
 
 test('a toast is clickable over an open dialog, which closes only when its own posting moved', async ({ page }) => {
@@ -200,8 +200,8 @@ test('an Undo pressed after leaving Jobs and coming back reads the list again', 
     const row = page.locator('tr', { hasText: 'Acme Robotics' })
     await row.getByRole('button', { name: /^Not interested/ }).click()
     await expect(row).toHaveCount(0)
-    await page.getByRole('navigation').getByRole('link', { name: 'Sources' }).click()
-    await expect(page).toHaveURL(/\/sources$/)
+    await page.getByRole('navigation').getByRole('link', { name: 'Companies' }).click()
+    await expect(page).toHaveURL(/\/companies$/)
     await page.getByRole('link', { name: 'Jobs' }).click()
     await expect(page.getByRole('radiogroup', { name: 'State' })).toBeVisible()
     await chooseState(page, 'cut')

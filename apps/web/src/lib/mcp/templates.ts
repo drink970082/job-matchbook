@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 
-// The texts Settings, "Connect an AI client", offers to copy: how to connect each client, and
+// The texts Settings, AI client, offers to copy: how to connect each client, and
 // what to ask it (apps/web/templates/mcp, plain text, shared with docs/SETUP.md). The second
 // kind says the rules of the server instructions (server.ts) in the user's words. Read at
 // request time; the Docker image copies the directory.

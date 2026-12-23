@@ -174,7 +174,7 @@ function addReadTools(server: McpServer, writes: boolean) {
             posted_since: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional()
                 .describe('YYYY-MM-DD: postings posted on or after this date; one with no posted date counts from the day it was first stored.'),
             since_last_pass: z.boolean().default(false)
-                .describe('True: only postings first stored or judged by the newest finished pass, or later. The short list to go through each day.'),
+                .describe('True: only postings first stored or judged by the newest finished run, or later. The short list to go through each day.'),
             stating: z.array(z.enum(FACTS)).max(FACTS.length).optional()
                 .describe('Kept only: postings in which each of these facts was found, for example ["pay"]. not_stating counts those ' +
                     'left out: tell the operator, since a posting that says nothing of its pay may still be a good one.'),
@@ -186,7 +186,7 @@ function addReadTools(server: McpServer, writes: boolean) {
     }, ({ state, search, search_descriptions, posted_since, since_last_pass, stating, page, limit }) => run(async () => {
         if (stating?.length && state !== 'kept') throw new ToolInputError('stating works with state kept only')
         const newSince = since_last_pass ? await lastPassStart() : undefined
-        if (newSince === null) throw new ToolInputError('no pass has finished yet, so nothing is new since one')
+        if (newSince === null) throw new ToolInputError('no run has finished yet, so nothing is new since one')
         const filter = { search, searchScope: search_descriptions ? 'all_text' as const : 'metadata' as const,
             postedSince: posted_since, newSince, page, size: limit }
         const since = newSince ? { since: newSince } : {}
@@ -216,7 +216,7 @@ function addReadTools(server: McpServer, writes: boolean) {
     server.registerTool('get_job_description', {
         description: 'Read a bounded chunk of a posting description. has_description false: no description is stored, so ' +
             'nothing is known of what the posting says. That is a posting cut from what its board\'s list says; ' +
-            'once it is rescued (override_job kept), a later pass can ask for the text, if a board on the watchlist still lists it and has a page for it.',
+            'once it is rescued (override_job kept), a later run can ask for the text, if a board on the watchlist still lists it and has a page for it.',
         inputSchema: { job_id: id, ...chunkArgs },
         annotations: READ_ONLY,
     }, ({ job_id, offset, limit }) => run(async () => {
@@ -303,21 +303,21 @@ function addReadTools(server: McpServer, writes: boolean) {
     }))
 
     server.registerTool('list_sources', {
-        description: 'The watchlist, a page at a time by name: the boards the worker fetches each pass. To answer "is X tracked?", give ' +
+        description: 'The watchlist, a page at a time by name: the boards the worker fetches each run. To answer "is X tracked?", give ' +
             '`search`. `health_counts` counts the boards that match `search`, per health, on every page: use it for "how are my sources?", then ' +
             '`health` for the ones to look at. Each board has postings_30d ' +
             '(postings first stored in 30 days), has_recipe, posted_dates (false: no posted dates, so the age limit ' +
-            'does not apply), its last pass (last_fetched_at, ' +
+            'does not apply), its last run (last_fetched_at, ' +
             'last_fetch_status, last_fetched, last_stored, last_new, last_bodyless, ' +
             'last_detail_failed, last_desc_median; and what became of the rest: last_dropped_title, last_dropped_age, ' +
-            'last_cut = stored, but cut by a requirement, last_inactive = already closed), last_ok_at (when a pass last fetched it well; ' +
-            'null = not known yet, or never when ever_listed is 0), ever_listed (0 = no pass has seen it list a posting since it was added; ' +
+            'last_cut = stored, but cut by a requirement, last_inactive = already closed), last_ok_at (when a run last fetched it well; ' +
+            'null = not known yet, or never when ever_listed is 0), ever_listed (0 = no run has seen it list a posting since it was added; ' +
             'with health empty, suggest checking its address; null = not known) and `health`: never_fetched, disabled, ' +
             'fetch_failed, stopped_listing, empty, details_failed, bodyless, stored_zero, teaser or ok. ' +
             '`stopped_listing`: a recipe board that has stored postings listed none, so its recipe may match nothing ' +
             'any more: do not report that the company has no open jobs. last_fetch_status ' +
             '`bot_wall`: the site blocks the worker with a Cloudflare challenge, and no retry helps; `detail_breaker`: ' +
-            'its detail requests kept failing, so the rest of the board waits for a later pass.',
+            'its detail requests kept failing, so the rest of the board waits for a later run.',
         inputSchema: {
             search: z.string().max(MAX_SEARCH_CHARS).optional()
                 .describe("Literal substring of the board's name, slug or source, in any letter case. A company can be stored under another name: try a short part of it."),
@@ -341,16 +341,16 @@ function addReadTools(server: McpServer, writes: boolean) {
             'its source; an override counts as its decision; none = applied to, or never ' +
             'evaluated), applications per stored ' +
             'status, watchlist boards, postings first stored in the last 24 hours and 7 days, ' +
-            'the latest pass (null before the first) and the latest failure since an ok one, and the intake funnel: ' +
+            'the latest run (null before the first) and the latest failure since an ok one, and the intake funnel: ' +
             'latest_pass from its listings (stages dropped, new, in_progress, cut, closed), last_7_days from ' +
-            '`stored`, the new postings its passes stored (stages in_progress, cut, closed). Cuts are by ' +
+            '`stored`, the new postings its runs stored (stages in_progress, cut, closed). Cuts are by ' +
             'reason {requirements, triage, human}; `kept` is how many of those postings are kept now. ' +
-            'A pass with status ok can have done part of its work: tell the operator of last_pass.problem ' +
+            'A run with status ok can have done part of its work: tell the operator of last_pass.problem ' +
             '(what they have to act on, a skipped stage included; null when none), of login_problem (a ' +
-            'subscription that needs a new login, with the command on the Activity page; null when none) ' +
+            'subscription that needs a new login, with the command on the Runs page; null when none) ' +
             'and of each of last_pass.lines, one per stage, with warn true. The requirements line ' +
             'counts what the rules alone cut, not the postings cut at fetch or by a requirement triage answered; the funnel counts all, but ' +
-            'only of the postings its own passes stored, so do not subtract one from the other. ' +
+            'only of the postings its own runs stored, so do not subtract one from the other. ' +
             'generated_at is when this was read, not source freshness.',
         annotations: READ_ONLY,
     }, () => run(async () => {
@@ -362,7 +362,7 @@ function addReadTools(server: McpServer, writes: boolean) {
             loggedOutBackends(),
         ])
         const { lastPass: pass, lastFailure: failure } = activity
-        // As the Activity page calls it.
+        // As the Runs page calls it.
         const { problem, lines } = describePass(pass, Date.now(), failure, activity.passIntervalHours, activity.lastOk)
         return {
             state_counts: states,
@@ -406,7 +406,7 @@ function addReadTools(server: McpServer, writes: boolean) {
     }))
 
     server.registerTool('get_source_settings', {
-        description: 'Where a pass collects beyond the watchlist boards, and how often a pass runs: feeds_enabled (the ' +
+        description: 'Where a run collects beyond the watchlist boards, and how often one starts: feeds_enabled (the ' +
             'Simplify feed, a public listing stream), feed_categories (the categories a listing of it is kept in), ' +
             'browser_sources (whether boards whose source is browser are fetched) and pass_interval_hours. ' +
             '`operator_steps` is what the operator still has to do on the worker\'s machine for these settings to work: ' +
