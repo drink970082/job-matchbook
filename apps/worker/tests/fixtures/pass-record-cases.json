@@ -55,6 +55,7 @@
      "already_stored": 1,
      "boards_attempted": 4,
      "boards_failed": 2,
+     "boards_total": 4,
      "bodyless": 1,
      "closed_by_absence": 1,
      "closed_inactive": 1,
@@ -65,9 +66,17 @@
      "detail_failed": 1,
      "dropped_age": 1,
      "dropped_title": 1,
+     "dropped_title_examples": [
+      "Sales Manager"
+     ],
      "inactive": 1,
      "inserted": 9,
-     "listed": 15
+     "listed": 15,
+     "titled_within": {
+      "14": 11,
+      "30": 11,
+      "60": 11
+     }
     },
     "requirements": {
      "checked": 10,
@@ -93,6 +102,7 @@
      "given_up": 1,
      "kept": 4,
      "model": "jev-1",
+     "queued": 9,
      "spent_usd": "0.0126",
      "stopped": "limit",
      "waiting": 2
@@ -153,6 +163,7 @@
      "already_stored": 1,
      "boards_attempted": 4,
      "boards_failed": 2,
+     "boards_total": 4,
      "bodyless": 1,
      "closed_by_absence": 1,
      "closed_inactive": 1,
@@ -161,9 +172,17 @@
      "detail_failed": 1,
      "dropped_age": 1,
      "dropped_title": 1,
+     "dropped_title_examples": [
+      "Sales Manager"
+     ],
      "inactive": 1,
      "inserted": 9,
-     "listed": 15
+     "listed": 15,
+     "titled_within": {
+      "14": 11,
+      "30": 11,
+      "60": 11
+     }
     },
     "requirements": {
      "checked": 11,
@@ -231,6 +250,7 @@
      "already_stored": 1,
      "boards_attempted": 4,
      "boards_failed": 2,
+     "boards_total": 4,
      "bodyless": 1,
      "closed_by_absence": 1,
      "closed_inactive": 1,
@@ -241,9 +261,17 @@
      "detail_failed": 1,
      "dropped_age": 1,
      "dropped_title": 1,
+     "dropped_title_examples": [
+      "Sales Manager"
+     ],
      "inactive": 1,
      "inserted": 9,
-     "listed": 15
+     "listed": 15,
+     "titled_within": {
+      "14": 11,
+      "30": 11,
+      "60": 11
+     }
     },
     "requirements": {
      "checked": 9,

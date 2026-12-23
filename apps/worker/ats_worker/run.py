@@ -215,7 +215,8 @@ def run_once(*, db_path, settings: settings_mod.Settings | None = None,
         pipeline.run_fetch(conn, companies, list(scope.title_include), now=now,
                            fetch_fn=fetch_board, title_exclude=list(scope.title_exclude),
                            max_age_days=scope.max_age_days, candidate=gate_candidate,
-                           profile_version=version, counts=fetch_counts, lists=lists)
+                           profile_version=version, counts=fetch_counts, lists=lists,
+                           progress=lambda: record("fetch", fetch_counts))
         record("fetch", fetch_counts)
 
         # Discovery feeds: broad listing streams resolved back to boards. Runs
@@ -289,12 +290,16 @@ def run_once(*, db_path, settings: settings_mod.Settings | None = None,
         # never the pass record.
         env = settings_mod.provider_env(provider, _read_secrets(conn))
         logins: dict[str, bool] = {}
+
+        def judging(tally) -> None:     # so that the web can show how far the stage is
+            record("triage", tally)
+
         try:
             if provider.backend == settings_mod.OPENROUTER_NATIVE:
                 triaged = _run_triage(
                     conn, prof, key=env.get("OPENROUTER_API_KEY", ""), limit=st.triage_limit, now=now,
                     max_usd=(Decimal("Infinity") if st.triage_spend_cap_usd is None
-                             else st.triage_spend_cap_usd))
+                             else st.triage_spend_cap_usd), progress=judging)
             else:
                 extract = _watch_login(make_extractor(
                     provider.backend, env=env, http=requests, model=provider.model,
@@ -302,7 +307,8 @@ def run_once(*, db_path, settings: settings_mod.Settings | None = None,
                 triaged = _run_triage_extract(
                     conn, prof, extract=extract, limit=st.triage_limit, now=now,
                     model=f"extract:{triage.EXTRACT_PROMPT_VERSION}:{provider.backend}:"
-                          f"{provider.model}:{provider.effort}:jd{triage.MAX_DESCRIPTION_CHARS}")
+                          f"{provider.model}:{provider.effort}:jd{triage.MAX_DESCRIPTION_CHARS}",
+                    progress=judging)
             record("triage", _waiting(conn, triaged))
         except Exception:
             _capture_quota(db_path, provider.backend, logins.get(provider.backend))
@@ -353,7 +359,8 @@ def _waiting(conn, tally: dict) -> dict:
     return {**tally, "waiting": db.count_waiting(conn)}
 
 
-def _run_triage(conn, prof, *, key: str, limit: int | None, max_usd: Decimal, now: str) -> dict:
+def _run_triage(conn, prof, *, key: str, limit: int | None, max_usd: Decimal, now: str,
+                progress=None) -> dict:
     """Wire the real OpenRouter transport into pipeline.run_triage. A missing key or an
     unreachable model endpoint skips the stage loudly; fetch and requirements already ran.
     Returns the stage tally for the pass record, or {"skipped": <closed reason>}."""
@@ -375,14 +382,15 @@ def _run_triage(conn, prof, *, key: str, limit: int | None, max_usd: Decimal, no
         return {"skipped": provider_failure_category(exc)}
     tally = pipeline.run_triage(
         conn, now=now, model=resolved, limit=limit, max_usd=max_usd, clock=_now,
-        profile_version=prof.version,
+        profile_version=prof.version, progress=progress,
         candidate=prof.requirements_candidate(),
         triage_fn=lambda posting: triage.judge(posting, inputs=inputs, post=client.post,
                                                resolved_model=resolved))
     return {**tally, "model": resolved}
 
 
-def _run_triage_extract(conn, prof, *, extract, limit: int | None, model: str, now: str) -> dict:
+def _run_triage_extract(conn, prof, *, extract, limit: int | None, model: str, now: str,
+                        progress=None) -> dict:
     """`extract`: the questions to a language model. `model` names the
     backend, model and effort and is recorded on each verdict (provenance, never compared).
     The seam reports no cost: the triage limit is the only cap (unset = none)."""
@@ -394,7 +402,7 @@ def _run_triage_extract(conn, prof, *, extract, limit: int | None, model: str, n
     print(f"[triage] backend {model} (no cost reported, the triage limit caps postings)")
     tally = pipeline.run_triage(
         conn, now=now, model=model, limit=limit, max_usd=Decimal("Infinity"), clock=_now,
-        profile_version=prof.version,
+        profile_version=prof.version, progress=progress,
         candidate=prof.requirements_candidate(),
         triage_fn=lambda posting: triage.judge_extract(posting, inputs=inputs, extract=extract))
     return {**tally, "model": model}

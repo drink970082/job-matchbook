@@ -728,7 +728,8 @@ def test_run_fetch_counts_every_drop_by_cause(tmp_path):
         candidate={"locations": ["Remote"]}, counts=counts)
     assert inserted == 2   # ok + the location discard
     assert counts == {
-        "boards_attempted": 2, "boards_failed": 1, "listed": 5, "dropped_title": 1,
+        "boards_total": 2, "boards_attempted": 2, "boards_failed": 1, "listed": 5, "dropped_title": 1,
+        "titled_within": {"14": 3, "30": 3, "60": 3}, "dropped_title_examples": ["Sales Manager"],
         "dropped_age": 1, "cut": 1, "cut_by_reason": {"location": 1},
         "bodyless": 1, "detail_failed": 0, "inactive": 0, "already_stored": 0,
         "closed_by_absence": 0, "closed_inactive": 0, "inserted": 2,
@@ -743,6 +744,44 @@ def test_run_fetch_counts_every_drop_by_cause(tmp_path):
         assert c["listed"] == sum(c[k] for k in (
             "dropped_title", "dropped_age", "bodyless", "detail_failed", "inactive",
             "already_stored", "inserted"))
+
+
+def test_titled_within_counts_each_listing_once_whatever_the_age_limit(tmp_path):
+    # The setup page offers 14, 30 and 60 days from the one fetch, made under any of them.
+    ages = {"d1": "2026-06-30", "d20": "2026-06-11", "d50": "2026-05-12", "d90": "2026-04-02", "undated": None}
+    listing = [make_posting(i, posted_at=at) for i, at in ages.items()] + [make_posting("t", job_title="Chef")]
+
+    def stubs_first(source, slug, name, *, keep, **_):
+        return [dict(p) for p in listing if keep(p) == "hydrate"]
+
+    for source, fetch_fn in (("greenhouse", lambda *a, **_: [dict(p) for p in listing]),
+                             ("smartrecruiters", stubs_first)):
+        for limit in (14, 60, 0):
+            conn = db.connect(bootstrap_db(tmp_path / f"{source}{limit}.db"))
+            counts: dict = {}
+            pipeline.run_fetch(conn, [{"source": source, "slug": "a", "name": "A"}], ["engineer"],
+                               now="2026-07-01T00:00:00.000Z", fetch_fn=fetch_fn, max_age_days=limit, counts=counts)
+            conn.close()
+            assert counts["titled_within"] == {"14": 2, "30": 3, "60": 4}, (source, limit)
+            assert counts["dropped_title_examples"] == ["Chef"]
+
+
+def test_run_fetch_reports_after_each_board_and_a_failed_one_leaves_nothing_behind(tmp_path):
+    conn = db.connect(bootstrap_db(tmp_path / "a.db"))
+    counts: dict = {}
+    seen = []
+
+    def fetch_fn(source, slug, name, *, keep, **_):
+        keep(make_posting(slug, job_title=f"Chef {slug}"))
+        if slug == "down":
+            raise RuntimeError("board is down")
+        return []
+
+    pipeline.run_fetch(conn, [{"source": "smartrecruiters", "slug": s, "name": s} for s in ("a", "down", "b")],
+                       ["engineer"], now=NOW, fetch_fn=fetch_fn, counts=counts,
+                       progress=lambda: seen.append((counts["boards_attempted"], counts["boards_total"])))
+    assert seen == [(1, 3), (2, 3), (3, 3)]
+    assert counts["dropped_title_examples"] == ["Chef a", "Chef b"]
 
 
 def test_a_board_that_fails_after_gating_stubs_leaves_no_partial_tally(tmp_path):
