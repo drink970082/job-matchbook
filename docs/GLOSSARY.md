@@ -6,7 +6,9 @@ it, or list it under "Not yet renamed" with the issue that will.
 
 ## Collection
 
-- **source**: where postings come from. A watchlist board or a feed.
+- **source**: where postings come from. A watchlist board or a feed. A posting an AI client
+  added (`add_posting`) from a URL on no board we read has the source `client`: no source lists
+  it, so nothing closes it. One whose URL names its board has that board's source.
 - **watchlist**: the boards the user chose. One board per row.
 - **board**: one company's job listing on one platform.
 - **adapter**: the code that reads one platform.

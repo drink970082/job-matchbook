@@ -74,9 +74,9 @@ test('the maximum required years is set, kept by other edits, 0 and unset apart,
 test('restating the stored values is a no-op (the same compact JSON bytes)', async () => {
     await prisma.$executeRawUnsafe(
         "INSERT INTO candidate_profile (id, work_authorization, locations, exclude_internships, education, experience, version, actor, updated_at) " +
-        `VALUES (1, 'needs visa sponsorship', '["remote","Zürich"]', 1, '[{"degree":"master''s","field":""}]', ` +
+        `VALUES (1, 'needs visa sponsorship', '["remote","Åland Islands"]', 1, '[{"degree":"master''s","field":""}]', ` +
         `'[{"title":"SWE","company":"A","years":2}]', 1, 'config', '2026-11-18T00:00:00Z')`)
-    const { data } = await put({ work_authorization: 'Needs Visa Sponsorship', locations: ['remote', 'Zürich'],
+    const { data } = await put({ work_authorization: 'Needs Visa Sponsorship', locations: ['remote', 'Åland Islands'],
         exclude_internships: true, education: [{ degree: "master's", field: '' }],
         experience: [{ title: 'SWE', company: 'A', years: 2 }] })
     expect([data.unchanged, data.version, data.changed_at]).toEqual([true, 1, null])

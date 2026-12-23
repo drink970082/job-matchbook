@@ -4,7 +4,10 @@ import { STATUSES } from '@/lib/constants'
 import { MAX_SALARY, MIN_SALARY, SECURITY_CLEARANCES, WORK_AUTHORIZATIONS } from '@/lib/candidate-profile'
 import { todayISO } from '@/lib/utils'
 import { addApplication, appendApplicationNotes, updateApplicationStatus } from '@/lib/application-actions'
-import { clearOverride, markJobApplied, setOverride } from '@/lib/job-actions'
+import { clearOverride, getJobPosting, markJobApplied, setOverride } from '@/lib/job-actions'
+import { addPosting } from '@/lib/mcp/add-posting'
+import { prisma } from '@/lib/db'
+import { postingView } from '@/lib/mcp/posting-view'
 import { linkApplication } from '@/lib/link-actions'
 import { setCandidateProfile } from '@/lib/profile-actions'
 import { saveSourceSettings } from '@/lib/source-settings-actions'
@@ -131,6 +134,38 @@ export function addWriteTools(server: McpServer) {
         return { job_id, [decision === 'clear' ? 'cleared' : 'override']: row, state: result.success ? result.state : null }
     }))
 
+    server.registerTool('add_posting', {
+        description: 'Store one posting you found outside the operator\'s sources (a web search, a link they gave), only ' +
+            'when the operator asks. Give its own job page `url`, the company, the title and the full `description` text the ' +
+            'page states: nothing is fetched, and the text is judged as given. The title lists and the maximum age do not ' +
+            'apply. The requirements and triage stages do, as for every posting: it is in_progress until triage judges it, ' +
+            'then kept or cut with its reason. A posting already stored under its board\'s id, or with that URL and the same ' +
+            'title, is not stored again: the answer is that one (`added` false), unchanged whatever its state, closed or cut ' +
+            'included, with its application if any, and cut_reason is ignored (override_job changes its decision). A URL on ' +
+            'no board the product reads gives source `client` and source_lifecycle.source_read false: nothing closes it, so ' +
+            'check its job_url before recommending it. A URL that names a page of several postings is refused. Audited in web.',
+        inputSchema: {
+            url: z.string().min(1).max(2000).describe('The posting\'s own page, http(s).'),
+            company_name: z.string().min(1).max(300),
+            job_title: z.string().min(1).max(300),
+            description: z.string().min(1).max(100_000).describe('The full posting text, as the page states it.'),
+            location: z.string().max(300).optional(),
+            posted_at: date.optional().describe('The date the page gives for the posting, if it gives one.'),
+            cut_reason: z.string().max(500).optional().describe('Only when the operator said they do not want it: ' +
+                "stores their cut with this reason, as override_job(N, 'cut'). Ignored for a posting already stored."),
+        },
+        annotations: WRITE,
+    }, (a) => write(async () => {
+        const { added, id: jobId, matched_by } = data(await addPosting(a))
+        const posting = await getJobPosting(jobId)
+        if (!posting) throw new ToolInputError(`job ${jobId} was not found`)
+        const application = posting.application_id == null ? null : await prisma.applications.findUnique({
+            where: { id: posting.application_id },
+            select: { id: true, company_name: true, job_title: true, status: true, date_applied: true },
+        })
+        return { added, matched_by, job: postingView(posting), application }
+    }))
+
     server.registerTool('set_candidate_profile', {
         description: 'Update the candidate profile, only as the operator states it. Omitted fields ' +
             'keep their stored value; a list replaces the whole list. A change bumps the version and ' +
@@ -143,9 +178,13 @@ export function addWriteTools(server: McpServer) {
                 'one of these (case-insensitive); [] keeps every title. Applies to postings fetched from now on.'),
             title_exclude: words(100, 100).optional().describe('Drop a posting whose title has one of these words.'),
             max_age_days: z.number().int().min(0).max(3650).optional().describe('Drop postings older than this at fetch; 0 = off.'),
-            locations: words(50, 100).optional().describe("Where the operator can work, e.g. ['USA', 'remote']. " +
-                'The check works by country: a state or city counts as its whole country, or as none when it is ' +
-                'ambiguous. Replaces the whole list; [] stops checking location.'),
+            locations: words(50, 100).optional().describe("Where the operator can work, e.g. ['USA', 'Massachusetts', " +
+                "'remote']. Each entry is a country (its name, ISO code or a common alias such as 'UK'), a region of " +
+                "countries ('North America', 'Americas') or a US state (its name or two-letter code; a two-letter code is " +
+                "always a US state, so 'CA' is California). A country keeps postings anywhere in it, a state only postings " +
+                "in that state; a US posting that names no state is kept. 'remote' also keeps a remote posting that names " +
+                "no place outside the list. A city or an area ('Boston', 'Bay Area') is refused, by name: ask the " +
+                'operator for the state or country. Replaces the whole list; [] stops checking location.'),
             work_authorization: z.enum(['', ...WORK_AUTHORIZATIONS]).optional(),
             security_clearance: z.enum(['', ...SECURITY_CLEARANCES]).optional()
                 .describe("The highest clearance the operator holds. 'none' cuts postings that require one; " +
@@ -222,7 +261,7 @@ export function addWriteTools(server: McpServer) {
             name: z.string().min(1).max(300),
             url: z.string().max(2000).optional().describe("The company's careers or job URL; the web resolves it to a board."),
             source: z.string().max(40).optional().describe('Known ATS board, e.g. greenhouse, lever, ashby, workday.'),
-            slug: z.string().max(300).optional().describe('Board identifier from the careers URL; for phenom "{host}/{domain}".'),
+            slug: z.string().max(300).optional().describe('Board identifier from the careers URL; for phenom "{host}/{domain}", for oracle "{host}/{site}".'),
             add_anyway: z.boolean().optional().describe('Add a board whose check was refused or got no answer in the last hour. ' +
                 'Only when the operator says so, after you told them the reason; never on your own. With no such check, ' +
                 'the board is checked as usual. No effect on a board guessed from a careers page: that one must pass.'),

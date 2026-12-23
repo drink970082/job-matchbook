@@ -1,0 +1,16 @@
+Suggest companies for Job Matchbook to watch: it fetches the job boards of the companies I
+choose. If you have the tools, read my profile with get_candidate_profile and the boards
+already watched with list_sources. If you do not, ask me for my target roles, the other work
+I am open to, the countries I will work in, and whether I need visa sponsorship.
+Propose 20 to 40 companies in three groups: close fit, worth a look, long shot. For each,
+give one line on why, and the careers page you found. Leave out the boards already watched.
+If I need sponsorship, mark only a company with a public record of sponsoring, and name that
+source. Never say that a company sponsors.
+Never guess a board address: give only a careers page you found. Say when you are not sure
+that a company or its page is real.
+Wait for me to edit the list. Then, if you have the tool add_source, add each company I
+kept, one at a time: each add reads the board once first, which can take up to 40 seconds.
+Tell me for each one: added, already watched, or refused with the reason. List the sites
+that need a custom recipe. If you do not have the tool, print the careers URLs one per line,
+for me to paste under "Add several boards" in Sources.
+Each board adds requests to every pass, so keep only the companies I want.

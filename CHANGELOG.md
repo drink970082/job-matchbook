@@ -21,6 +21,50 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
   41, none of the 13 others. The default local model stays `qwen3.5:4b`: `qwen3.5:9b`, `qwen3:8b`
   and `gemma3:4b`, measured the same way, each cut wrongly or missed more refusals. New results
   carry `requirements-v4`; stored ones are not checked again.
+- **A release publishes images on GHCR; an install from one needs no build (#575)**: this
+  supersedes v2.0.0's "the release target is a clone, not a published image". A version tag on
+  `main` pushes `ghcr.io/drink970082/job-matchbook-web`, `-worker` and `-worker-browser`
+  (linux/amd64 and linux/arm64; arm64 is built, not tested) under the version, moves `latest`
+  only for the highest release tag, and creates the release with two assets: a
+  `docker-compose.yml` generated from the repository's that pulls those images and builds
+  nothing, and `env.example`. Only the workflow's own token is used. In a clone,
+  `docker-compose.yml` still builds, as before. The `schema` service now runs the web image,
+  which carries the Prisma CLI, and has no profile: it runs before web and the worker on every
+  `up`, and a refused push now also keeps the web from being recreated (`docker compose logs
+  schema`; containers started before keep running). When it fails on a `db/` its user cannot
+  write, its log says why (owned by root: chown it; another UID: set `HOST_UID`/`HOST_GID`). The containers run as `HOST_UID`/`HOST_GID` at
+  run time (`user:`). CI's new `Install` job plants every private file in the build contexts,
+  checks that no image holds one, starts the stack from the generated compose file and an `.env`
+  alone, and reaches the web and an MCP reply. **Upgrade**: nothing to do; `docker compose up
+  -d --build` from a clone works as before.
+- **A location entry is a country or a US state, matched as typed (#569)**: a US state (`Massachusetts`,
+  `MA`) keeps only postings in that state, not the whole US; a US posting that names no state is
+  kept with no verdict. The web and MCP `set_candidate_profile` refuse a city or an area (`Boston`,
+  `Bay Area`), naming it. One stored before is still read as before and may stay while other fields
+  are saved; Settings and `get_candidate_profile` (`locations_to_replace`) name it until it is
+  replaced. A posting already evaluated keeps its verdict.
+- **An AI client can store one posting it found (#570, X5)**: the MCP write tool `add_posting`
+  takes a posting's URL, company, title and the text the client read (nothing is fetched) and
+  stores it in progress, so both stages judge it like any other; `cut_reason` records the
+  operator's cut with it. A job URL on greenhouse, lever, ashby, smartrecruiters, workable or oracle
+  is stored under that board's id, so the board or the feed meets the same row later and closes it
+  as its own; any other URL has the source `client`, which nothing closes, keyed by its whole query.
+  A posting already stored with that id, or with that URL and title, is returned with its state and
+  application, unchanged. The Jobs page and
+  `source_lifecycle` say it was added by an AI client. Schema: `job_postings.added_by`, additive
+  (`make db-push`).
+- **Follow a company on Oracle Recruiting Cloud (#581)**: `oracle` is a watchlist source. Paste a
+  career site's address (`{host}/hcmUI/CandidateExperience/{lang}/sites/{site}`, any page of it) in
+  the web or give it to MCP `add_source`; the board check reads one entry of its list. Each pass
+  reads the public list 100 at a time, newest first, judges the list's title, location and posted
+  date before the one detail call a posting costs, and counts a posting absent only from a list
+  whose ids add up to the total every page stated. A posting the feed found is the same row.
+- **A text that suggests companies to watch, and several boards in one add (#585)**: Settings has
+  "Suggest companies to watch", which has the AI client propose companies from the profile with their
+  careers pages, claim sponsorship only from a public record, guess no address, and add the ones the
+  user keeps. Sources takes up to 40 careers URLs at once, one per line: each is checked and added as
+  a single add, in turn, and every line gets its result. A check no worker answers, or Cancel, stops
+  the run and leaves the remaining lines in the form.
 - **A Workday board walled past its first page is read on in the browser (#580)**: with browser
   sources on, a bot wall on a later list page or on a detail call no longer ends the board after
   the postings plain HTTP read. The rest is read through the career page from that request on.

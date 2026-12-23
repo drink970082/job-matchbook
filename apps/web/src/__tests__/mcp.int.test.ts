@@ -376,8 +376,8 @@ test('a posting has exactly these fields in every tool that returns one (#480)',
     const posting = (await call('get_job', { job_id: job.id })).data
     expect(Object.keys(posting).sort()).toEqual(fields)
     expect(Object.keys((await call('list_jobs')).data.items[0]).sort()).toEqual(fields)
-    expect(Object.keys(posting.source_lifecycle).sort()).toEqual(['last_check_attempted_at', 'last_check_error_category',
-        'last_check_outcome', 'last_checked_at', 'last_seen_at', 'state'])
+    expect(Object.keys(posting.source_lifecycle).sort()).toEqual(['added_by_client_at', 'last_check_attempted_at',
+        'last_check_error_category', 'last_check_outcome', 'last_checked_at', 'last_seen_at', 'source_read', 'state'])
     expect(Object.keys(posting.applied_match).sort()).toEqual(
         ['application_url', 'company_name', 'date_applied', 'id', 'job_title', 'match', 'status'])
     const [{ suggestions }] = (await call('suggest_application_links')).data.applications
@@ -497,12 +497,15 @@ test('sources, profile, setup status and link suggestions read through the web a
     expect(sources.sources[1].posted_dates).toBe(false)     // its recipe maps none
     expect(Object.keys(health).concat('posted_dates').filter((k) => !about.includes(k))).toEqual([])
 
-    expect((await call('get_candidate_profile')).data).toEqual({ candidate_profile: null })
+    expect((await call('get_candidate_profile')).data).toEqual({ candidate_profile: null, locations_to_replace: [] })
     await prisma.candidate_profile.create({ data: { id: 1, max_required_years: 0, actor: 'web', updated_at: 'x' } })
     expect((await call('get_candidate_profile')).data.candidate_profile.max_required_years).toBe(0)
     const setup = (await call('get_setup_status')).data
     expect(setup.complete).toBe(false)
     expect(setup.steps).toMatchObject({ sources: true, requirements: false })
+    // A city stored before #569 is named until it is replaced (#569); passes read it as before.
+    await prisma.candidate_profile.update({ where: { id: 1 }, data: { locations: '["Boston","USA","remote"]' } })
+    expect((await call('get_candidate_profile')).data.locations_to_replace).toEqual(['Boston'])
 
     await prisma.applications.create({ data: makeApplication({ application_url: 'https://apply.test/a?token=apptok' }) })
     await prisma.job_postings.create({ data: makeJobPosting({ job_url: 'https://jobs.test/1?sig=jobsig' }) })

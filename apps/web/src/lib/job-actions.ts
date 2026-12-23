@@ -9,6 +9,7 @@ import { sourceLifecycleSummary } from '@/lib/source-lifecycle'
 import { checkedActor, likeLiteral } from '@/lib/action-helpers'
 import { checkedDate, createApplication, duplicateError, findDuplicate, unlinkedApplications, CATEGORY_FALLBACK } from '@/lib/application-rules'
 import { bestApplication } from '@/lib/application-match'
+import { MAX_OVERRIDE_REASON, postingState, writeOverride, type OverrideRow, type OverrideValue } from '@/lib/override-write'
 import { POSTING_STATES, STATE_SQL } from '@/lib/posting-state.mjs'
 import { postingReason } from '@/lib/posting-reason'
 
@@ -76,7 +77,7 @@ const PROFILE_VERSION_SQL = `CASE WHEN j.state='complete' THEN j.profile_version
 const POSTING_COLUMNS = [
     'id', 'source', 'external_id', 'company_slug', 'company_name', 'job_title', 'location',
     'job_url', 'description', 'verdict', 'verdict_at', 'application_id',
-    'created_at', 'posted_at', 'source_state', 'source_last_seen_at',
+    'created_at', 'posted_at', 'added_by', 'source_state', 'source_last_seen_at',
     'source_absent_count', 'source_last_check_attempted_at', 'source_last_checked_at',
     'source_last_check_outcome', 'source_last_check_error_category',
 ] as const satisfies readonly (keyof Prisma.job_postingsGetPayload<{}>)[]
@@ -275,35 +276,6 @@ export async function markJobApplied(id: number, category: string | undefined, a
 // is in after the write, read in the same transaction: a closed or applied posting keeps its
 // place whatever its override says (null: it has an application). `change` is the write's
 // audit row, which undoOverride takes back.
-
-const MAX_OVERRIDE_REASON = 500
-
-async function postingState(tx: Prisma.TransactionClient, jobId: number): Promise<PostingState | null> {
-    const [row] = await tx.$queryRaw<Array<{ state: PostingState | null }>>(Prisma.sql`
-        SELECT (${Prisma.raw(STATE_SQL)}) AS state ${Prisma.raw(FROM_SQL)} WHERE p.id = ${jobId}
-    `)
-    return row?.state ?? null
-}
-
-type OverrideRow = Prisma.overridesGetPayload<{}>
-type OverrideValue = Pick<OverrideRow, 'decision' | 'reason' | 'actor'> & { created_at?: string }
-
-// Put `next` (null: no override) in the place of `before`, audited as written by `actor`.
-async function writeOverride(tx: Prisma.TransactionClient, jobId: number, before: OverrideRow | null,
-    next: OverrideValue | null, actor: Actor) {
-    const at = new Date().toISOString()
-    const where = { job_posting_id: jobId }
-    const fields = next && { decision: next.decision, reason: next.reason ?? null, actor: next.actor, created_at: next.created_at ?? at }
-    const row = fields
-        ? await tx.overrides.upsert({ where, create: { ...where, ...fields }, update: fields })
-        : await tx.overrides.delete({ where })
-    const { id: change } = await tx.audit_log.create({ data: {
-        at, actor, action: !fields ? 'remove' : before ? 'update' : 'add',
-        entity: 'overrides', entity_id: jobId,
-        payload: JSON.stringify(fields && before ? { before, after: row } : row),
-    } })
-    return { success: true as const, data: row, state: await postingState(tx, jobId), change }
-}
 
 export async function setOverride(jobId: number, decision: string, reason: string | undefined, actor: Actor = 'web') {
     if (decision !== 'kept' && decision !== 'cut') return { success: false as const, error: 'decision must be kept or cut' }
