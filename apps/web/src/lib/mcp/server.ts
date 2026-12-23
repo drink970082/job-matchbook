@@ -52,7 +52,7 @@ const INSTRUCTIONS =
     "listed it: check the job_url before recommending one not seen recently. kept means nothing the posting states failed one of the operator's " +
     'requirements (for example sponsorship, location, degree, clearance; one the ' +
     'posting does not mention is not a cut, so not confirmed either) and triage did not cut it ' +
-    'against their preferences (triage_given_up: triage never judged it; requirements_given_up: no model check), or the ' +
+    'against their preferences (triage_given_up: triage never judged it; requirements_given_up: its requirements were not all checked), or the ' +
     'operator rescued it (reason by human); how well it fits beyond that is for you to judge. ' +
     'list_jobs pages kept by default, and list_jobs(state=cut) every cut ' +
     'with its reason (by requirements, triage or human, and the codes and text). The product never ' +
@@ -130,7 +130,7 @@ function addReadTools(server: McpServer) {
             'day it was first stored (never ranked). ' +
             'The default, kept, is the remaining set: not known to be closed, not applied to, not cut, ' +
             "so nothing it states failed the operator's requirements and triage did not cut it " +
-            '(triage_given_up: never judged; requirements_given_up: no model checked its requirements), or the operator rescued it. source_lifecycle.last_seen_at is when its source last listed it, and ' +
+            '(triage_given_up: never judged; requirements_given_up: its requirements were not all checked), or the operator rescued it. source_lifecycle.last_seen_at is when its source last listed it, and ' +
             'last_checked_at when a check of its own page last gave a clear answer, or when its source had stopped ' +
             'listing it and it was closed: check the job_url before ' +
             'recommending one with neither recently. ' +
@@ -294,7 +294,7 @@ function addReadTools(server: McpServer) {
             '(what they have to act on, a skipped stage included; null when none), of login_problem (a ' +
             'subscription that needs a new login, with the command on the Activity page; null when none) ' +
             'and of each of last_pass.lines, one per stage, with warn true. The requirements line ' +
-            'leaves out the postings the requirements cut at fetch; the funnel counts both, but ' +
+            'counts what the rules alone cut, not the postings cut at fetch or by a requirement triage answered; the funnel counts all, but ' +
             'only of the postings its own passes stored, so do not subtract one from the other. ' +
             'generated_at is when this was read, not source freshness.',
         annotations: READ_ONLY,
@@ -328,7 +328,7 @@ function addReadTools(server: McpServer) {
     server.registerTool('get_setup_status', {
         description: 'What this install still needs before the worker evaluates postings for the operator ' +
             '(`steps`, `complete`). Until the operator confirms the profile in the web setup ' +
-            'checklist no requirements or triage call runs; `intake` is what to walk them through ' +
+            'checklist no triage call runs; `intake` is what to walk them through ' +
             'first: the intake funnel, whose latest_pass has the drops by title and age, and in_progress, ' +
             'every posting let through so far; `wouldCut` what the current profile would cut. `profileVersion` is ' +
             'the stored version the steps were read from (null until one is set). No MCP tool confirms.',

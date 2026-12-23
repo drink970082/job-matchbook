@@ -76,7 +76,7 @@ describe('saving the provider settings', () => {
             provider_base_url: 'https://old.example/v1' } as any)
         db.runtime_secrets.deleteMany.mockResolvedValue({ count: 1 })
         const out = await saveProviderSettings(SAVED)
-        expect(out).toEqual({ success: true, data: { unchanged: false, keysCleared: ['api'] } })
+        expect(out).toEqual({ success: true, data: { unchanged: false, keyCleared: true } })
         expect(db.runtime_secrets.deleteMany).toHaveBeenCalledWith({ where: { name: 'api', NOT: { base_url: 'https://new.example/v1' } } })
         expect(db.$transaction).toHaveBeenCalledTimes(1)
         expect(audits().map((a: any) => [a.entity, a.action])).toEqual([['runtime_settings', 'update'], ['runtime_secrets', 'remove']])
@@ -85,25 +85,23 @@ describe('saving the provider settings', () => {
 
     it('stores NULL for a cleared cap, and refuses an invalid combination without writing', async () => {
         db.runtime_settings.findUnique.mockResolvedValue(null)
-        await saveProviderSettings({ provider_backend: 'codex', requirements_call_cap: '', triage_limit: '300' })
+        await saveProviderSettings({ provider_backend: 'openrouter-native', triage_limit: '300', triage_spend_cap_usd: '' })
         const upsert = db.runtime_settings.upsert.mock.calls[0][0]
-        expect(upsert.create).toMatchObject({ id: 1, provider_backend: 'codex', requirements_call_cap: null, triage_limit: 300 })
+        expect(upsert.create).toMatchObject({ id: 1, provider_backend: 'openrouter-native', triage_limit: 300, triage_spend_cap_usd: null })
         expect(audits()[0]).toMatchObject({ entity: 'runtime_settings', action: 'add' })
 
         mockReset(db)
         expect(await saveProviderSettings({ provider_backend: 'codex', triage_spend_cap_usd: 0.1 }))
             .toEqual({ success: false, error: expect.stringMatching(/^triage_spend_cap_usd:/) })
-        expect(await saveProviderSettings({ requirements_backend: 'codex' }))
+        expect(await saveProviderSettings({ triage_limit: 5 }))
             .toEqual({ success: false, error: expect.stringMatching(/^provider:/) })
         expect(db.runtime_settings.upsert).not.toHaveBeenCalled()
     })
 
     it('a save that changes nothing writes nothing', async () => {
-        db.runtime_settings.findUnique.mockResolvedValue({ ...Object.fromEntries(
-            ['provider', 'requirements', 'triage'].flatMap((p) => ['backend', 'base_url', 'model', 'effort'].map((f) => [`${p}_${f}`, null]))),
-            requirements_call_cap: null, requirements_workers: null, triage_limit: null, triage_spend_cap_usd: null,
-            provider_backend: 'codex' } as any)
-        expect(await saveProviderSettings({ provider_backend: 'codex' })).toEqual({ success: true, data: { unchanged: true, keysCleared: [] } })
+        db.runtime_settings.findUnique.mockResolvedValue({ provider_backend: 'codex', provider_base_url: null,
+            provider_model: null, provider_effort: null, triage_limit: null, triage_spend_cap_usd: null } as any)
+        expect(await saveProviderSettings({ provider_backend: 'codex' })).toEqual({ success: true, data: { unchanged: true, keyCleared: false } })
         expect(db.runtime_settings.upsert).not.toHaveBeenCalled()
         expect(db.audit_log.create).not.toHaveBeenCalled()
     })
@@ -113,15 +111,15 @@ describe('test connection: the web asks, the worker answers', () => {
     it('a request is one row; its answer passes through only the closed fields', async () => {
         db.connection_tests.create.mockResolvedValue({ id: 7 } as any)
         expect(await requestConnectionTest()).toEqual({ id: 7 })
-        db.connection_tests.findUnique.mockResolvedValue({ requested_at: 'x', finished_at: 'y', result_json: JSON.stringify([
-            { stage: 'requirements', backend: 'api', model: 'm', ok: false, category: 'provider_auth', extra: 'Bearer sk-x' }]) } as any)
-        expect(await getConnectionTest(7)).toEqual({ finished: true, claimed: true, results: [
-            { stage: 'requirements', backend: 'api', model: 'm', ok: false, category: 'provider_auth', setting: null }] })
+        db.connection_tests.findUnique.mockResolvedValue({ requested_at: 'x', finished_at: 'y', result_json: JSON.stringify(
+            { backend: 'api', model: 'm', ok: false, category: 'provider_auth', extra: 'Bearer sk-x' }) } as any)
+        expect(await getConnectionTest(7)).toEqual({ finished: true, claimed: true, result:
+            { backend: 'api', model: 'm', ok: false, category: 'provider_auth', setting: null } })
         db.connection_tests.findUnique.mockResolvedValue({ requested_at: 'x', finished_at: null, result_json: null } as any)
-        expect(await getConnectionTest(7)).toEqual({ finished: false, claimed: false, results: null })
-        // Claimed, no result yet: the worker is still calling the providers.
+        expect(await getConnectionTest(7)).toEqual({ finished: false, claimed: false, result: null })
+        // Claimed, no result yet: the worker is still calling the provider.
         db.connection_tests.findUnique.mockResolvedValue({ requested_at: 'x', finished_at: 'y', result_json: null } as any)
-        expect(await getConnectionTest(7)).toEqual({ finished: false, claimed: true, results: null })
+        expect(await getConnectionTest(7)).toEqual({ finished: false, claimed: true, result: null })
     })
 })
 

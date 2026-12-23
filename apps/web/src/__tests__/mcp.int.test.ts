@@ -476,7 +476,7 @@ test('get_source_settings gives the four source settings, with the defaults, and
         browser_sources: false, pass_interval_hours: 24 }, operator_steps: [] }
     expect((await call('get_source_settings')).data).toEqual(fresh)
     await prisma.runtime_settings.create({ data: { id: 1, provider_backend: 'api', provider_base_url: 'https://llm.test/v1',
-        requirements_call_cap: 7, updated_at: 'x' } })
+        triage_limit: 7, updated_at: 'x' } })
     await prisma.runtime_secrets.create({ data: { name: 'api', value: 's3cret', base_url: 'https://llm.test/v1', updated_at: 'x' } })
     expect((await call('get_source_settings')).data).toEqual(fresh)
 })
@@ -556,7 +556,7 @@ test('get_ats_overview gives the problem and the stage lines the Activity page s
     // A pass that judged nothing for want of a key is `ok`: the problem and its line say so.
     await pass(30, 'ok', { fetch: { boards_attempted: 2, boards_failed: 0, inserted: 3 }, feed: {},
         closures: { checked: 4, closed: 0, inconclusive: 4, walled: 1 },
-        requirements: { attempted: 3, passed: 2, cut: 1, unknown: 0, errors: 0, uncalled: 2, stopped: 'limit' },
+        requirements: { checked: 3, passed: 2, cut: 1, given_up: 0, cut_by_reason: { location: 1 } },
         triage: { skipped: 'no_api_key', waiting: 2 } })
     const skipped = (await call('get_ats_overview')).data.last_pass
     expect(skipped).toMatchObject({ status: 'ok', problem:
@@ -566,7 +566,7 @@ test('get_ats_overview gives the problem and the stage lines the Activity page s
         { stage: 'closures', warn: true, text: 'Closures: 0 closed of 4 re-checked, 4 inconclusive (a closed posting may still '
             + 'be shown as open); 1 not re-checked, their site is behind a bot wall' },
         { stage: 'requirements', warn: false,
-            text: 'Requirements: 3 checked (1 cut), 3 provider calls, 0 errors, 2 deferred, stopped: call cap' },
+            text: 'Requirements: 3 checked by the rules alone (1 cut)' },
         { stage: 'triage', warn: true, text: 'Triage: skipped (no_api_key: no OpenRouter key was stored; add one in Settings); 2 waiting' },
     ])
     expect(skipped).toMatchObject(await shown())

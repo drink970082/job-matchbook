@@ -4,19 +4,18 @@ from __future__ import annotations
 
 import re
 
-# Every category a requirements-stage failure can be stored or counted as. Names the cause so
+# Every category a failed call through `extract` can be stored or counted as. Names the cause so
 # an expired login or a stopped Ollama reads as such, never as raw text. `provider_error` is a
-# provider failure that names no cause; `requirements_error` is the stage's own failure (its
-# code raised or returned no result object), never the provider's.
+# provider failure that names no cause.
 PROVIDER_ERROR_CATEGORIES = frozenset({
-    "provider_error", "timeout", "executable_missing", "requirements_error",
+    "provider_error", "timeout", "executable_missing",
     "provider_auth", "provider_unreachable", "quota_exhausted",
 })
 
 # The failures that can be the posting's own request or answer, and so count an attempt when a
-# later call in the same pass answers (#471): no cause named, the stage's own code on this
-# posting, a call that ran out of time. An outage, a login or a quota failure never counts.
-OWN_FAILURE_CATEGORIES = frozenset({"provider_error", "requirements_error", "timeout"})
+# later posting in the same pass is judged (#471): no cause named, an answer to other questions, a
+# call that ran out of time. An outage, a login or a quota failure never counts.
+OWN_FAILURE_CATEGORIES = frozenset({"provider_error", "invalid_response", "timeout"})
 
 
 class ModelResponseError(RuntimeError):

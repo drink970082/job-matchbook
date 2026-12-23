@@ -71,64 +71,43 @@ def _stub_pass_record(monkeypatch):
     monkeypatch.setattr(run, "_read_secrets", lambda conn: {})
 
 
+def _no_collecting(monkeypatch):
+    for stage in ("run_fetch", "run_expire"):
+        monkeypatch.setattr(run.pipeline, stage, lambda *_a, **_k: 0)
+
+
 def test_run_once_defaults_codex_to_luna_medium(monkeypatch, tmp_path):
-    dbfile = bootstrap_confirmed_db(tmp_path / "codex-requirements.db")
+    dbfile = bootstrap_confirmed_db(tmp_path / "codex.db")
     captured = {}
-    extract = lambda *_args: {"requirements": {}}
-    monkeypatch.setattr(run.pipeline, "run_fetch", lambda *_args, **_kwargs: 0)
-    monkeypatch.setattr(run.pipeline, "run_expire", lambda *_args, **_kwargs: 0)
-    monkeypatch.setattr(run, "make_extractor", lambda *args, **kwargs: (
-        captured.update(make_extractor=(args, kwargs)) or extract))
-    monkeypatch.setattr(run.pipeline, "run_requirements", lambda *_args, **kwargs:
-                        captured.update(run_requirements=kwargs))
-
-    monkeypatch.setattr(run, "capture_usage", lambda path, backend, logged_in:
-                        captured.update(usage=(path, backend)) or True)
-
+    _no_collecting(monkeypatch)
+    monkeypatch.setattr(run, "make_extractor", lambda *_a, **kw: captured.update(built=kw) or (lambda *_: {}))
+    monkeypatch.setattr(run.pipeline, "run_requirements", lambda *_a, **kw: captured.update(requirements=kw))
+    monkeypatch.setattr(run, "_run_triage_extract", lambda *_a, **kw: captured.update(triage=kw) or {})
+    monkeypatch.setattr(run, "capture_usage", lambda path, backend, _l: captured.update(usage=(path, backend)))
     run_pass(dbfile, provider_backend="codex")
-
-    assert captured["make_extractor"][1]["model"] == "gpt-5.6-luna"
-    assert captured["make_extractor"][1]["effort"] == "medium"
-    assert captured["run_requirements"]["model"] == "gpt-5.6-luna"
-    assert captured["run_requirements"]["effort"] == "medium"
-    assert captured["run_requirements"]["limit"] is None   # no cap unless one is set (#252)
-    assert captured["run_requirements"]["requirements_workers"] == 1
-    assert captured["run_requirements"]["clock"] is run._now
+    assert (captured["built"]["model"], captured["built"]["effort"]) == ("gpt-5.6-luna", "medium")
+    assert captured["triage"]["limit"] is None   # no cap unless one is set (#252)
+    # The requirements stage is given nothing a model call would need.
+    assert set(captured["requirements"]) == {"now", "candidate", "profile_version"}
     assert captured["usage"] == (str(tmp_path / "quota.json"), "codex")
 
 
-@pytest.mark.parametrize("default,triage_backend,captured", [
-    ("codex", None, ["codex"]),                         # one provider for both: one capture
-    ("claude-code", None, ["claude-code"]),
-    ("codex", "claude-code", ["codex", "claude-code"]),
-    ("claude-code", "codex", ["claude-code", "codex"]),
-    ("codex", "openrouter-native", ["codex"]),
-    ("ollama", "codex", ["codex"]),
-    ("api", "claude-code", ["claude-code"]),
-    ("codex", "ollama", ["codex"]),
-    ("api", None, []), ("ollama", "openrouter-native", []),
-])
+@pytest.mark.parametrize("backend,captured", [
+    ("codex", True), ("claude-code", True), ("ollama", False), ("api", False), ("openrouter-native", False)])
 @pytest.mark.parametrize("skipped", [False, True])
-def test_quota_is_captured_once_for_each_subscription_the_pass_used(
-        default, triage_backend, captured, skipped, monkeypatch, tmp_path):
+def test_quota_is_captured_once_when_the_pass_used_a_subscription(
+        backend, captured, skipped, monkeypatch, tmp_path):
     dbfile = bootstrap_confirmed_db(tmp_path / "q.db")
     seen = []
-    monkeypatch.setattr(run.pipeline, "run_fetch", lambda *_a, **_k: 0)
-    monkeypatch.setattr(run.pipeline, "run_expire", lambda *_a, **_k: 0)
-    monkeypatch.setattr(run, "make_extractor", lambda *_a, **_k: None)
-    monkeypatch.setattr(run.pipeline, "run_requirements", lambda *_a, **_k: seen.append("requirements"))
+    _no_collecting(monkeypatch)
+    monkeypatch.setattr(run, "make_extractor", lambda *_a, **_k: lambda *_: {})
     for name in ("_run_triage", "_run_triage_extract"):
         monkeypatch.setattr(run, name, lambda *_a, **_k: seen.append("triage") or (
             {"skipped": "no_profile"} if skipped else {"attempted": 0}))
     monkeypatch.setattr(run, "capture_usage", lambda path, b, _l: seen.append((path, b)))
-    run_pass(dbfile, provider_backend=default, provider_model="m", triage_backend=triage_backend)
-    # Each after the last stage that uses it. A skipped triage stage used no provider.
-    quota = str(tmp_path / "quota.json")
-    shared = triage_backend is None
-    first = [(quota, default)] if default in captured else []
-    second = [(quota, b) for b in captured if b != default and not skipped]
-    assert seen == (["requirements", "triage", *first] if shared else
-                    ["requirements", *first, "triage", *second])
+    run_pass(dbfile, provider_backend=backend, provider_model="m")
+    # After the stage. A skipped triage stage used no provider.
+    assert seen == ["triage"] + ([(str(tmp_path / "quota.json"), backend)] if captured and not skipped else [])
 
 
 def _answered(*_a):
@@ -148,54 +127,45 @@ def _down(*_a):
 
 
 @pytest.mark.parametrize("backend", ["codex", "claude-code"])
-@pytest.mark.parametrize("stage", ["requirements", "triage"])
 @pytest.mark.parametrize("calls,logged_in", [
     ([], None), ([_down], None), ([_forbidden], None), ([_answered], True), ([_refused], False),
     ([_refused, _answered], True), ([_answered, _refused, _down], False),   # the last word
 ])
 def test_the_capture_learns_what_the_calls_said_about_the_login(
-        backend, stage, calls, logged_in, monkeypatch, tmp_path):
-    # The stages are replaced by ones that make these calls through the extractor they get.
+        backend, calls, logged_in, monkeypatch, tmp_path):
+    # Triage is replaced by one that makes these calls through the extractor it gets.
     dbfile = bootstrap_confirmed_db(tmp_path / "q.db")
     seen, left = [], list(calls)
 
-    def run_stage(extract):
+    def stage(*_a, extract, **_k):
         while left:
             with suppress(ModelResponseError):
                 extract("p", {})
         return {"attempted": 0}
-    monkeypatch.setattr(run.pipeline, "run_fetch", lambda *_a, **_k: 0)
-    monkeypatch.setattr(run.pipeline, "run_expire", lambda *_a, **_k: 0)
+    _no_collecting(monkeypatch)
     monkeypatch.setattr(run, "make_extractor", lambda *_a, **_k: lambda *a: left.pop(0)(*a))
-    monkeypatch.setattr(run.pipeline, "run_requirements", lambda *_a, extract, **_k:
-                        run_stage(extract) if stage == "requirements" else {})
-    monkeypatch.setattr(run, "_run_triage_extract", lambda *_a, extract, **_k:
-                        run_stage(extract) if stage == "triage" else {"attempted": 0})
+    monkeypatch.setattr(run, "_run_triage_extract", stage)
     monkeypatch.setattr(run, "capture_usage", lambda _p, b, login: seen.append((b, login)))
     run_pass(dbfile, provider_backend=backend, provider_model="m")
     assert seen == [(backend, logged_in)]
 
 
-@pytest.mark.parametrize("triage_backend", [None, "ollama"])
 @pytest.mark.parametrize("error,captured", [(RuntimeError, True), (KeyboardInterrupt, False)])
-def test_a_pass_that_raises_in_triage_still_captures_a_shared_subscription(
-        triage_backend, error, captured, monkeypatch, tmp_path):
+def test_a_pass_that_raises_in_triage_still_captures_the_subscription(
+        error, captured, monkeypatch, tmp_path):
     dbfile = bootstrap_confirmed_db(tmp_path / "q.db")
     seen = []
-    monkeypatch.setattr(run.pipeline, "run_fetch", lambda *_a, **_k: 0)
-    monkeypatch.setattr(run.pipeline, "run_expire", lambda *_a, **_k: 0)
-    monkeypatch.setattr(run.pipeline, "run_requirements", lambda *_a, extract, **_k:
-                        extract("p", {}) and {})
+    _no_collecting(monkeypatch)
     monkeypatch.setattr(run, "make_extractor", lambda *_a, **_k: lambda *_a: {"a": 1})
 
-    def broken(*_a, **_k):
+    def broken(*_a, extract, **_k):
+        extract("p", {})
         raise error("x")
     monkeypatch.setattr(run, "_run_triage_extract", broken)
     monkeypatch.setattr(run, "capture_usage", lambda _p, b, login: seen.append((b, login)))
     with pytest.raises(error):
-        run_pass(dbfile, provider_backend="codex", triage_backend=triage_backend)
-    # With another triage provider, the capture ran before triage.
-    assert seen == ([("codex", True)] if captured or triage_backend else [])
+        run_pass(dbfile, provider_backend="codex")
+    assert seen == ([("codex", True)] if captured else [])
 
 
 # --- watchlist bootstrap + feed wiring ------------------------------------
@@ -344,37 +314,20 @@ def test_run_once_uses_the_stored_model(monkeypatch, tmp_path):
     assert seen["model"] == "claude-sonnet-5"
 
 
-# --- run_once builds the candidate + plumbs Ollama env (the real wiring) ---
+# --- run_once builds the candidate + the Ollama adapter (the real wiring) ---
 
-def _run_once_capturing_requirements(monkeypatch, tmp_path, **profile_fields):
-    """Run run_once with the requirements stage feeding one posting to the wired requirements_fn,
-    capturing the kwargs it passes to evaluate_requirements, plus the kwargs the REAL
-    make_extractor (not mocked here) passes on to make_ollama_extract — that is where
-    OLLAMA_HOST lands, since it is not a evaluate_requirements kwarg."""
+def _requirements_and_adapter(monkeypatch, tmp_path, **profile_fields):
+    """The candidate a pass gives the requirements stage, and the arguments the real
+    make_extractor gives the Ollama adapter."""
     captured = {}
-
-    def fake_evaluate_requirements(posting, **kwargs):
-        captured["kwargs"] = kwargs
-        captured["posting"] = posting
-        return {"disqualified": False}
-
-    def fake_make_ollama_extract(**kwargs):
-        captured["extract_kwargs"] = kwargs
-        return lambda prompt, schema: {}
-
-    monkeypatch.setattr(run, "evaluate_requirements", fake_evaluate_requirements)
-    monkeypatch.setattr(requirements_mod, "make_ollama_extract", fake_make_ollama_extract)
-    monkeypatch.setattr(run.pipeline, "run_fetch", lambda *a, **k: 0)
-    monkeypatch.setattr(run.pipeline, "run_requirements",
-                        lambda conn, *, requirements_fn, **k: requirements_fn(make_posting("1")))
-
-    dbfile = tmp_path / "applications.db"
-    bootstrap_db(str(dbfile))
-    conn = dbmod.connect(str(dbfile))
-    dbmod.upsert_postings(conn, [make_posting("1")], now="2026-01-01T00:00:00.000Z")
+    monkeypatch.setattr(requirements_mod, "make_ollama_extract",
+                        lambda **kw: captured.update(adapter=kw) or (lambda *_: {}))
+    _no_collecting(monkeypatch)
+    monkeypatch.setattr(run.pipeline, "run_requirements", lambda _conn, **kw: captured.update(kw) or {})
+    dbfile = bootstrap_db(str(tmp_path / "applications.db"))
+    conn = dbmod.connect(dbfile)
     write_profile(conn, **profile_fields)
     conn.close()
-
     run_pass(dbfile, provider_backend="ollama")
     return captured
 
@@ -383,16 +336,17 @@ def test_run_once_builds_candidate_and_reads_no_ollama_variable(monkeypatch, tmp
     # The stored base URL (here unset) and the constant context window decide.
     monkeypatch.setenv("OLLAMA_NUM_CTX", "4096")
     monkeypatch.setenv("OLLAMA_HOST", "http://ol:11434")
-    captured = _run_once_capturing_requirements(
-        monkeypatch, tmp_path, education=[{"degree": "master's", "field": ""}],
-        locations=["remote", "USA"])
-    kw = captured["kwargs"]
-    cand = kw["candidate"]
+    captured = _requirements_and_adapter(
+        monkeypatch, tmp_path, education=[{"degree": "master's", "field": ""}], locations=["remote", "USA"])
+    cand = captured["candidate"]
     assert cand["highest_degree"] == "master's"  # the derived DEGREES value
-    assert cand["locations"] == ["remote", "USA"]
-    assert cand["exclude_internships"] is False        # defaults off; plumbed through
-    assert captured["extract_kwargs"]["ollama_host"] == "http://localhost:11434"
-    assert "num_ctx" not in captured["extract_kwargs"]  # the adapter's own constant
+    assert cand["locations"] == ["remote", "USA"] and cand["exclude_internships"] is False
+    assert captured["adapter"]["ollama_host"] == "http://localhost:11434"
+    assert "num_ctx" not in captured["adapter"]  # the adapter's own constant
+
+
+def test_a_profile_with_no_requirement_has_no_candidate(monkeypatch, tmp_path):
+    assert _requirements_and_adapter(monkeypatch, tmp_path)["candidate"] is None
 
 
 @pytest.mark.parametrize("flag", ["--screen-only", "--refresh-unscored",
@@ -430,7 +384,7 @@ def test_a_removed_flag_or_its_abbreviation_refuses_the_start(
         monkeypatch, tmp_path, capsys, flag, mode):
     # #417: a service unit that still names a provider or a cap must not run passes that
     # ignore it. Nothing opens the database, schedules or calls a provider.
-    for name in ("run_once", "_run_scheduler", "check_providers"):
+    for name in ("run_once", "_run_scheduler", "check_provider"):
         monkeypatch.setattr(run, name, lambda *_a, _n=name, **_k: pytest.fail(_n))
     monkeypatch.setattr(run.db, "connect", lambda *_a: pytest.fail("the database was opened"))
     with pytest.raises(SystemExit) as exc:
@@ -495,17 +449,11 @@ def test_run_once_threads_fetch_filters(monkeypatch):
     assert [b["slug"] for b in off["fetched"]] == ["a"]     # not listed a second time this pass
 
 
-def test_run_once_empty_candidate_skips_requirements(monkeypatch, tmp_path):
-    kw = _run_once_capturing_requirements(monkeypatch, tmp_path)["kwargs"]
-    assert kw["candidate"] is None                     # no requirement set -> no requirements call
-
-
-
 # --- which database main() opens ----------------------------------------------
 
 def test_a_database_that_is_not_there_is_refused_and_not_created(monkeypatch, tmp_path, capsys):
     missing = tmp_path / "typo.db"
-    for name in ("run_once", "check_providers", "_run_scheduler", "pass_lock"):
+    for name in ("run_once", "check_provider", "_run_scheduler", "pass_lock"):
         monkeypatch.setattr(run, name, lambda *_a, **_k: pytest.fail("the worker went on"))
     for mode in (["--once"], [], ["--run-now"], ["--test-connection"]):
         for path in (missing, tmp_path):                        # a directory is no database
@@ -556,7 +504,7 @@ def test_without_a_database_the_worker_stops_before_it_opens_or_creates_one(
     if given == "an empty .env value":
         (cwd / ".env").write_text("DB_PATH=\n")
     files = sorted(tmp_path.rglob("*"))
-    for name in ("run_once", "check_providers", "_run_scheduler", "pass_lock"):
+    for name in ("run_once", "check_provider", "_run_scheduler", "pass_lock"):
         monkeypatch.setattr(run, name, lambda *_a, **_k: pytest.fail("the worker went on"))
     monkeypatch.setattr(run.db, "connect", lambda *_a: pytest.fail("a database was opened"))
     with pytest.raises(SystemExit) as exc:

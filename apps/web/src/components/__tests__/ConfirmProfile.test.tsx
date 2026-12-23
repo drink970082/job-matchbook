@@ -84,7 +84,7 @@ beforeEach(() => {
         return { success: true }
     })
     jest.mocked(getProviderSettings).mockResolvedValue({ settings: null, keys: [], lastPass: null } as any)
-    jest.mocked(saveProviderSettings).mockResolvedValue({ success: true, data: { unchanged: false, keysCleared: [] } } as any)
+    jest.mocked(saveProviderSettings).mockResolvedValue({ success: true, data: { unchanged: false, keyCleared: false } } as any)
 })
 
 it('a refused confirmation shows the stored profile, and the next click confirms that one', async () => {
@@ -104,7 +104,7 @@ it('a refused confirmation shows the stored profile, and the next click confirms
 it('a refresh from another form does not let the button confirm a version the profile form does not show', async () => {
     await open()
     edit(['USA'])
-    fireEvent.change(await screen.findByLabelText('Default provider'), { target: { value: 'codex' } })
+    fireEvent.change(await screen.findByLabelText('Provider'), { target: { value: 'codex' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save AI provider' }))
     await waitFor(() => expect(getSetupStatus).toHaveBeenCalledTimes(2))
     expect(locations()).toHaveValue('Canada')

@@ -1,18 +1,20 @@
 #!/usr/bin/env python
-"""Accuracy eval for the requirements prompt — READ-ONLY, never writes the DB.
+"""Accuracy eval for the requirement questions triage asks — READ-ONLY, never writes the DB.
 
-The gate `requirements_stage.txt` needs. A clause shipped on inspection alone ran a clearance
+The gate `triage_packs/questions.json` needs. A clause shipped on inspection alone ran a clearance
 check 83% wrong for four days (2026-07-27): a wrong cut stores an ordinary verdict, so
 nothing but an eval surfaces it.
 
-Reuses the production wiring (`providers.make_extractor` -> `requirements.engine.evaluate_requirements` ->
-`_requirements_verdict`), draws each golden row K=3x, and judges the MAJORITY verdict for the
-requirement that row was drawn for against a hand-labeled JD FACT.
+Reuses the production path (`triage.judge` for openrouter-native, `triage.judge_extract` for a
+language model), so each row is one call with every question a pass would ask it, the preference
+one included. Draws each golden row K=3x, and judges the MAJORITY verdict for the
+requirement that row was drawn for against a hand-labeled JD FACT. An answer the provider got
+wrong in form keeps the posting, as in a pass, and is counted in the report.
 
 WHAT IT GATES, and only this: **zero false disqualification.** A row whose golden fact
 carries no bar for the eval candidate must never come back disqualified — in any draw,
 not just the majority. That direction is the expensive one: a discarded posting is
-reviewed by nobody, while a MISS goes on to triage and can reach the human. So
+reviewed by nobody, while a MISS stays in front of the human. So
 **recall is reported, never gated**, and so is flip rate.
 
 Rows with `gate: false` are drawn and reported but excluded from the gate — their label
@@ -22,15 +24,15 @@ argued with.
 The gate is meaningful only when eval-model == production-model, so the backend is
 `REQUIREMENTS_EVAL_BACKEND` (and `REQUIREMENTS_EVAL_MODEL` /
 `REQUIREMENTS_EVAL_OLLAMA_MODEL`), set to what production runs; an `api` backend also reads
-`PROVIDER_API_BASE_URL` and `PROVIDER_API_KEY`, and `ollama` reads `OLLAMA_HOST`, from this
-tool's environment (the worker reads none of them). There is no default
+`PROVIDER_API_BASE_URL` and `PROVIDER_API_KEY`, `openrouter-native` reads `OPENROUTER_API_KEY`,
+and `ollama` reads `OLLAMA_HOST`, from this tool's environment (the worker reads none of them). There is no default
 backend (#252): unset, the tool exits 2. The reasoning effort is the worker's default unless
 `REQUIREMENTS_EVAL_EFFORT` names another, never the CLI's own. `REQUIREMENTS_EVAL_BACKEND=ollama` is free.
 
 The salary check (#491) runs only with `REQUIREMENTS_EVAL_MIN_SALARY` set, as it does for a
-profile with a minimum: without it the prompt asks nothing about pay and rows drawn for `salary`
-are skipped, so a change of the salary clause owes a run with it and one without. With it every
-row is asked about pay, whatever it was drawn for. Its label is `salary_top` in the row's
+profile with a minimum: without it nothing is asked about pay and rows drawn for `salary`
+are skipped, so a change of the salary question owes a run with it and one without. With it every
+row that writes a pay range below the minimum is asked about pay, whatever it was drawn for. Its label is `salary_top` in the row's
 `facts`: the top of the annual base pay in USD the excerpt states over every level and place, or
 null when it states none that may cut (no salary, one figure, an open upper end, hourly pay,
 total compensation, another currency). The synthetic rows of tests/fixtures/salary_cases.jsonl
@@ -56,11 +58,12 @@ import os
 import re
 import sys
 from collections import Counter
+from dataclasses import replace
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "apps" / "worker"))
-from ats_worker import profile  # noqa: E402
+from ats_worker import profile, triage  # noqa: E402
 from ats_worker.providers import PROVIDERS, make_extractor  # noqa: E402
 from ats_worker.requirements import engine as requirements_engine  # noqa: E402  (needs apps/worker on the path)
 from ats_worker.requirements import salary  # noqa: E402
@@ -82,11 +85,10 @@ OUT = Path(os.environ.get("REQUIREMENTS_EVAL_OUT") or ROOT / "apps/worker/eval/l
 # `exclude_internships` is deliberately OFF: several corpus rows are intern postings, and
 # the deterministic title gate would disqualify them before the requirement under test
 # ever ran. `location` is likewise neutralized by the synthetic posting below.
-CANDIDATE = {
-    "highest_degree": "Master's",
-    "work_authorization": "needs visa sponsorship",
-    "security_clearance": "none",
-}
+CANDIDATE = profile.CandidateProfile(
+    target_roles=("Software engineer",), open_to=("Data engineer",), not_interested=("Sales",),
+    education=({"degree": "master's", "field": "Computer Science"},),
+    work_authorization="needs visa sponsorship", security_clearance="none")
 # The location of a row that has none. CANDIDATE lists no places, so no location is gated; a
 # row's own one reaches the prompt and the salary check, which read a bare "$" by it.
 LOCATION = "Remote"
@@ -107,8 +109,7 @@ def fact_is_a_bar(drawn_for: str, facts: dict, minimum: int | None = None) -> bo
         required = facts.get("required_degree")
         if required in (None, "unclear"):
             return None
-        return requirements_engine._degree_rank(required) > requirements_engine._degree_rank(
-            CANDIDATE["highest_degree"])
+        return profile.DEGREES.index(required) > profile.DEGREES.index(CANDIDATE.highest_degree)
     if drawn_for == "sponsorship":
         label = facts.get("sponsorship")
         if label is None:
@@ -162,10 +163,10 @@ def unsupportable_bars(rows: list[dict]) -> list[tuple]:
     return bad
 
 
-def measured_bar(out: dict, drawn_for: str) -> bool:
+def measured_bar(checked: dict, drawn_for: str) -> bool:
     """Did the requirements stage disqualify on THIS requirement? A requirement that recorded no
-    verdict at all (a blind extraction) is not a disqualification — it is a miss."""
-    entry = (out.get("requirements") or {}).get(VERDICT_KEY[drawn_for])
+    verdict at all is not a disqualification — it is a miss."""
+    entry = (checked.get("requirements") or {}).get(VERDICT_KEY[drawn_for])
     if not isinstance(entry, dict) or "pass" not in entry:
         return False
     return not entry["pass"]
@@ -177,6 +178,12 @@ def names_pay(text: str) -> bool:
     return bool(_CURRENCY.search(text)) or any(
         salary.LOWEST_ANNUAL_SALARY <= value <= 1_000_000 and salary._is_money(m, text)
         for value, m in salary._figures(text))
+
+
+def picked_top(out: dict, posting: dict) -> int | None:
+    """The top of the written range the model picked as the base pay; None when it picked none."""
+    n = out["result"].get("salary", "").removeprefix("range_")
+    return salary.written_ranges(posting["description"])[int(n) - 1][1] if n.isdigit() else None
 
 
 def posting_of(row: dict) -> dict:
@@ -263,6 +270,7 @@ def render(results: list[dict], summary: dict, meta: dict) -> str:
         f"- recall (reported, NOT gated): {recall}" + "".join(
             f"; {k} {sum(hits)}/{len(hits)}" for k, hits in sorted(summary["recall_by"].items())),
         f"- flip (any draw disagreed): {len(summary['flips'])}",
+        f"- draws with an unusable answer, each kept: {meta.get('unusable', 0)}",
         "",
     ]
     if summary["false_disq"]:
@@ -287,7 +295,7 @@ def render(results: list[dict], summary: dict, meta: dict) -> str:
         lines.append("")
     misses = [r for r in results if r["miss"] and r["gate"]]
     if misses:
-        lines += ["## Misses — reported, not gated (each goes on to triage)", ""]
+        lines += ["## Misses — reported, not gated (each stays in front of the human)", ""]
         lines += ["| id | req | company | title | note |", "|---|---|---|---|---|"]
         for r in misses:
             lines.append(f"| {r['id']} | {r['drawn_for']} | {r['company']} | "
@@ -330,19 +338,17 @@ def run_live() -> int:
         print("set REQUIREMENTS_EVAL_BACKEND to the backend production runs (there is no default; "
               "REQUIREMENTS_EVAL_BACKEND=ollama is free and local).", file=sys.stderr)
         return 2
-    if backend == "none":
-        print("REQUIREMENTS_EVAL_BACKEND=none makes no LLM call — there is nothing to gate.",
+    native = backend == "openrouter-native"
+    if backend not in PROVIDERS and not native:
+        print(f"REQUIREMENTS_EVAL_BACKEND must be one of {', '.join([*PROVIDERS, 'openrouter-native'])}",
               file=sys.stderr)
-        return 2
-    if backend not in PROVIDERS:
-        print(f"REQUIREMENTS_EVAL_BACKEND must be one of {', '.join(PROVIDERS)}", file=sys.stderr)
         return 2
     try:
         minimum = salary_minimum(os.environ.get("REQUIREMENTS_EVAL_MIN_SALARY"))
     except ValueError as exc:   # ProfileError is one
         print(f"REQUIREMENTS_EVAL_MIN_SALARY: {exc}", file=sys.stderr)
         return 2
-    candidate = CANDIDATE if minimum is None else {**CANDIDATE, "min_base_salary": minimum}
+    inputs = replace(CANDIDATE, min_base_salary=minimum).triage_inputs()
     import requests
     # This tool takes its provider, model and key from its own environment, never from the
     # stored settings: the model default is the one a pass uses (PROVIDERS), so
@@ -350,16 +356,21 @@ def run_live() -> int:
     model = os.environ.get("REQUIREMENTS_EVAL_OLLAMA_MODEL" if backend == "ollama"
                            else "REQUIREMENTS_EVAL_MODEL") or None
     effort = ((os.environ.get("REQUIREMENTS_EVAL_EFFORT") or DEFAULT_EFFORT)
-              if PROVIDERS[backend].effort else None)
+              if not native and PROVIDERS[backend].effort else None)
     if effort is not None and effort not in EFFORT_VALUES:
         print(f"REQUIREMENTS_EVAL_EFFORT must be one of {', '.join(EFFORT_VALUES)}", file=sys.stderr)
         return 2
-    provider = make_extractor(backend, env=dict(os.environ), http=requests, model=model, effort=effort)
-    answers = []
+    if native:
+        client = triage.OpenRouterClient(requests, os.environ.get("OPENROUTER_API_KEY", ""))
+        model = client.resolve_model()
 
-    def extract(prompt, schema):
-        answers.append(provider(prompt, schema))
-        return answers[-1]
+        def judge_posting(posting):
+            return triage.judge(posting, inputs=inputs, post=client.post, resolved_model=model)
+    else:
+        extract = make_extractor(backend, env=dict(os.environ), http=requests, model=model, effort=effort)
+
+        def judge_posting(posting):
+            return triage.judge_extract(posting, inputs=inputs, extract=extract)
     # Name the model the run will ACTUALLY use. "{backend} default" is what a reader
     # diffs across A/B runs, and it names nothing.
     model = model or PROVIDERS[backend].default_model or f"{backend} default"
@@ -368,24 +379,27 @@ def run_live() -> int:
     rows = ([r for r in corpus if r["drawn_for"] != "salary"] if minimum is None
             else corpus + load_golden(SALARY_CASES))
     results = []
-    misreads, unlabelled = [], []
+    misreads, unlabelled, unusable = [], [], 0
     for n, row in enumerate(rows, 1):
         posting = posting_of(row)
         draws = []
         salary_draws, salary_note, tops = [], "", []
         for _ in range(K):
-            out = requirements_engine.evaluate_requirements(posting, extract=extract, candidate=candidate)
-            if out.get("provider_error"):
-                print(f"\nprovider error on row {row['id']} — the backend is down; "
-                      f"a run against a dead provider proves nothing.", file=sys.stderr)
-                return 2
-            draws.append(measured_bar(out, row["drawn_for"]))
-            salary_draws.append(measured_bar(out, "salary"))
-            read = salary.stated_range(
-                (requirements_engine.verdict_block(answers[-1]) or {}).get("salary") or {})
-            tops.append(read and read[1])
+            try:
+                out = judge_posting(posting)
+            except triage.TriageError as exc:
+                if exc.category != "invalid_response":
+                    print(f"\n{exc.category} on row {row['id']} — a run against a dead provider "
+                          "proves nothing.", file=sys.stderr)
+                    return 2
+                unusable += 1
+                out = {"requirements": None, "result": {}}
+            checked = out["requirements"] or {}
+            draws.append(measured_bar(checked, row["drawn_for"]))
+            salary_draws.append(measured_bar(checked, "salary"))
+            tops.append(picked_top(out, posting))
             if salary_draws[-1]:
-                salary_note = out["requirements"]["salary"]["note"]
+                salary_note = checked["requirements"]["salary"]["note"]
         results.append(judge(row, draws, minimum))
         # Every row answers the salary question too. Its own `gate` is about its own label.
         if minimum is None:
@@ -393,7 +407,7 @@ def run_live() -> int:
         elif "salary_top" not in row["facts"]:
             if any(salary_draws) or names_pay(row["excerpt"]):
                 unlabelled.append((row["id"], salary_note))
-        elif any(top != row["facts"]["salary_top"] for top in tops):
+        elif any(top not in (None, row["facts"]["salary_top"]) for top in tops):
             misreads.append((row["id"], row["facts"]["salary_top"], tops))
         if minimum is not None and row["drawn_for"] != "salary" and "salary_top" in row["facts"]:
             results.append(judge({**row, "drawn_for": "salary", "gate": True, "note": salary_note},
@@ -403,7 +417,7 @@ def run_live() -> int:
 
     summary = summarize(results)
     meta = {"backend": backend, "model": model, "effort": effort, "minimum": minimum, "skipped": len(corpus) - len(rows),
-            "misreads": misreads, "unlabelled": unlabelled}
+            "misreads": misreads, "unlabelled": unlabelled, "unusable": unusable}
     report = render(results, summary, meta)
     print(report)
     # Write AFTER printing and tolerate an out-of-repo / missing-parent OUT: the path is
@@ -507,7 +521,7 @@ def selftest() -> int:
 
 def main() -> int:
     ap = argparse.ArgumentParser(
-        description="Accuracy eval for the requirements prompt.")
+        description="Accuracy eval for the requirement questions.")
     ap.add_argument("--selftest", action="store_true",
                     help="free, hermetic gate-logic check — no Ollama, no network")
     args = ap.parse_args()

@@ -3,7 +3,7 @@
 import { prisma } from '@/lib/db'
 import type { Actor } from '@/lib/constants'
 import { checkedActor } from '@/lib/action-helpers'
-import { hasDefaultProvider } from '@/lib/default-provider'
+import { hasProvider } from '@/lib/stored-provider'
 import { refused } from '@/lib/refusal'
 import {
     BLANK_PROFILE, type ProfileField, type ProfileFields, profileView, requirementsConfigured, sameValue, toColumn,
@@ -23,10 +23,10 @@ export async function getCandidateProfile() {
     return { profile: row ? profileView(row) : null }
 }
 
-// The confirmation gate (#227): no requirements stage or triage call runs until the operator confirms
+// The confirmation gate (#227): no triage call runs until the operator confirms
 // the profile here, after reading the intake summary. No /api/v1 route and no MCP tool:
 // the human who pays confirms. It needs a requirement, as setup completion does;
-// without one every title-filter survivor would go straight to paid triage. It needs the default
+// without one every title-filter survivor would go straight to paid triage. It needs the AI
 // provider too (#552): a pass only fetches without one, and fails once the profile is confirmed.
 // `version` is the
 // one the click is for: the version the profile form shows, or, on a page without the form,
@@ -40,7 +40,7 @@ export async function confirmCandidateProfile(version: number) {
             return 'The profile changed since this page loaded. Review it again in Settings, then confirm'
         }
         if (!requirementsConfigured(profileView(row))) return 'Set at least one requirement first'
-        if (!await hasDefaultProvider(tx)) return 'Choose the AI provider in Settings first'
+        if (!await hasProvider(tx)) return 'Choose the AI provider in Settings first'
         // Stamped here, not before the transaction waited to start: the worker's catch-up pass
         // needs `confirmed_at` later than the start of a pass that could not see it.
         const now = new Date().toISOString()

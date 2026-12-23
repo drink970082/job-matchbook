@@ -109,7 +109,7 @@ test('a cut row shows who cut it and why, and offers Rescue instead of Not inter
     cut(2, 'Tri', { by: 'triage', codes: ['preference_weak'], text: null }),
     cut(3, 'Hum', { by: 'human', codes: [], text: 'Not interested' }),
   ] })
-  expect(screen.getByText('Cut by the requirements stage: degree')).toBeInTheDocument()
+  expect(screen.getByText('Cut by your requirements: degree')).toBeInTheDocument()
   expect(screen.getByText('Cut by triage: preference_weak')).toBeInTheDocument()
   expect(screen.getByText('Cut by you: Not interested')).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: /^Not interested/ })).not.toBeInTheDocument()

@@ -223,3 +223,14 @@ def test_a_failed_claude_call_names_its_cause(stdout, category, forbidden):
     with pytest.raises(ModelResponseError) as exc:
         extract("p", {})
     assert (exc.value.category, exc.value.forbidden) == (category, forbidden)
+
+
+def test_ollama_holds_the_reply_to_the_schema_and_repeats_itself():
+    # Under plain `format: "json"` the default local model left out questions (STAGES section 5.9).
+    http = _FakeHttp(({"response": '{"degree": "none"}'}, 200))
+    schema = {"type": "object", "properties": {"degree": {"enum": ["none", "phd"]}}}
+    extract = backends_requirements.make_ollama_extract(http=http, ollama_host="http://h:11434", model="m")
+    assert extract("the prompt", schema) == {"degree": "none"}
+    sent = http.calls[0]["json"]
+    assert sent["format"] == schema and sent["think"] is False
+    assert (sent["options"]["temperature"], sent["options"]["seed"]) == (0.0, 0)

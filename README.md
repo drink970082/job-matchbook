@@ -6,11 +6,11 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)
 
 Job Matchbook collects postings from the company boards and feed you choose into a
-self-hosted SQLite database. Every pass then runs two stages on each stored posting: the
-requirements stage cuts a posting that fails a fact you cannot change (location, work
-authorization and sponsorship, degree, clearance) or states pay below the minimum salary you
-set, and the triage stage keeps or cuts it
-against your preferences and the most years of experience you set. A cut always carries its reason, and you can rescue it.
+self-hosted SQLite database. Every pass then cuts each stored posting that fails
+a fact you cannot change (location, work authorization and sponsorship, degree, clearance),
+states pay below the minimum salary you set, asks for more years of experience than you allow,
+or does not match your preferences. Rules settle what they can for free; one AI provider, which
+you set once, reads the rest in one call per posting. A cut always carries its reason, and you can rescue it.
 What is kept is the remaining set: your AI client (ChatGPT, Claude, Codex, Gemini CLI) reads it over
 MCP and helps you decide. You apply by hand and track the application here. It never
 scores or ranks a posting.

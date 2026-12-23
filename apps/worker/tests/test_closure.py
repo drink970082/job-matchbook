@@ -215,12 +215,10 @@ def test_closed_rows_leave_the_requirements_and_triage_queues(db_path):
     conn.commit()
     assert [r["external_id"] for r in db.get_requirements_candidates(conn, candidate_hash(None))] == ["open"]
     for r in conn.execute("SELECT id FROM job_postings").fetchall():
-        db.save_requirements(conn, r["id"], state="complete",
+        db.save_requirements(conn, r["id"], 
                           result={"requirements": {}, "disqualified": False,
                                   "disqualification_reason": "",
-                                  "candidate_hash": candidate_hash(None)},
-                          error_category=None, backend="ollama", model="m",
-                          effort=None, evaluator_version="v", now=NOW)
+                                  "candidate_hash": candidate_hash(None)}, evaluator_version="v", now=NOW)
     ids = [r["external_id"] for r in db.get_triage_candidates(conn, candidate_hash(None))]
     assert ids == ["open"]
 

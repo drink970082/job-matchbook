@@ -30,7 +30,7 @@ set over MCP and does not own elimination. Neither is a deterministic source fac
 - *Why:* a rule is testable, free, and never mode-collapses; small models especially
   are unreliable judges.
 - *In this repo:* the location gate is `location_verdict` + pycountry off the board
-  field, not the 4B; the requirements stage has the LLM extract JOB facts while code applies the
+  field, not the 4B; triage has the model read JOB facts while code applies the
   candidate's constraints; the internship gate is a title word-match, no LLM at all.
 - *Smell:* a prompt that asks a model for a pass/fail verdict where a code check could
   exist; moving a working code gate "into the prompt" for flexibility.
@@ -39,11 +39,11 @@ set over MCP and does not own elimination. Neither is a deterministic source fac
 kept, not cut. Scope: *opportunity* uncertainty only — see
 [the four kinds of uncertainty](#the-four-kinds-of-uncertainty). A posting triage
 gives up on (its request over the size limit, or three failed attempts on its request) is
-kept with the reason `triage_given_up`; one the requirements stage gives up on (three failed
-attempts) is not cut for the checks no model ran, and goes to triage.
+kept with the reason `triage_given_up`; one the requirement checks raise on is not cut for them,
+and goes to triage.
 - *Why:* a lost job is unrecoverable and invisible; a wrong cut costs one rescue
   (`override_job` over MCP), because every cut is stored with its reason.
-- *In this repo:* requirements parse failure → keep; a location string that resolves to no
+- *In this repo:* a requirement question left open → keep; a location string that resolves to no
   country → keep; US-state/country name collisions resolve US-first ("Atlanta,
   Georgia" keeps).
 - *Smell:* a new gate whose default branch discards; tightening a filter without
@@ -59,9 +59,8 @@ a downstream AI client. Subscription inclusion is not unlimited allowance.
 - *Why:* source quality, retrieval and durable tracking are useful before any model
   verdict. A score promises a precision nobody delivers (measured here as rubric
   noise); a stated, rescuable cut is checkable.
-- *In this repo:* a worker pass collects, then runs the requirements stage, on the provider
-  the user named (no default), then the triage stage (capped per pass only when a cap
-  is set). There is no fit scorer. MCP exposes facts and each stage's verdict
+- *In this repo:* a worker pass collects, then runs the requirements stage, which is code, then the triage stage on the one provider
+  the user named (no default; capped per pass only when a cap is set). There is no fit scorer. MCP exposes facts and each stage's verdict
   separately.
 - *Smell:* deleting useful assistance just to claim zero cost; hiding a posting because
   a model call did not happen; a ranked "best match" list; treating a requirements result
@@ -84,7 +83,7 @@ nothing is silently swallowed.
 keep going.
 - *Why:* the pipeline runs unattended on a schedule; one flaky posting must not cost
   the other four hundred.
-- *In this repo:* every stage wraps each item in try/except — the requirements and triage stages store a
+- *In this repo:* every stage wraps each item in try/except — the triage stage stores a
   `provider_error` row with a fixed `error_category` (retried next pass), and a failure
   with no row yet is logged and skipped (`run_fetch`); `run_feed` isolates per-group and
   per-id.
@@ -184,11 +183,10 @@ the policy:
 | delivery (timeout, 429, 5xx) | **RETRY** |
 
 - *In this repo:* KEEP is principle 3. FAIL LOUD is `run.main` refusing an unknown flag
-  at startup (a silently ignored setting is a filter the operator thinks is on), `db.save_requirements` refusing to cache a provider error as a
-  completed result, and the JEV client raising `unknown_charge` on any response whose
+  at startup (a silently ignored setting is a filter the operator thinks is on), and the JEV client raising `unknown_charge` on any response whose
   cost it cannot read — which stops the whole pass, because spend that cannot be counted
   must not keep spending. CIRCUIT BREAK is `pipeline._Breaker` (5 consecutive failed
-  calls, whatever succeeded earlier) on both the requirements and triage stages. Each carries its own local comment; this
+  calls, whatever succeeded earlier) on the triage stage. Each carries its own local comment; this
   table is the general rule behind them.
 - *Why it earns a section:* every defect found probing the pipeline end to end was one
   cell treated as another — systemic configuration handled per-item (a dead backend

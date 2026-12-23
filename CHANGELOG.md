@@ -7,6 +7,26 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **One AI provider, one model call per posting (#593)**: the requirements stage is rules alone
+  and free. Triage makes the only model call: it reads what the rules leave open (degree,
+  sponsorship and citizenship, clearance, salary, years) together with the preferences, and code
+  still decides every requirement. Settings asks for one provider, JEV (`openrouter-native`) or a
+  language model, instead of a default one and one per stage; the call cap and the workers are gone,
+  and the triage limit, spend cap and effort sit under "Advanced". The setup checklist asks for
+  requirements and preferences in one step. On 104 postings nobody had tuned on, JEV and
+  `gpt-5.6-luna` cut nothing wrongly on a requirement in three draws; JEV costs about USD 0.12 per
+  1000 postings, against 1.07 for the two providers before. The default local model, `qwen3.5:4b`,
+  cuts postings it should keep and is labelled not recommended (STAGES section 5.9). New results
+  carry `requirements-v5`; stored verdicts stay.
+  **Upgrading**: the settings columns of the provider per stage, the call cap and the workers are
+  deleted for good, so the schema push refuses until you accept it. Back up `db/` with the stack
+  stopped, run `docker compose run --rm schema --accept-data-loss` (native: `npx prisma db push
+  --accept-data-loss` in `apps/web`), and start again. A database from before v2.0.0, or with a table
+  `watched_companies` or `worker_runs`, goes through its own steps first (SETUP, "Upgrading"). Then
+  open Settings, AI provider: **the default provider is now the only one, also for triage.** If your
+  triage had its own provider, pick it there again; its key is still stored. With a spend cap stored
+  and a default provider other than `openrouter-native`, passes fail `settings_invalid` until you do.
+
 - **OAuth sign-in verified live (#421)**: claude.ai and ChatGPT sign in by their vendor's client
   metadata document and the Gemini app by registration, and all three refresh their tokens on their
   own; SETUP states the Gemini app's one-app-per-hostname limit.

@@ -86,35 +86,33 @@ def _around(text: str, m: re.Match) -> str:
     return f"{before}{m[0]}{_SENTENCE_END.split(text[m.end():m.end() + 60])[0]}"
 
 
-def stated_range(entry: dict) -> tuple[int, int] | None:
-    """The annual base pay range in USD the model read, or None for any other answer. Both
-    ends have to be there: one figure ("from $95,000") is no range."""
-    if [str(entry.get(k) or "").strip().lower() for k in ("period", "currency", "pay")] != [
-            "year", "usd", "base"]:
-        return None
-    low, top = entry.get("minimum"), entry.get("maximum")
-    if any(isinstance(v, bool) or not isinstance(v, (int, float)) for v in (low, top)):
-        return None
-    if not 0 < low < top < float("inf"):
-        return None
-    return round(low), round(top)
+MAX_RANGES = 8
+_JOINS = re.compile(r"-|[\u2010-\u2015\u2212]|\bto\b|\band\b|\n")
 
 
-def check_salary(entry: dict, minimum: int, text: str = "", location=None) -> tuple[bool, str] | None:
-    """Cut only when the top of the stated range is below `minimum`. None: no range to compare,
-    or the text gives a reason to doubt that this is all the posting pays. The posting then
-    keeps, with no verdict on salary."""
-    answer = stated_range(entry)
-    if answer is None:
-        return None
-    low, top = answer
+def written_ranges(text: str) -> list[tuple[int, int]]:
+    """Every pair of figures in `text` that may be a yearly pay range, in order of appearance.
+    Code finds them and the model only says which one is the pay, so no figure is made up."""
+    figures, out = _figures(text), {}
+    for (low, a), (top, b) in zip(figures, figures[1:]):
+        gap = text[a.end():b.start()]
+        if (LOWEST_ANNUAL_SALARY <= low < top <= 1_000_000 and len(gap) <= 40 and _JOINS.search(gap)
+                and _is_money(a, text) and _is_money(b, text)):
+            out[low, top] = None
+    return list(out)[:MAX_RANGES]
+
+
+def check_salary(low: int, top: int, minimum: int, text: str = "", location=None) -> tuple[bool, str] | None:
+    """Cut only when the top of the stated range is below `minimum`. None: the text gives a
+    reason to doubt that this is all the posting pays. The posting then keeps, with no verdict
+    on salary."""
     figures = _figures(text)
     # An hourly or monthly figure read as a year's; a figure the model computed or made up.
     if top < LOWEST_ANNUAL_SALARY or not {low, top} <= {value for value, _ in figures}:
         return None
     if top >= minimum:
         return True, ""
-    ends = [m for value, m in figures if value in answer]
+    ends = [m for value, m in figures if value in (low, top)]
     # More money than the top is written somewhere: another level, another place, a total. Above
     # the cap it is funding or revenue.
     cap = max(1_000_000, 10 * minimum)

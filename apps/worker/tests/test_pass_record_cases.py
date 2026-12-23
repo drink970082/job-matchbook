@@ -73,24 +73,15 @@ def _fetch_one(source, slug, ext, name, **_):
     return make_posting(ext, source=source) if ext == "found" else None
 
 
-def _extractor(*_a, **_k):
-    def extract(prompt, schema):
-        if "The provider fails" in prompt:
-            raise ConnectionRefusedError("no model server")
-        if "The request fails" in prompt:
-            raise ValueError("an answer that names no cause")
-        if "Needs a PhD" in prompt:
-            return {"requirements": {"degree": {"degree_required": True, "degree_levels": ["phd"]}}}
-        return {"requirements": {}}
-    return extract
-
-
 def _judge(posting, **_):
-    if posting["external_id"] == "big":
-        raise TriageError("request_too_large")
-    weak = posting["external_id"] == "weak"
-    return {"verdict": "cut" if weak else "kept", "reasons": ["preference_weak"] if weak else [],
-            "cost_usd": "0.0021", "result": {}}
+    ext = posting["external_id"]
+    if ext in ("big", "broken"):
+        raise TriageError("request_too_large" if ext == "big" else "provider_unavailable")
+    checked = {"requirements": {"degree": {"pass": ext != "phd", "note": "requires phd" if ext == "phd" else ""}},
+               "disqualified": ext == "phd", "disqualification_reason": "degree: requires phd" if ext == "phd" else ""}
+    return {"verdict": "cut" if ext in ("weak", "phd") else "kept",
+            "reasons": ["preference_weak"] if ext == "weak" else [], "cost_usd": "0.0021", "result": {},
+            "requirements": checked}
 
 
 def _listings():
@@ -111,7 +102,7 @@ def _dead_feed():
 @pytest.mark.parametrize("case", CASES)
 def test_a_real_pass_writes_the_record_the_web_renders(case, monkeypatch, tmp_path):
     for name, fake in {
-            "fetch_company": _fetch_company, "fetch_one_company": _fetch_one, "make_extractor": _extractor,
+            "fetch_company": _fetch_company, "fetch_one_company": _fetch_one,
             "capture_usage": lambda *_a, **_k: None, "in_container": lambda: False}.items():
         monkeypatch.setattr(run, name, fake)
     monkeypatch.setattr(run.triage.OpenRouterClient, "resolve_model", lambda self: "jev-1")
@@ -126,22 +117,13 @@ def test_a_real_pass_writes_the_record_the_web_renders(case, monkeypatch, tmp_pa
     write_profile(conn, confirmed=case != "unconfirmed", title_include=["engineer"], max_age_days=30, locations=["USA", "Remote"],
                   education=[{"degree": "master's", "field": ""}], target_roles=["Backend engineer"])
     _stored(conn)
-    if case == "normal":    # its own check failed twice before: a third counted failure gives up
-        db.upsert_postings(conn, [make_posting("stuck", description="The request fails. " * 20)], now=NOW)
-        conn.execute("INSERT INTO requirements_verdicts (job_posting_id, state, error_category, failed_attempts, "
-                     "failure_candidate_hash, backend, evaluator_version, last_attempted_at, created_at) SELECT id, "
-                     "'provider_error', 'provider_error', 2, ?, 'ollama', 'requirements-v2', '2020-01-01', '2020-01-01' "
-                     "FROM job_postings WHERE external_id='stuck'",
-                     (requirements.candidate_hash(profile.load(conn).requirements_candidate()),))
-        conn.commit()
     if case != "triage_skipped":
         conn.execute("INSERT INTO runtime_secrets (name, value, base_url, updated_at) "
                      "VALUES ('openrouter', 'k', ?, 'x')", (settings.OPENROUTER_BASE_URL,))
         conn.commit()
     conn.close()
     store_settings(dbfile, feeds_enabled=1, feed_categories='["Software"]')
-    run_pass(dbfile, provider_backend="ollama", provider_model="m", requirements_call_cap=8, requirements_workers=1,
-             triage_backend="openrouter-native", triage_limit=4, triage_spend_cap_usd=0.25)
+    run_pass(dbfile, provider_backend="openrouter-native", triage_limit=8, triage_spend_cap_usd=0.25)
 
     conn = db.connect(dbfile)
     [row] = [dict(r) for r in conn.execute("SELECT * FROM pass_records")]

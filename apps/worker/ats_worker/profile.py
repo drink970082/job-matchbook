@@ -4,8 +4,8 @@ Every stage reads its slice through `CandidateProfile`:
 
 - fetch:   `title_include`, `title_exclude`, `max_age_days` (the search scope)
 - requirements: `requirements_candidate()` (requirements + the derived highest degree)
-- triage:  `triage_texts()` (background + preferences, and the committed question packs; the
-           experience question is rendered with `max_required_years` and not asked without it)
+- triage:  `triage_inputs()` (background + preferences, the requirements it asks facts for, and
+           `max_required_years`; the years are not asked without it)
 
 The highest degree is DERIVED from the education rows (`highest_degree`); the web derives
 it with the same rule (apps/web/src/lib/candidate-profile.ts), and both sides run
@@ -20,18 +20,15 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from pathlib import Path
 
 from . import db
 from .profile_vocabulary import (DEGREE_RANK, LOWEST_ANNUAL_SALARY, VALID_SECURITY_CLEARANCE,
                                  VALID_WORK_AUTHORIZATION)
+from .triage import TriageInputs
 
 # Ranked lowest first; the vocabulary the web form offers (candidate-profile.ts DEGREES).
 DEGREES = tuple(DEGREE_RANK[i] for i in sorted(DEGREE_RANK))
 
-PACKS_DIR = Path(__file__).resolve().parent / "triage_packs"
-# Where yoe-pack.json takes the user's maximum; the text may use it any number of times.
-MAX_YEARS_SLOT = "{max_years}"
 MAX_REQUIRED_YEARS = 60  # the field's upper bound (web: candidate-profile.ts MAX_YEARS)
 MAX_BASE_SALARY = 10_000_000  # the field's upper bound (web: candidate-profile.ts MAX_SALARY)
 LIST_FIELDS = ("title_include", "title_exclude", "locations", "target_roles", "open_to",
@@ -101,26 +98,14 @@ class CandidateProfile:
         is_set = any(v.strip() if isinstance(v, str) else v for v in candidate.values())
         return candidate if is_set else None
 
-    def triage_texts(self) -> dict | None:
-        """The triage.INPUT_TEXTS (validated by triage.inputs_from_texts), or None when
-        triage has nothing to judge against (no target role).
-        `yoe_pack` is None when the experience question is not asked."""
+    def triage_inputs(self) -> TriageInputs | None:
+        """What triage asks every posting about, or None when it has nothing to judge against
+        (no target role)."""
         if not self.target_roles:
             return None
-        packs = committed_packs(self.max_required_years)
-        return {"profile_text": render_profile_text(self), "preference_pack": packs["preference_pack"],
-                "yoe_pack": packs["yoe_pack"],
-                "degree_text": f"Highest degree: {self.highest_degree or 'not stated'}."}
-
-
-def committed_packs(max_required_years: int | None) -> dict:
-    """The question packs, the same for every install (STAGES section 4.1).
-    The experience pack holds the user's maximum, and is None without one."""
-    def text(name):
-        return (PACKS_DIR / name).read_text(encoding="utf-8")
-    return {"preference_pack": text("preference-pack.json"),
-            "yoe_pack": None if max_required_years is None else
-            text("yoe-pack.json").replace(MAX_YEARS_SLOT, str(max_required_years))}
+        return TriageInputs(
+            context=f"{render_profile_text(self)}\nHighest degree: {self.highest_degree or 'not stated'}.",
+            candidate=self.requirements_candidate(), max_required_years=self.max_required_years)
 
 
 def render_profile_text(p: CandidateProfile) -> str:

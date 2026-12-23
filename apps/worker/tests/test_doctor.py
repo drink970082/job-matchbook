@@ -29,19 +29,19 @@ def _by_label(checks):
     return {c.label: c for c in checks}
 
 
-def _make_db(path, *, with_table=True, provider="codex", triage="openrouter-native",
+def _make_db(path, *, with_table=True, provider="openrouter-native", model=None,
              base_url=None, browser_sources=0, key=("openrouter", "https://openrouter.ai/api/v1")):
     conn = sqlite3.connect(path)
     if with_table:
         conn.execute("CREATE TABLE job_postings (id INTEGER PRIMARY KEY)")
         conn.execute("CREATE TABLE runtime_settings (id INTEGER PRIMARY KEY, "
-                     "provider_backend TEXT, triage_backend TEXT, provider_model TEXT, "
+                     "provider_backend TEXT, provider_model TEXT, "
                      "provider_base_url TEXT, browser_sources INTEGER)")
         conn.execute("CREATE TABLE runtime_secrets (name TEXT PRIMARY KEY, value TEXT, "
                      "base_url TEXT)")
         if provider:
-            conn.execute("INSERT INTO runtime_settings VALUES (1, ?, ?, 'm', ?, ?)",
-                         (provider, triage, base_url, browser_sources))
+            conn.execute("INSERT INTO runtime_settings VALUES (1, ?, ?, ?, ?)",
+                         (provider, model, base_url, browser_sources))
         if key:
             conn.execute("INSERT INTO runtime_secrets VALUES (?, 'sk-SECRET', ?)", key)
     conn.commit()
@@ -244,19 +244,18 @@ def test_the_settings_row_resolves_the_stored_row_like_a_pass(tmp_path):
     _make_db(str(db))
     row = _by_label(_run(db_path=str(db)))["settings"]
     assert row.ok and not row.core
-    assert "requirements codex m" in row.detail
-    assert "triage openrouter-native" in row.detail
+    assert "stored in the web: openrouter-native" in row.detail
 
     unset = tmp_path / "unset.db"
     _make_db(str(unset), provider=None)
     row = _by_label(_run(db_path=str(unset)))["settings"]
-    assert not row.ok and not row.core and "no default provider" in row.detail
+    assert not row.ok and not row.core and "no AI provider" in row.detail
     assert "Settings, AI provider" in row.detail
 
     assert not _by_label(_run(db_path=str(tmp_path / "nope.db")))["settings"].ok
     bare = tmp_path / "bare.db"
     _make_db(str(bare), with_table=False)
-    assert "no default provider" in _by_label(_run(db_path=str(bare)))["settings"].detail
+    assert "no AI provider" in _by_label(_run(db_path=str(bare)))["settings"].detail
 
 
 API = "https://api.openai.com/v1"
@@ -264,14 +263,14 @@ API = "https://api.openai.com/v1"
 
 @pytest.mark.parametrize("db,ok,says", [
     # openrouter-native and a known hosted URL always need a key; another server may not.
-    (dict(key=None), False, "NO KEY is stored for the triage provider (openrouter-native): set it"),
-    (dict(provider="api", triage=None, key=None), False, "for the requirements provider (api): set it"),
-    (dict(provider="api", triage=None, key=("api", API)), True, None),
-    (dict(provider="api", triage=None, key=("api", "https://other.example/v1")), False, "NO KEY"),
-    (dict(provider="api", triage=None, key=None, base_url="http://localhost:1234/v1"), True,
+    (dict(key=None), False, "openrouter-native (default model); NO KEY is stored for it: set it"),
+    (dict(provider="api", model="m", key=None), False, "api m; NO KEY is stored for it: set it"),
+    (dict(provider="api", model="m", key=("api", API)), True, None),
+    (dict(provider="api", model="m", key=("api", "https://other.example/v1")), False, "NO KEY"),
+    (dict(provider="api", model="m", key=None, base_url="http://localhost:1234/v1"), True,
      "which only a keyless server accepts"),
-    (dict(provider="api", triage=None, base_url="https://openrouter.ai/api/v1"), True, None),
-    (dict(provider="ollama", triage=None, key=None), True, None),
+    (dict(provider="api", model="m", base_url="https://openrouter.ai/api/v1"), True, None),
+    (dict(provider="ollama", key=None), True, None),
 ])
 def test_the_settings_row_says_when_a_needed_key_is_missing(tmp_path, db, ok, says):
     path = tmp_path / "applications.db"

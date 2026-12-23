@@ -1,4 +1,4 @@
-"""The provider registry: one row per backend, for both stages.
+"""The provider registry: one row per backend that answers through `extract`.
 
 Stdlib-only at import time so `doctor` can list the rows on a checkout whose deps are
 missing; each `build` imports its adapter lazily. Adding a provider = one row here
@@ -7,7 +7,7 @@ plus its adapter in `requirements.backends` plus tests.
 Backends: two subscription CLIs (`codex`, `claude-code`), the local free one
 (`ollama`, native /api/generate so the context window and thinking-off still apply), one generic
 OpenAI-compatible `api` backend for every hosted vendor (OpenAI, OpenRouter, Gemini,
-LM Studio, vLLM, ...), and `none` (deterministic gates only).
+LM Studio, vLLM, ...). JEV has an API of its own (settings.OPENROUTER_NATIVE, triage.OpenRouterClient).
 
 AUTO-DETECTION MUST NEVER SELECT A PAID BACKEND: there is no default backend (#252); the
 operator names one in the web, and a pass with none fails.
@@ -24,7 +24,7 @@ DEFAULT_API_BASE_URL = "https://api.openai.com/v1"
 @dataclass(frozen=True)
 class Provider:
     name: str
-    # (env, http, model, effort) -> extract callable, or None for `none`
+    # (env, http, model, effort) -> extract callable
     build: Callable
     default_model: str | None
     paid: bool
@@ -63,14 +63,12 @@ PROVIDERS: dict[str, Provider] = {p.name: p for p in (
     Provider("codex", _codex, "gpt-5.6-luna", paid=False, quota=True, effort=True),
     Provider("claude-code", _claude_code, None, paid=False, quota=True),
     Provider("api", _api, None, paid=True, model_required=True),
-    Provider("none", lambda *_: None, None, paid=False),
 )}
 
 
 def make_extractor(backend: str, *, env, http=None, model=None, effort=None):
-    """The `extract(prompt, schema) -> dict` callable for `backend`, or None for
-    `none` (deterministic gates only, LOW RECALL on sponsorship). `env` holds the base URL
-    and key the adapter reads (settings.stage_env). An unset `model` is the backend's
+    """The `extract(prompt, schema) -> dict` callable for `backend`. `env` holds the base URL
+    and key the adapter reads (settings.provider_env). An unset `model` is the backend's
     default (None lets the claude CLI pick)."""
     provider = PROVIDERS.get(backend)
     if provider is None:

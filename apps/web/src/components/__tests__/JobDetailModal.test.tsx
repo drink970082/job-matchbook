@@ -18,7 +18,7 @@ describe('JobDetailModal', () => {
         render(<JobDetailModal {...props} job={{ ...job, state: 'cut',
             reason: { by: 'requirements', codes: ['experience'], text: null } }} />)
         expect(screen.getByText('cut')).toBeInTheDocument()
-        expect(screen.getByText('Cut by the requirements stage: experience')).toBeInTheDocument()
+        expect(screen.getByText('Cut by your requirements: experience')).toBeInTheDocument()
     })
 
     // #441: a posting cut from its board's list has no text until it is rescued and fetched.

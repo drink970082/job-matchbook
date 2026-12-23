@@ -14,8 +14,8 @@ describes the deployment topology.
 | Node 24+ | Web development/tests or running web without Docker |
 | Python 3.11+ | Native worker (advanced) |
 | Configured public job sources/network access | Discovery |
-| A default provider (Settings, AI provider) | Confirming the profile, and both stages, which run on every pass after it. Fetching needs none |
-| Target roles in the candidate profile + OpenRouter key or a provider backend | Triage (keep or cut); without it, postings that passed the requirements stage wait in progress |
+| One AI provider (Settings, AI provider): an OpenRouter key, a subscription CLI, an API key or Ollama | Confirming the profile, and every pass after it. Fetching needs none |
+| Target roles in the candidate profile | Triage (keep or cut); without it, postings that passed the requirements stage wait in progress |
 | An MCP client that speaks streamable HTTP (Claude Code, Codex, or ChatGPT via a tunnel; Claude Desktop through `npx mcp-remote`, which needs Node; claude.ai through a public URL) | An AI assistant reading local ATS data |
 | A tunnel with a stable hostname on port 443 (Tailscale Funnel, for example) | claude.ai and other clients that call from their vendor's cloud |
 | A client key, made in Settings, "Connect an AI client" | MCP, and the loopback `POST /api/v1/watchlist` for the onboard-board script, which needs a read-and-write key (both off without a key) |
@@ -90,8 +90,8 @@ the last pass started in, on the provider set under Settings, AI provider.
 expected, in `TZ` from `.env` (UTC when unset). Set your zone: a daily pass then keeps its
 hour when the clocks change.
 
-- **Providers**: `api` (any OpenAI-compatible endpoint, including OpenRouter),
-  `openrouter-native` for the triage stage, and `ollama` on the host (the GPU stays
+- **Providers**: `openrouter-native` (JEV through OpenRouter), `api` (any OpenAI-compatible
+  endpoint, including OpenRouter), and `ollama` on the host (the GPU stays
   there). For Ollama, set the base URL to `http://host.docker.internal:11434`. Docker
   Desktop forwards that to the host's loopback; under Docker Engine on Linux it is the
   bridge gateway (`docker0`, usually `172.17.0.1`), so the host's Ollama must listen
@@ -100,10 +100,6 @@ hour when the clocks change.
   behind a firewall that blocks port 11434 from outside the host. `codex` and
   `claude-code` need a CLI login on the host: native deploy only, so Settings does not
   offer them while the worker runs in its container.
-- **Triage provider**: set the triage stage to `openrouter-native` (the measured
-  provider, with a spend cap). Left on the default provider, triage runs `extract`:
-  unvalidated, no spend cap (only the triage limit), and its keep or cut verdicts are final
-  (nothing re-evaluates them).
 - **Browser sources** need the Playwright image: set `WORKER_TARGET=worker-browser` in
   `.env`, then `docker compose up -d --build worker` (from a release, this pulls
   `job-matchbook-worker-browser`, a much larger image). It includes `playwright-stealth`.
@@ -220,46 +216,44 @@ the environment overrides it.
 ## The AI provider
 
 Until you confirm the profile a pass only fetches and needs no provider. The confirmation
-needs the default one, and every pass after it needs one for both stages, else it fails
-`settings_invalid`. Set the default one in the web under Settings, AI provider: the default provider
-serves both stages, either stage may use its own, and the caps live there too (empty is
-no cap). The worker reads them from the database only: no flag and no `.env` value sets one,
-and it refuses to start on a flag it does not know. Keys are entered there too, one per
-provider, and never shown again; changing a provider's base URL clears its key.
+needs one, and so does every pass after it, else the pass fails `settings_invalid`. You set one
+provider, once, in the web under Settings, AI provider; its caps are there too, under "Advanced"
+(empty is no cap). The worker reads them from the database only: no flag and no `.env` value sets
+one, and it refuses to start on a flag it does not know. Keys are entered there too, and never
+shown again; changing the provider's base URL clears its key.
 **Keys are stored in plain text in the SQLite file**: anyone who can read `db/`, and any
 copy or backup of it, can read them. "Test connection" asks the running worker daemon to
-make one minimal call per stage (a metered provider charges for it); without a daemon,
+make one minimal call (a metered provider charges for it); without a daemon,
 run `docker compose run --rm worker --test-connection`, or on a native install
 `python3 -m ats_worker.run --test-connection` in `apps/worker`.
 
-Triage reads the candidate profile (education, experience, at least one target role)
-and asks the committed questions (`apps/worker/ats_worker/triage_packs/`), the same for every
-install. One main duty in "Not interested" can be enough for a cut, even if the rest of the
+The requirements stage is rules alone and costs nothing: location, titles, and the sentences code
+can read for sure. Every posting it leaves gets one call to your provider, which reads the rest:
+degree, sponsorship and citizenship, clearance, salary and years, each only when you set it and the
+posting names it, and how the work fits your preferences. The provider receives the posting, your
+preferences, education and experience. Which requirements you set shows in which questions are asked;
+their values are compared on your machine and not sent, except your highest degree.
+One main duty in "Not interested" can be enough for a cut, even if the rest of the
 posting matches. Work in neither "Target roles" nor "Open to" can be cut too, so list every kind
 of work you would accept. Without a target role triage does not run, and the postings wait in
-progress.
-`openrouter-native` needs an OpenRouter key and is capped by the triage spend cap; any other
-provider (`extract`) answers the same packs (it receives your profile), unvalidated, with the
-triage limit as its only cap: on a metered `api` provider that is up to two uncapped calls per
-posting per pass unless you set it. The figures in [STAGES](STAGES.md) section 5.6 are for an
-earlier text, another context and other questions asked beside it; both questions as they are asked
-now were checked on a private sample before release, on `openrouter-native`.
+progress. A verdict is final: a later change of provider re-evaluates nothing.
 
 Triage cuts on required years only when you set "Most years of experience a posting may
-require" in the profile. Blank means no experience cut (and one call per posting instead of
-two); 0 cuts every posting that requires any years. The years in your experience entries are
+require" in the profile. Blank means no experience cut; 0 cuts every posting that requires any years. The years in your experience entries are
 background and set nothing.
 
 **What works with what you have** (keys go under Settings, AI provider, Keys):
 
-| You have | Default provider | Triage stage provider |
+| You have | Provider | Measured |
 |---|---|---|
-| a GPU, or any Ollama host | `ollama` (free) | the default provider |
-| ChatGPT subscription | `codex` (`codex login`; native worker only) | the default provider |
-| Claude subscription | `claude-code` (`claude` logged in; native worker only) | the default provider |
-| an API key (OpenAI, Gemini, ...) | `api` with a model, the base URL when it is not OpenAI, and the `api` key; metered | the default provider |
-| a local OpenAI-compatible server (LM Studio, vLLM) | `api` with a model and its base URL, no key | the default provider |
-| an OpenRouter key | `api` with a model, base URL `https://openrouter.ai/api/v1` and the `openrouter` key; metered | `openrouter-native` (the same key) or the default provider |
+| an OpenRouter key | `openrouter-native` (JEV); metered, capped by the spend cap; about USD 0.12 per 1000 postings | yes, the recommended one |
+| ChatGPT subscription | `codex` (`codex login`; native worker only) | its default model, through an API |
+| Claude subscription | `claude-code` (`claude` logged in; native worker only) | no |
+| an API key (OpenAI, Gemini, ...) | `api` with a model, the base URL when it is not OpenAI, and the `api` key; metered, capped only by the triage limit | `gpt-5.6-luna` only |
+| a local OpenAI-compatible server (LM Studio, vLLM) | `api` with a model and its base URL, no key | no |
+| a GPU, or any Ollama host | `ollama` (free) | its default model cuts postings it should keep: not recommended |
+
+The figures are in [STAGES](STAGES.md) section 5.9.
 
 ## Path D — AI-assistant access (MCP)
 

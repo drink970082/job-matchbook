@@ -32,7 +32,7 @@
 - **Dropping feed listings on the feed's sponsorship label — rejected · do not
   re-derive.** It was a requirement cut made as a scope drop: no stored reason, no rescue,
   applied to every candidate whatever their work authorization, on third-party metadata.
-  The sponsorship cut rests on the posting's own text, in the requirements stage.
+  The sponsorship cut rests on the posting's own text.
 - **Taking applied postings out of the remaining set by match at read time — rejected.**
   It gives the remaining set two definitions. The decision: an application links itself
   to a posting on an exact job-URL match; weaker matches are suggestions. An application created without a posting links

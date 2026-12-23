@@ -66,21 +66,21 @@ def _dead_backend(*_a, **_k):
 
 def test_a_pass_with_a_failing_provider_backend_records_ok_with_errors_counted(
         monkeypatch, tmp_path, offline):
-    dbfile = _boot(tmp_path / "a.db")
+    dbfile = _boot(tmp_path / "a.db", {"target_roles": ["Engineer"]})
     monkeypatch.setattr(run, "make_extractor", _dead_backend)
     run_pass(dbfile, provider_backend="ollama")
     [row] = _runs(dbfile)
     assert row["status"] == "ok" and row["error_category"] is None
     assert row["finished_at"] and row["started_at"]
     assert row["counts"]["fetch"]["inserted"] == 2
-    tally = row["counts"]["requirements"]
+    tally = row["counts"]["triage"]
     assert tally["errors"] == 2 and tally["attempted"] == 2
     assert tally["errors_by_category"] == {"provider_unreachable": 2}
 
 
 def test_a_pass_raising_midway_is_marked_failed_crashed_at_once(
         monkeypatch, tmp_path, offline):
-    dbfile = _boot(tmp_path / "a.db")
+    dbfile = _boot(tmp_path / "a.db", {"target_roles": ["Engineer"]})
     monkeypatch.setattr(run, "make_extractor", _dead_backend)
 
     def boom(*_a, **_k):
@@ -98,7 +98,7 @@ def test_a_pass_raising_midway_is_marked_failed_crashed_at_once(
 def test_a_pass_stopped_by_sigint_is_marked_failed_at_once(monkeypatch, tmp_path, offline):
     # The compose worker stops with SIGINT (docker-compose.yml stop_signal): Python raises
     # KeyboardInterrupt mid-pass, and the pass record closes instead of staying running.
-    dbfile = _boot(tmp_path / "a.db")
+    dbfile = _boot(tmp_path / "a.db", {"target_roles": ["Engineer"]})
     monkeypatch.setattr(run, "make_extractor", _dead_backend)
 
     def stop(*_a, **_k):
@@ -130,8 +130,8 @@ def test_a_crash_that_cannot_mark_the_row_still_raises_the_original(
 def test_the_recorded_config_is_the_effective_one_and_never_a_secret(
         monkeypatch, tmp_path, offline):
     dbfile = _boot(tmp_path / "a.db", {"education": _MASTERS, "max_age_days": 14})
-    monkeypatch.setattr(run, "make_extractor", lambda *_a, **_k: None)
-    monkeypatch.setattr(run, "_run_triage", lambda *_a, **_k: {"skipped": "no_profile"})
+    monkeypatch.setattr(run, "make_extractor", lambda *_a, **_k: lambda *_: {})
+    monkeypatch.setattr(run, "_run_triage_extract", lambda *_a, **_k: {"skipped": "no_profile"})
     monkeypatch.setattr(run, "in_container", lambda: True)
     for name, value in {"PROVIDER_API_KEY": "sk-SECRET-screen", "OPENROUTER_API_KEY": "or-SECRET-jev",
                         "PROVIDER_API_BASE_URL": "https://user:pw-SECRET@example.test/v1"}.items():
@@ -143,15 +143,11 @@ def test_the_recorded_config_is_the_effective_one_and_never_a_secret(
     conn.commit()
     conn.close()
     run_pass(dbfile, provider_backend="api", provider_model="m-1",
-             provider_base_url="https://llm-SECRET.example/v1",
-             requirements_call_cap=7, requirements_workers=2, triage_limit=9,
-             triage_spend_cap_usd=0.25, triage_backend="openrouter-native")
+             provider_base_url="https://llm-SECRET.example/v1", triage_limit=9)
     [row] = _runs(dbfile)
     assert "SECRET" not in json.dumps(row)
     assert row["config"] == {
-        "requirements": {"backend": "api", "model": "m-1", "effort": None, "limit": 7,
-                   "workers": 2},
-        "triage": {"backend": "openrouter-native", "limit": 9, "max_usd": "0.25"},
+        "triage": {"backend": "api", "model": "m-1", "effort": None, "limit": 9, "max_usd": None},
         "feeds": [], "browser_sources": True, "playwright": False, "max_age_days": 14,
         "schedule_hours": 6,
         "container": True,
@@ -175,9 +171,9 @@ def test_the_recorded_max_age_days_is_the_profiles(monkeypatch, tmp_path, offlin
 
 def test_triage_skip_reasons_follow_the_profile(monkeypatch):
     from ats_worker import profile
-    assert run._run_triage_extract(None, None, extract=None, limit=1, model="m", now="x") == {
-        "skipped": "no_profile"}
     no_role = profile.CandidateProfile()
+    assert run._run_triage_extract(None, no_role, extract=None, limit=1, model="m", now="x") == {
+        "skipped": "no_profile"}
     assert run._run_triage(None, no_role, key="k", limit=1,
                         max_usd=Decimal("1"), now="x") == {"skipped": "no_profile"}
 
@@ -222,7 +218,7 @@ def test_a_malformed_profile_fails_the_pass_on_its_record_and_still_abandons(
         "failed", "abandoned")
     assert (new["status"], new["error_category"]) == ("failed", "profile_invalid")
     assert new["finished_at"] is not None and new["counts"] == {}
-    assert new["config"]["requirements"] is None and new["config"]["max_age_days"] is None
+    assert new["config"]["triage"] is None and new["config"]["max_age_days"] is None
 
 
 def _start_daemon(monkeypatch, dbfile, tmp_path):
@@ -555,7 +551,7 @@ def test_a_pass_before_confirmation_records_its_dry_run_and_the_next_tick_catche
     dbfile = _boot(tmp_path / "a.db", profile=False)
     _provider_set(dbfile)
     conn = db.connect(dbfile)
-    write_profile(conn, confirmed=False, education=_MASTERS, locations=["USA"])
+    write_profile(conn, confirmed=False, education=_MASTERS, locations=["USA"], target_roles=["Engineer"])
     conn.close()
     monkeypatch.setattr(run, "make_extractor", lambda *_a, **_k: pytest.fail("a provider was built"))
     clock = {"now": _NOW_EPOCH}
@@ -572,9 +568,8 @@ def test_a_pass_before_confirmation_records_its_dry_run_and_the_next_tick_catche
         "skipped": "profile not confirmed", "checked": 2, "would_cut": 0,
         "would_cut_by_reason": {}}
     assert row["counts"]["triage"] == {"skipped": "profile not confirmed"}
-    # The providers the stages would use are recorded, as on every pass.
-    assert row["config"]["requirements"]["backend"] == "ollama"
-    assert row["config"]["triage"]["provider"] == "ollama"
+    # The provider triage would use is recorded, as on every pass.
+    assert row["config"]["triage"]["backend"] == "ollama"
 
     monkeypatch.setattr(run, "make_extractor", _dead_backend)
     conn = db.connect(dbfile)
@@ -585,7 +580,7 @@ def test_a_pass_before_confirmation_records_its_dry_run_and_the_next_tick_catche
     tick()
     _, caught_up = _runs(dbfile)
     assert caught_up["started_at"] == "2026-12-04T07:00:00.000Z"
-    assert caught_up["counts"]["requirements"]["attempted"] == 2
+    assert caught_up["counts"]["triage"]["attempted"] == 2
 
 
 def test_an_unknown_failure_category_is_stored_as_crashed(tmp_path):
@@ -622,7 +617,7 @@ def test_the_pass_record_is_written_under_the_pass_lock(monkeypatch, tmp_path, o
 
 def test_a_failed_feed_download_is_recorded_and_the_pass_goes_on(
         monkeypatch, tmp_path, offline):
-    dbfile = _boot(tmp_path / "a.db")
+    dbfile = _boot(tmp_path / "a.db", {"target_roles": ["Engineer"]})
     monkeypatch.setattr(run, "make_extractor", _dead_backend)
 
     class ReadTimeout(Exception):
@@ -1000,25 +995,21 @@ def test_run_requirements_counts_cuts_by_check(tmp_path):
     conn = db.connect(bootstrap_db(tmp_path / "a.db"))
     db.upsert_postings(conn, [make_posting("a"), make_posting("b")], now=NOW)
 
-    def requirements_fn(posting):
+    def requirements_fn(posting, *, candidate):
         if posting["external_id"] == "a":
             return {"disqualified": True, "disqualification_reason": "x",
                     "requirements": {"degree": {"pass": False}, "location": {"pass": False}}}
         return {"disqualified": False, "requirements": {"degree": {"pass": True}}}
 
-    tally = pipeline.run_requirements(conn, now=NOW, requirements_fn=requirements_fn, extract=None,
-                                backend="none", model=None, effort=None)
+    tally = pipeline.run_requirements(conn, now=NOW, requirements_fn=requirements_fn)
     assert tally["cut_by_reason"] == {"degree": 1, "location": 1}
-    assert tally["errors_by_category"] == {}
 
 
 def test_run_triage_counts_errors_by_category(tmp_path):
     conn = db.connect(bootstrap_db(tmp_path / "a.db"))
     db.upsert_postings(conn, [make_posting("a", posted_at=NOW[:10])], now=NOW)
     pid = conn.execute("SELECT id FROM job_postings").fetchone()[0]
-    db.save_requirements(conn, pid, state="complete", result={"requirements": {}, "candidate_hash": candidate_hash(None)},
-                      error_category=None, backend="none", model=None, effort=None,
-                      evaluator_version="v", now=NOW)
+    db.save_requirements(conn, pid, result={"requirements": {}, "candidate_hash": candidate_hash(None)}, evaluator_version="v", now=NOW)
 
     def triage_fn(posting):
         raise TriageError("invalid_response")
@@ -1153,23 +1144,6 @@ def test_a_400_that_quotes_the_prompt_names_no_cause(indent):
     # codex prints the endpoint's body, with no status.
     body = json.dumps({"error": {"message": "Invalid input: 'please log in'"}}, indent=indent)
     assert _codex_category("the prompt", f"ERROR: {body}\n" * 2) is None
-
-
-def test_a_categorized_requirements_failure_is_stored_on_the_requirements(tmp_path):
-    from ats_worker.requirements import evaluate_requirements
-    posting = make_posting("a")
-
-    def extract(prompt, schema):
-        raise _HTTPError(401)
-
-    out = evaluate_requirements(posting, extract=extract, candidate={"highest_degree": "Master's"})
-    assert out["provider_error_category"] == "provider_auth"
-    conn = db.connect(bootstrap_db(tmp_path / "a.db"))
-    db.upsert_postings(conn, [posting], now=NOW)
-    pid = conn.execute("SELECT id FROM job_postings").fetchone()[0]
-    db.save_requirements(conn, pid, state="provider_error", result=None,
-                      error_category="provider_auth", backend="api", model="m",
-                      effort=None, evaluator_version="v", now=NOW)
 
 
 # --- daemon startup -----------------------------------------------------------

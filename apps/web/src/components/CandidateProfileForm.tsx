@@ -242,7 +242,7 @@ export function CandidateProfileForm() {
             <div className="space-y-1">
                 <h2 className="text-xl font-semibold">Candidate profile</h2>
                 <p className="text-sm text-muted-foreground">
-                    The one profile every stage reads: fetch, the requirements stage and triage.
+                    The one profile everything reads: what is fetched, and what is kept or cut.
                     {stored ? ` Version ${stored.version}, last set by ${stored.actor}.` : ' Nothing is set yet.'}
                     {' '}A change applies to postings evaluated from the next worker pass on; postings already evaluated keep their verdict.
                 </p>
@@ -275,7 +275,7 @@ export function CandidateProfileForm() {
             <section className="space-y-3 border-t pt-8">
                 <h3 className="text-lg font-semibold">Requirements</h3>
                 <p className="text-sm text-muted-foreground">
-                    The requirements stage cuts a posting that fails any of these, before triage reads it.
+                    A posting that states it fails any of these is cut.
                     Blank means &quot;do not check it&quot; - nothing is assumed about you.
                 </p>
                 <div className="grid grid-cols-2 gap-3">
@@ -348,7 +348,7 @@ export function CandidateProfileForm() {
 
             <section className="space-y-3 border-t pt-8">
                 <h3 className="text-lg font-semibold">Background</h3>
-                <p className="text-sm text-muted-foreground">Entered once; the requirements stage and triage both read it.</p>
+                <p className="text-sm text-muted-foreground">Your highest degree is a requirement; the rest is context for triage.</p>
                 <fieldset className="space-y-2">
                     <legend className="text-sm font-medium">Education</legend>
                     {d.education.map((e, i) => (
@@ -394,12 +394,11 @@ export function CandidateProfileForm() {
             <section className="space-y-3 border-t pt-8">
                 <h3 className="text-lg font-semibold">Preferences and maximum required years</h3>
                 <p className="text-sm text-muted-foreground">
-                    Triage is the keep-or-cut stage: its provider reads each new posting that passed the
-                    requirements. One main duty that is in Not interested can be enough for a cut, even if the rest
+                    Your AI provider reads each new posting against these. One main duty that is in Not interested can be enough for a cut, even if the rest
                     matches. A posting can also be cut when its main work is in neither Target roles nor Open to, so
                     list every kind of work you would accept. One that requires more years of experience than the
-                    maximum you set is cut too. Triage runs once you name a target role; until then those postings
-                    wait, in progress. In the three lists you can paste several entries at once, one per line.
+                    maximum you set is cut too. Nothing is judged until you name a target role; until then
+                    postings wait, in progress. In the three lists you can paste several entries at once, one per line.
                 </p>
                 <div className="grid gap-4 sm:grid-cols-3">
                     <ListEditor id="j-target" max={MAX_PREFERENCES} label="Target roles" items={d.target_roles} onChange={(v) => set('target_roles', v)}

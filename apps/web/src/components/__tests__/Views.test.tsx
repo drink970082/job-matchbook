@@ -620,14 +620,15 @@ describe('putting a removed board back from Activity (#558)', () => {
     })
 })
 
-test('onboarding ticks done steps and hides their help; open steps link to their page', () => {
+test('onboarding: an open step links to its page, and the profile is one step', () => {
     render(<Onboarding intake={null} profileVersion={1}
         steps={{ aiClient: false, provider: false, requirements: true, sources: false, triage: false, first_fetch: false, confirmed: false }} />)
     // The client's commands and texts are in Settings; the step links to them and holds no copy.
     expect(screen.getAllByRole('link', { name: 'Settings' })[0]).toHaveAttribute('href', '/settings#ai-client')
     expect(screen.queryByRole('button', { name: 'Copy' })).toBeNull()
-    expect(screen.getAllByLabelText('done')).toHaveLength(1)
-    expect(screen.queryByText(/fails one of your requirements/)).toBeNull()
+    // The profile is one step: a requirement alone leaves it open (its target role is missing).
+    expect(screen.queryAllByLabelText('done')).toHaveLength(0)
+    expect(screen.getByText(/at least one target role/)).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Sources' })).toHaveAttribute('href', '/sources')
     // No confirm button before the first fetch: there is nothing to review yet.
     expect(screen.queryByRole('button', { name: /Confirm profile/ })).toBeNull()
@@ -649,7 +650,7 @@ test('after the first fetch the checklist shows the intake summary and confirms 
         steps={{ ...steps, requirements: false }} />)
     expect(screen.queryByRole('button', { name: /Confirm profile/ })).toBeNull()
     expect(screen.getByText('Set at least one requirement before you confirm.')).toBeInTheDocument()
-    expect(screen.getByText(/fails one of your requirements/)).toBeInTheDocument()
+    expect(screen.getByText(/at least one requirement, such as/)).toBeInTheDocument()
     unmount()
     // Nor without a provider (#552): fetching needs none, the confirmation does.
     const noProvider = render(<Onboarding intake={intake} profileVersion={3} steps={{ ...steps, provider: false }} />)

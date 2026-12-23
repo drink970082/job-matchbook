@@ -155,7 +155,7 @@ data before selecting it.
   TOCTOU-safe connect; the browser GET needs an intercept-before-connect mechanism
   Playwright does not expose for navigations.
 
-## Requirements stage work
+## Requirement checks
 
 - **A Canadian province code gives no location verdict:** `Vancouver, BC` or `Richmond, BC`
   resolves no country, since 2-letter subdivision codes are left out of the index (`ON` alone is
@@ -166,12 +166,6 @@ data before selecting it.
   America / Americas are regions (`Europe`, `EMEA` name no members), so a user who lists
   one of those discards postings in it. Matters more since #206 removed the assumed US.
 
-- **Sponsorship sentence window on bullet lists:** `_sentences` splits only on `[.!?]`
-  after collapsing whitespace, so a period-free bullet block is one "sentence". On a
-  random 3,000 live descriptions the median longest-sentence share is 13% and 5% exceed
-  half the JD. The fix (split on line breaks too) changes every snippet, so it wants its
-  own branch, a settled corpus and a before/after gate run. Snippets are also spliced
-  into the prompt uncapped.
 - **Two foreign places outvote a lone US city:** with the USA allowed, `London; Manchester;
   Chicago` and `Sydney, New South Wales / Chicago` are cut, though `location_verdict` promises
   that a string naming several countries keeps when one is allowed. Tier B keeps only on the

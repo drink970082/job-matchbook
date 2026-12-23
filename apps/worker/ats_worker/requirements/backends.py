@@ -1,5 +1,5 @@
 """Provider backends — the `extract(prompt, schema) -> dict` adapters that
-`requirements.engine.evaluate_requirements` consumes.
+`triage.judge_extract` consumes.
 
 Adapters behind the backend values (registry: ats_worker.providers):
   · HTTP — ollama (the local server's /api/generate) and api (any OpenAI-compatible
@@ -7,12 +7,10 @@ Adapters behind the backend values (registry: ats_worker.providers):
   · CLI subprocess — codex (schema written to a file, `--output-schema`), claude-code
     (schema passed inline, `--json-schema` takes JSON text and errors on a bare path —
     verified behaviorally 2026-07-23, contrary to what the flag name suggests)
-  · none — no adapter at all; providers.make_extractor returns None
 
 Every adapter returns the PARSED dict or raises ModelResponseError. Nothing here decides
-whether a posting is disqualified: the model only extracts JOB facts, and
-`requirements.engine._requirements_verdict` applies the candidate's constraint in code. A raised
-ModelResponseError is caught by evaluate_requirements and errs toward KEEP.
+whether a posting is cut: the model answers closed questions and `triage.decide` applies the
+candidate's constraints in code. A raised ModelResponseError leaves the posting waiting.
 
 Imports of provider SDKs are deferred to the first call so importing this module —
 and building an adapter in tests — never needs the SDK or a key.
@@ -29,8 +27,8 @@ from .errors import ModelResponseError
 from .errors import cli_failure_category, codex_error
 from ats_worker.providers import PROVIDERS
 
-# The context window asked of Ollama, in tokens. Ollama drops what does not fit, so each
-# stage cuts the description well below it (MAX_DESCRIPTION_CHARS there).
+# The context window asked of Ollama, in tokens. Ollama drops what does not fit, so
+# triage cuts the description well below it (MAX_DESCRIPTION_CHARS there).
 OLLAMA_NUM_CTX = 8192
 
 def _parse(raw: str, provider: str) -> dict:
@@ -48,13 +46,8 @@ def make_ollama_extract(*, http, ollama_host: str, model: str | None = None,
                         temperature: float = 0.0, seed: int = 0,
                         num_ctx: int = OLLAMA_NUM_CTX, timeout: int = 180):
     """Build the `extract(prompt, schema) -> dict` callable for the local Ollama
-    provider, the only free one.
-
-    `schema` is accepted and ignored: this call uses Ollama's `format="json"` mode,
-    which constrains output to *some* JSON object rather than to a schema. Keeping
-    the parameter means every backend has one signature; the schema-enforcing
-    backends use it. Behavior is byte-identical to the pre-seam call.
-    """
+    provider, the only free one. Ollama holds the reply to `schema`: under plain
+    `format="json"` the default model leaves out questions and makes up answers."""
     options = {
         "temperature": temperature,
         "seed": seed,
@@ -65,22 +58,22 @@ def make_ollama_extract(*, http, ollama_host: str, model: str | None = None,
     }
 
     def extract(prompt: str, schema: dict) -> dict:
-        return _post(http, ollama_host, model, prompt, options=options, timeout=timeout)
+        return _post(http, ollama_host, model, prompt, schema, options=options, timeout=timeout)
 
     return extract
 
 
-def _post(http, ollama_host: str, model: str, prompt: str, *, options: dict, timeout: int) -> dict:
+def _post(http, ollama_host: str, model: str, prompt: str, schema: dict, *, options: dict, timeout: int) -> dict:
     """One Ollama /api/generate call, returning the parsed JSON object."""
     resp = http.post(
         f"{ollama_host}/api/generate",
         json={
             "model": model,
             "prompt": prompt,
-            "format": "json",
+            "format": schema,
             # Disable "thinking" mode. Reasoning models (Qwen3/Qwen3.5, etc.)
             # otherwise route output to a separate `thinking` field and leave
-            # `response` EMPTY under format=json, so parsing fails on every posting.
+            # `response` EMPTY, so parsing fails on every posting.
             "think": False,
             "stream": False,
             # Keep the model resident across the batch (one call per posting), so it

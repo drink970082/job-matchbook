@@ -26,7 +26,7 @@ def _stamp(t: float) -> str:
 
 def answer_connection_tests(db_path, *, check, now=None) -> int:
     """Answer the web's pending "Test connection" requests with one `check()` (run.py's
-    `check_providers`, which returns the rows); returns how many were answered. Nothing
+    `check_provider`); returns how many were answered. Nothing
     pending reads no settings and calls nothing. The requests are claimed before the
     provider calls, so a result that cannot be written is not retried (each retry would
     spend a call); requests older than a day are deleted."""

@@ -28,11 +28,6 @@ def test_only_the_api_backend_is_metered():
 
 # --- make_extractor: the registry's one way to an adapter ---------------------------
 
-def test_make_extractor_none_returns_no_extract():
-    # The provider `none` must produce NO callable at all — evaluate_requirements then runs
-    # the deterministic gates only and never attempts a provider call.
-    assert make_extractor("none", env={}, http=None) is None
-
 
 def test_make_extractor_ollama_builds_a_working_extract(monkeypatch):
     calls = []

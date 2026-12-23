@@ -62,20 +62,17 @@ model job_postings {
   @@index([source, source_last_check_attempted_at])
 }
 
-// The requirements stage's result for one posting: complete (a cut sets
-// job_postings.verdict `cut`; its reason is the checks in result_json.requirements that
-// failed, derived in lib/posting-reason.ts), or a provider failure retried on a later pass. A failed recheck keeps the complete result.
+// The requirements checked for one posting: first by code alone, then with the checks the triage
+// call's answers settled. A cut sets job_postings.verdict `cut`; its reason is the checks in
+// result_json.requirements that failed (lib/posting-reason.ts).
 model requirements_verdicts {
   id                Int          @id @default(autoincrement())
   job_posting_id    Int          @unique
-  state             String       // complete | provider_error
-  result_json       String?      // nested requirements result; null on provider error
-  error_category    String?      // the latest failure; on a complete row, of a recheck that failed since
-  error_message     String?      // fixed sanitized summary; never provider output
-  failed_attempts   Int          @default(0) // counted failures of the posting's own check (never an outage, login or quota) since the last complete result, under one candidate; the third gives up: result_json.given_up
-  failure_pending   Boolean      @default(false) // its last failure was its own and counts at the stage's next answer, unless an outage failure or a breaker trip comes first
-  failure_candidate_hash String? // the candidate (requirements.candidate_hash) its failures were made under; a failure under another resets the count
-  backend           String
+  state             String       // complete; an older row can hold provider_error, which the next pass replaces
+  result_json       String?      // nested requirements result
+  error_category    String?      // older rows only
+  error_message     String?      // older rows only
+  backend           String       // deterministic (code alone) | triage (completed by its call); an older row can name a provider
   model             String?
   effort            String?
   evaluator_version String
@@ -97,7 +94,7 @@ model triage_verdicts {
   state                   String       // complete | provider_error (retried on a later pass) | given_up (failed for good; the posting is kept)
   verdict                 String?      // kept | cut; null on provider_error and given_up
   reasons_json            String?      // JSON array of closed reason codes; ["triage_given_up"] on given_up
-  result_json             String?      // native answers of both questions
+  result_json             String?      // the answer to every question asked, by question id
   error_category          String?      // the latest failure; on given_up, why triage did not run
   failed_attempts         Int          @default(0) // failed attempts of the posting's own request (never a provider outage); the third, or a request_too_large, is given_up
   model                   String?
@@ -257,24 +254,14 @@ model pass_records {
 
 // The runtime settings (#252): one row, id=1, every column nullable, NULL = not set. A
 // pass reads it at its start (apps/worker/ats_worker/settings.py); a NULL is the default.
-// Set in the web only; no flag, environment variable or file holds a second copy. A provider slot (`provider_*` = the default provider of both stages,
-// `requirements_*`, `triage_*`) counts as set when its backend is. An empty cap is no cap.
+// Set in the web only; no flag, environment variable or file holds a second copy. One provider (`provider_*`) answers every model
+// call; it counts as set when its backend is. An empty cap is no cap.
 model runtime_settings {
   id                    Int      @id
-  provider_backend      String?
+  provider_backend      String? // a worker provider, or openrouter-native (JEV)
   provider_base_url     String?
   provider_model        String?
   provider_effort       String?
-  requirements_backend  String?
-  requirements_base_url String?
-  requirements_model    String?
-  requirements_effort   String?
-  triage_backend        String? // any provider but none, or openrouter-native
-  triage_base_url       String?
-  triage_model          String?
-  triage_effort         String?
-  requirements_call_cap Int?
-  requirements_workers  Int?
   triage_limit          Int?
   triage_spend_cap_usd  Float? // openrouter-native only
   feeds_enabled         Boolean?

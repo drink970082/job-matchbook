@@ -7,7 +7,7 @@ import { makeApplication, makeJobPosting, makeWatchlistRow } from '@/test-utils/
 beforeEach(resetDb)
 afterAll(() => prisma.$disconnect())
 
-test('setup is complete once the default provider, requirements, triage, a board, a posting and the confirmation exist; the AI client is optional', async () => {
+test('setup is complete once the provider, requirements, triage, a board, a posting and the confirmation exist; the AI client is optional', async () => {
     expect(await getSetupStatus()).toEqual({ complete: false, intake: null, wouldCut: null, profileVersion: null,
         steps: { aiClient: false, provider: false, requirements: false, sources: false, triage: false, first_fetch: false, confirmed: false } })
     expect(await confirmCandidateProfile(1)).toEqual({ success: false, error: 'Fill in the candidate profile first' })
@@ -54,7 +54,7 @@ test('setup is complete once the default provider, requirements, triage, a board
     expect((await prisma.candidate_profile.findUnique({ where: { id: 1 } }))!.confirmed_at).toBe(confirmedAt)
     expect(await prisma.audit_log.findMany({ where: { entity: 'candidate_profile', action: 'confirm' },
         select: { actor: true } })).toEqual([{ actor: 'web' }])
-    // Setup is not complete without the default provider (#253), which an older install can lack.
+    // Setup is not complete without a provider (#253), which an older install can lack.
     await prisma.runtime_settings.update({ where: { id: 1 }, data: { provider_backend: null } })
     expect(await getSetupStatus()).toMatchObject({ complete: false, steps: { provider: false, confirmed: true } })
     await prisma.runtime_settings.update({ where: { id: 1 }, data: { provider_backend: 'codex' } })
