@@ -122,11 +122,11 @@ default; they need the browser image or the browser extra), it opens a page in h
 passive check that only waits for JavaScript to run. It will not go further:
 
 - It does not solve CAPTCHAs, log in, rotate IP addresses or use proxies.
-- A pass reads each board once, on the schedule you set, for your own search.
+- A run reads each board once, on the schedule you set, for your own search.
 - On the boards that page through many requests (Workday, Phenom), it spaces requests to each host.
-  When a site answers "too many requests", it waits as long as the site asks, or stops for that pass.
+  When a site answers "too many requests", it waits as long as the site asks, or stops for that run.
 - When a challenge stops plain HTTP, it does not keep asking: it leaves the site alone for the rest of
-  the pass.
+  the run.
 
 You choose which sites it reads, and you are responsible for that use. Some sites' terms forbid
 automated access; read them for the boards you add, and leave out any that refuse it. If a company
