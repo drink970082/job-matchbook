@@ -5,7 +5,7 @@ import { SectionHead } from './ProfileEditors'
 import type { McpTemplates } from '@/lib/mcp/templates'
 
 // "AI client" in Settings: there whether or not setup is complete, so a second
-// client, or a text needed again, is always found. The setup checklist links here.
+// client, or a text needed again, is always found. Setup links here.
 export function AiClientSettings({ templates, url }: { templates: McpTemplates; url: string }) {
     return (
         <section className="space-y-6">

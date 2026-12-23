@@ -264,7 +264,7 @@ def run_once(*, db_path, settings: settings_mod.Settings | None = None,
             print(f"expired {gone} dead posting(s)")
 
         # The confirmation gate (#227): until the operator confirms the profile (the web
-        # setup checklist, after reading the intake summary), a pass fetches and applies the
+        # setup page, after reading what the filters let through), a pass fetches and applies the
         # scope only. No model stage is built or called; the postings stay in progress, and
         # the first confirmed pass evaluates them. The pass records what the current
         # requirements would cut among them (a dry run). The confirmation is the one
@@ -274,7 +274,7 @@ def run_once(*, db_path, settings: settings_mod.Settings | None = None,
             state = "no candidate profile is stored" if prof is None else \
                 "the candidate profile is not confirmed"
             print(f"[gate] {state}: no requirements stage or triage call this pass (set it up and "
-                  "confirm it in the web setup checklist)")
+                  "press Start judging on the web page Setup)")
             record("requirements", {"skipped": GATE_SKIPPED,
                               **pipeline.preview_gate(conn, now=now, candidate=candidate)})
             record("triage", {"skipped": GATE_SKIPPED})

@@ -41,13 +41,13 @@ function Said({ state }: { state: RunState }) {
 
 interface Run { state: RunState | null; busy: boolean; run: () => Promise<void> }
 const Context = createContext<Run | null>(null)
-const useRun = () => {
+export const useRun = () => {
     const shared = useContext(Context)
     if (!shared) throw new Error('useRun needs a RunProvider (AppShell)')
     return shared
 }
 
-// "Run now" (#551), shared by the sidebar, Runs and the setup checklist. The worker decides: it runs
+// "Run now" (#551), shared by the sidebar, Runs and Setup. The worker decides: it runs
 // one at a time, and none within 15 minutes of the last start unless one is due anyway.
 // The request still waiting for its answer. Each page has its own provider, so it is kept here: the
 // next page takes the wait over.
@@ -123,7 +123,7 @@ export function RunNow() {
     )
 }
 
-// On Runs and in the setup checklist: the same button with what it spends and what it answered.
+// On Runs and in Setup: the same button with what it spends and what it answered.
 export function RunPassButton() {
     const { state, busy, run } = useRun()
     const mounted = useNow() !== null // a clock time is the browser's zone, never the server's

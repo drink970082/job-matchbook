@@ -155,3 +155,24 @@
     .shell[data-menu="sections"] { grid-template-columns: 13rem minmax(0, 1fr); }
   }
 }
+
+/* Setup: the decided postings (SetupFlowPage.tsx). A cut one is struck in red, then shrinks and fades. */
+@layer components {
+  .judged-row {
+    max-height: 3rem;
+    padding-block: 0.4rem;
+    overflow: hidden;
+    animation: judged-in 200ms ease-out;
+    transition: max-height 500ms ease, padding 500ms ease, opacity 500ms ease, font-size 500ms ease;
+  }
+  .judged-line {
+    background: linear-gradient(var(--destructive), var(--destructive)) no-repeat 0 55% / 0 1.5px;
+  }
+  .judged-row[data-cut] .judged-line { animation: judged-strike 350ms 250ms ease-out forwards; }
+  .judged-row[data-gone] { max-height: 0; padding-block: 0; opacity: 0; font-size: 0.7rem; }
+  @keyframes judged-in { from { opacity: 0; } }
+  @keyframes judged-strike { to { background-size: 100% 1.5px; } }
+  @media (prefers-reduced-motion: reduce) {
+    .judged-row, .judged-line { transition: none; animation-duration: 1ms !important; animation-delay: 0s !important; }
+  }
+}

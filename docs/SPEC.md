@@ -1134,10 +1134,10 @@ through Prisma and writes only through Server Actions.
   `/settings`, each inside `AppShell` (`/sources` and `/activity` redirect to `/companies` and `/runs`).
   Its sidebar (a bar across the top on a narrow screen) is narrow, each page an icon over its name;
   inside Settings it holds the sections of Settings instead (`SettingsMenu`), under Back, which leads
-  to the page before. Its last item on every page is "Run now" (`RunNow`), with how long ago the last
+  to the page before, and inside Setup its steps (`SetupMenu`). Its last item on every page is "Run now" (`RunNow`), with how long ago the last
   pass started; the worker's answer comes as a message. Around it: the Jobs badge (kept postings first
-  fetched in the last 24 hours), the pass problem line when the user has to act (§9) and, while
-  setup is incomplete, the `Onboarding` checklist. Each page loads only its own data. The web, MCP's texts
+  fetched in the last 24 hours), the pass problem line when the user has to act (§9). While
+  setup is open, Setup is the first page of the menu and `/` leads there. Each page loads only its own data. The web, MCP's texts
   and the user docs call a pass a run; the code, the tables and MCP's field names say pass.
   - **Applications** (`ApplicationsView`): the tracker. Add, edit, status changes with
     history, delete, CSV import and export, link to postings and unlink, the KPI grid and two
@@ -1173,7 +1173,7 @@ through Prisma and writes only through Server Actions.
     timeline (`lib/audit-actions.ts`, §9): what the user and the AI client changed. "Run now"
     (`RunPassButton`, `lib/pass-request-actions.ts`, §7.1 `run.py`; one state with the sidebar's, `RunProvider`)
     sits in the status card, and in
-    the setup checklist at the first fetch and once the profile is confirmed: it says it uses the caps in
+    Setup when a run is owed and none goes: it says it uses the caps in
     Settings and what the last pass spent on a metered triage provider, then "Asked the worker to start", "Running since
     14:02" (off while the newest pass runs, within its interval, whoever started it), the refusal with
     the time to try again, or after 40 s, or once the worker answers `expired`, that the worker
@@ -1241,23 +1241,28 @@ through Prisma and writes only through Server Actions.
     A save sends only what the user changed, and a setting left out keeps its stored value, so
     neither writer undoes the other's change to another setting. The watchlist
     boards themselves are on the Companies page.
-  - **Setup checklist** (`Onboarding`, `lib/setup-actions.ts`, which MCP
-    `get_setup_status` returns; pinned by the `setup` cases of `candidate-profile-cases.json`, which the worker's
-    `requirements_candidate()` and `triage_inputs()` also run):
-    a requirement set, a board watched, triage set up (a target role), a posting fetched, a provider stored, the profile confirmed. The web shows the requirement and the target role as one step, "Say what you need and what you want". The
-    AI client step is the one optional step: it ticks on the first authorized MCP request, or on an MCP write already stored. Between the first fetch and the confirmation its last
-    step shows the funnel of the latest pass, with the drops by title and age to judge the
-    title lists by, and how many postings are in progress (`intake`, with `in_progress`).
-    Its "Confirm profile and start evaluating" button (`confirmCandidateProfile`) refuses
-    without a requirement or a provider (the checklist then shows what is missing in place of
-    the button), is refused when a version other than the one it sends is
-    stored, and sets `confirmed_at` once. On Settings it sends the version the profile form
-    shows (`ShownProfileProvider` in `AppShell` carries it across), and it is disabled while
-    the form holds unsaved edits or shows no stored profile; the second case offers "Show
-    it". Other pages do not show the profile: there it sends the version the page was last
-    rendered with, and a refresh of that page moves it. After a refusal the form and the
-    checklist re-read what is stored. The second click of a double click does nothing. The AI client step links to the Settings
-    section below and holds no copy of it.
+  - **Setup** (`/setup`, `SetupFlowPage`, `lib/setup-actions.ts`): five steps, one shown at a time and
+    named in the address (`?step=`): the profile, the companies, the AI provider, the first fetch, the
+    first postings. A step opens once those before it are done; an address past that leads to the next
+    step. The page asks the server every 1.5 s, so a profile an AI client saves, or a run, moves it on.
+    Setup is open (`open`: in the menu, and where `/` leads) until a requirement, a target role, a
+    board and a provider are stored, the profile is confirmed, and one run that started after the
+    confirmation has ended `ok`.
+    Leaving the provider step asks for a run when none has read a board yet. The fetch step reads the
+    newest `ok` run that did: what it listed, how many titles it dropped with up to three of them, and
+    how many fit at 14, 30 and 60 days (`titled_within`, §9); for another stored limit, the postings in progress. "Start judging"
+    (`startJudging`) stores the chosen age, confirms the profile (`confirmCandidateProfile`: refused
+    without a requirement or a provider, and when a version other than the one the page was opened with
+    is stored; it sets `confirmed_at` once) and asks for a run, which the confirmation makes due at once.
+    The last step follows that run from its pass record: boards read, then postings judged. Up to 14
+    decided postings show one after another, a cut one struck, then shrunk and faded into the count;
+    then the kept count with a link to them and to the cuts (`/jobs?state=cut`), or, with none kept,
+    the requirement that cut most and the setting that changes it, or that the AI judged none.
+    MCP `get_setup_status` returns `steps`, `complete` and, between the first fetch and the
+    confirmation, `intake` and `wouldCut`; `steps` is pinned by the `setup` cases of
+    `candidate-profile-cases.json`, which the worker's `requirements_candidate()` and `triage_inputs()` also
+    run. Its step `aiClient` is optional: done on the first authorized MCP request, or on an MCP write
+    already stored.
   - **AI client** (`AiClientSettings`, at
     `/settings?section=ai-client`, whether or not setup is complete): `ConnectedClients` makes a client key
     from a name and a scope, and shows it once, inside each client's text; it is in the component's
@@ -1475,8 +1480,8 @@ to other adapters.
   checked (`source_last_checked_at`) in the last 7 days reads "Last seen 12d ago" in the table, counted from the later of the two, also
   when its board left the watchlist; that is no state, no filter and no change of order. A posting kept
   because triage failed for good on it is listed with the reason `triage_given_up`.
-  The line above the list is the same on every install; that triage is not set up is the setup
-  checklist's to say (§7.2). The Jobs nav badge counts this
+  The line above the list is the same on every install; that triage is not set up is Setup's
+  to say (§7.2). The Jobs nav badge counts this
   view's rows first fetched in the last 24h. `postedSince` (a `YYYY-MM-DD` cutoff the UI computes in the viewer's local days for 1 / 7 / 30, matching the row's "3d ago") bounds the posted day; the only
   sort is newest posted.
 
@@ -1516,8 +1521,8 @@ to other adapters.
   The profile and `confirmed_at` are one read at the start of the pass. A pass that
   started unconfirmed runs no model stage, whatever is confirmed meanwhile; the later
   `confirmed_at` makes the next hourly tick run a pass (`pass_due`). The web confirms
-  only the stored version its click names: the one the profile form shows, or, on a page
-  without the form, the one the page was last rendered with (§7.2 "Setup checklist"). `confirmed_at` is
+  only the stored version its click names: the one Setup's page was opened with
+  (§7.2 "Setup"). `confirmed_at` is
   stamped just before its transaction commits: a pass that starts and reads the profile
   between the two, in a later second than the stamp, gets no catch-up pass, and its
   postings wait for the next pass.
@@ -2117,7 +2122,7 @@ than the pass interval, no pass within the interval (the longer of the one the l
 on and the one stored in Settings) and an hour, or a last pass recorded in the future is shown
 as a problem. A killed
 pass still reads `running` until the next pass starts or the interval elapses. The strip, the
-Settings forms, the setup checklist and the browser-source warning read the last pass through one
+Settings forms, Setup and the browser-source warning read the last pass through one
 function (`latestPass`, `lib/latest-pass.ts`). `describePass` (`lib/pass-record.ts`) alone decides
 what is a problem and writes one line per stage, with a warning flag, for the strip and MCP. A
 problem is what the user has to act on: also a stage skipped for any reason but the missing
@@ -2137,7 +2142,9 @@ tallies use the glossary's words: `cut` and `cut_by_reason` (per failed check) a
 requirements gate's cuts at fetch and the requirements stage's, a feed has `cut`, triage has
 `kept`, `cut` and `cut_by_reason` (the requirements its answers failed), the dry run before confirmation `would_cut` and `would_cut_by_reason`
 (`get_setup_status.wouldCut`, null when the latest pass has none), and the closure re-check's
-tally is `closures`;
+tally is `closures`. The fetch and triage tallies are written while the pass goes, after each board and before each posting,
+with `boards_total` and `queued` as what they count towards. `titled_within` is how many listings fit the title
+filters at 14, 30 and 60 days, whatever the stored limit dropped; `dropped_title_examples` holds up to five titles;
 the requirements stage's tally (`counts_json`) sits under `requirements`, as its checks do in
 `requirements_verdicts.result_json` (evaluator version `requirements-v5`); the config
 (`config_json`) holds the provider under `triage`: `backend`, `model`, `effort`, `limit`, `max_usd`.
@@ -2155,18 +2162,18 @@ an old key is left out of the lines, never shown as 0. A requirements tally with
 **The pass problem line** (`needsAction`, beside `describePass`; read by `lib/page-problem.ts`).
 Every page shows one line above its content, with a link to Runs, when the user has to act:
 the pass record's `problem`, and each subscription the worker found logged out (`auth_required`,
-§7.1 `usage.py`). Otherwise there is no line. While setup is incomplete it leaves out what the
-checklist says: no pass yet; `settings_invalid` on a confirmed profile while no provider is stored; a triage skipped for
+§7.1 `usage.py`). Otherwise there is no line. While setup is incomplete it leaves out what
+Setup says: no pass yet; `settings_invalid` on a confirmed profile while no provider is stored; a triage skipped for
 want of a target role while that step is open. An answer saved after that pass started also ends
 those two: the profile for the target role, and, during setup, the settings for
 `settings_invalid`. The worker starts no pass while its settings are invalid, so the age of that
 record does not call it stopped: during setup the line does so only once no pass has started for
 two hours after the save, plus the pass interval when an earlier pass can count for it. MCP
 `get_ats_overview` gives the same two parts as `last_pass.problem` and `login_problem`, without these
-exceptions: they say what the last pass found, and the checklist is another tool's answer
+exceptions: they say what the last pass found, and setup is another tool's answer
 (`get_setup_status`). A key added or a login renewed since shows with the next pass. A read that fails is logged and shows no line.
 
-**Intake funnel** (#248; web `lib/intake-funnel.ts` on the Runs page and in the setup checklist, MCP
+**Intake funnel** (#248; web `lib/intake-funnel.ts` on the Runs page, MCP
 `get_ats_overview.intake_funnel`, one rule in both, pinned by
 `apps/web/src/__tests__/fixtures/intake-funnel-cases.json`): `latest_pass`, the newest pass with
 intake figures, and `last_7_days`, the passes started in that time. Each is a list of stages with
@@ -2206,11 +2213,12 @@ changes it.
 |---|---|
 | A fetch-time gate miss is stored as a cut with its requirements result and makes no model call | `apps/worker/tests/test_pipeline.py::test_run_fetch_stores_a_location_miss_as_a_requirements_discard` |
 | A watchlist miss and a feed miss of one posting are stored identically | `apps/worker/tests/test_feed_pipeline.py::test_a_watchlist_and_a_feed_location_miss_are_stored_identically` |
-| The profile form is read-only while a save or a confirmation runs | `apps/web/src/components/__tests__/ConfirmProfile.test.tsx::the preference lists take no typing during a save, so none is lost after it` |
-| A save that never answers gives the form back with its edits, and nothing is confirmed until a re-read | `apps/web/src/components/__tests__/ConfirmProfile.test.tsx::a save opens the form again with the edits, says so, and confirms nothing until a re-read` |
+| The profile form is read-only while a save runs | `apps/web/src/components/__tests__/ProfileForm.test.tsx::the preference lists take no typing during a save, so none is lost after it` |
+| A save that never answers gives the form back with its edits | `apps/web/src/components/__tests__/ProfileForm.test.tsx::a save opens the form again with the edits, and says so, until a re-read` |
 | A profile save refuses a field that changed since it was read, and saves nothing | `apps/web/src/__tests__/candidate-profile.int.test.ts::is refused whole when a sent field has another value now, and answers with the stored profile` |
-| A form older than the stored profile keeps the fields it did not edit, and names them | `apps/web/src/components/__tests__/ConfirmProfile.test.tsx::a save keeps the fields it did not edit, shows them, and names them before they are confirmed` |
-| Confirm confirms only the version the profile form on its page shows, and nothing while that form holds unsaved edits | `apps/web/src/components/__tests__/ConfirmProfile.test.tsx::a refresh from another form does not let the button confirm a version the profile form does not show` |
+| A form older than the stored profile keeps the fields it did not edit, and names them | `apps/web/src/components/__tests__/ProfileForm.test.tsx::a save keeps the fields it did not edit, shows them, and names them` |
+| Start judging confirms only the profile version its page was opened with; another is refused once | `apps/web/e2e/setup-flow.spec.ts::a profile changed behind the page is refused once, and nothing is confirmed unseen` |
+| `titled_within` counts each listing once, whatever the age limit is | `apps/worker/tests/test_pass_records.py::test_titled_within_counts_each_listing_once_whatever_the_age_limit` |
 | Before confirmation a fetched requirements miss is stored in progress and counted in the dry run; the first confirmed pass cuts it with no provider call | `apps/worker/tests/test_evaluate_once.py::test_before_confirmation_a_fetched_requirement_miss_is_stored_in_progress` |
 | Before confirmation the stub gate drops on scope only | `apps/worker/tests/test_evaluate_once.py::test_the_stub_gate_judges_requirements_only_once_confirmed` |
 | Before confirmation the feed gets the scope and no requirement | `apps/worker/tests/test_evaluate_once.py::test_the_feed_gets_the_requirements_only_once_confirmed` |
@@ -2741,7 +2749,7 @@ changes it.
 | A listing several passes list counts once in the 7-day funnel | `apps/web/src/__tests__/intake-funnel.int.test.ts::a listing that several passes list counts once in the 7 days, as the posting one of them stored` |
 | A board that failed after storing postings makes no funnel figure negative | `apps/web/src/__tests__/intake-funnel.int.test.ts::postings of a board that failed after storing them count as listed, so nothing is negative` |
 | The funnel's latest pass is the newest one with intake figures, however old | `apps/web/src/__tests__/intake-funnel.int.test.ts::the latest pass is the newest one with intake figures, also when it is older than 7 days` |
-| Before the confirmation the checklist shows the latest pass, and counts every posting let through | `apps/web/src/components/__tests__/Views.test.tsx::after the first fetch the checklist shows the intake summary and confirms the profile (#227)` |
+| Setup stays open until a run that started after the confirmation has ended `ok` | `apps/web/src/__tests__/setup.int.test.ts::Setup stays open until a run that started after the confirmation has ended ok (#603)` |
 | A recorded pass leaves nothing unaccounted | `apps/worker/tests/test_pass_records.py::test_run_fetch_counts_every_drop_by_cause` |
 | Every posting a pass inserts carries the pass's `started_at` | `apps/worker/tests/test_pass_records.py::test_every_posting_a_pass_inserts_carries_the_pass_started_at` |
 

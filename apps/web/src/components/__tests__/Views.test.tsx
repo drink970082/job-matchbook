@@ -2,7 +2,6 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { ApplicationsView } from '@/components/ApplicationsView'
 import { JobsView } from '@/components/JobsView'
 import { ActivityTab } from '@/components/ActivityTab'
-import { Onboarding } from '@/components/Onboarding'
 import { ShownProfileProvider } from '@/components/ShownProfile'
 import type { PassFunnel } from '@/lib/intake-funnel'
 import * as applicationActions from '@/lib/application-actions'
@@ -619,67 +618,6 @@ describe('putting a removed board back from Activity (#558)', () => {
         await waitFor(() => expect(button()).toBeNull())
         expect(toast.warning).toHaveBeenCalledWith(expect.stringContaining('Browser sources were off.'))
     })
-})
-
-test('onboarding: an open step links to its page, and the profile is one step', () => {
-    render(<Onboarding intake={null} profileVersion={1}
-        steps={{ aiClient: false, provider: false, requirements: true, sources: false, triage: false, first_fetch: false, confirmed: false }} />)
-    // The client's commands and texts are in Settings; the step links to them and holds no copy.
-    expect(screen.getAllByRole('link', { name: 'Settings' })[0]).toHaveAttribute('href', '/settings?section=ai-client')
-    expect(screen.queryByRole('button', { name: 'Copy' })).toBeNull()
-    // The profile is one step: a requirement alone leaves it open (its target role is missing).
-    expect(screen.queryAllByLabelText('done')).toHaveLength(0)
-    expect(screen.getByText(/at least one target role/)).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Companies' })).toHaveAttribute('href', '/companies')
-    // No confirm button before the first fetch: there is nothing to review yet.
-    expect(screen.queryByRole('button', { name: /Confirm profile/ })).toBeNull()
-})
-
-test('after the first fetch the checklist shows the intake summary and confirms the profile (#227)', async () => {
-    const profileActions = jest.requireMock('@/lib/profile-actions')
-    profileActions.confirmCandidateProfile.mockResolvedValueOnce({ success: false, error: 'The profile changed' })
-        .mockResolvedValueOnce({ success: true })
-    const latest_pass: PassFunnel = { started_at: '2026-11-24T05:00:00.000Z', kept: 1, stages: [
-        { stage: 'dropped', input: 40, reasons: { title: 30 }, output: 10 },
-        { stage: 'in_progress', input: 10, reasons: { in_progress: 4 }, output: 6 },
-        { stage: 'cut', input: 6, reasons: { requirements: 5, triage: 0, human: 0 }, checks: { location: 5 }, output: 1 }] }
-    const steps = { aiClient: true, provider: true, requirements: true, sources: true, triage: false, first_fetch: true, confirmed: false }
-    // The count is of every posting in progress, not of the ones the latest pass stored.
-    const intake = { latest_pass, in_progress: 1204, last_7_days: { passes: 2, passes_without_intake: 0, since: 'x', stored: 9, stages: [], kept: 0 } }
-    // No requirement yet: no button, and the step says why.
-    const { unmount } = render(<Onboarding intake={intake} profileVersion={3}
-        steps={{ ...steps, requirements: false }} />)
-    expect(screen.queryByRole('button', { name: /Confirm profile/ })).toBeNull()
-    expect(screen.getByText('Set at least one requirement before you confirm.')).toBeInTheDocument()
-    expect(screen.getByText(/at least one requirement, such as/)).toBeInTheDocument()
-    unmount()
-    // Nor without a provider (#552): fetching needs none, the confirmation does.
-    const noProvider = render(<Onboarding intake={intake} profileVersion={3} steps={{ ...steps, provider: false }} />)
-    expect(screen.queryByRole('button', { name: /Confirm profile/ })).toBeNull()
-    expect(screen.getByText('Choose the AI provider before you confirm.')).toBeInTheDocument()
-    expect(screen.getByText(/The worker fetches without one/)).toBeInTheDocument()
-    noProvider.unmount()
-    render(<Onboarding intake={intake} wouldCut={3} profileVersion={3} steps={steps} />,
-        { wrapper: ShownProfileProvider })
-    // The latest pass has the drops by the title lists; the 7 days start after them.
-    expect(screen.getByRole('table', { name: /^Latest run, started \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC$/ })).toHaveTextContent('title 30')
-    expect(screen.queryByText(/Last 7 days/)).toBeNull()
-    expect(screen.getByText('by a requirement 5 (location 5)')).toBeInTheDocument()
-    expect(screen.getByText(/let 1,204 posting\(s\) through so far/)).toHaveTextContent(
-        'Your current requirements would cut 3 of them for free first.')
-    // Before confirmation no requirement cuts, but scope drops do apply (#446).
-    expect(screen.getByText(/no requirement cuts one/)).toHaveTextContent(
-        'Your title filters and maximum posting age do apply: a posting outside them is dropped, not stored.')
-    const button = screen.getByRole('button', { name: 'Confirm profile and start evaluating' })
-    fireEvent.click(button)
-    expect(await screen.findByRole('alert')).toHaveTextContent('The profile changed')
-    // The click confirms the version shown; a refusal re-reads the checklist, so the next
-    // click sends the version the user has now been told to review (#469).
-    expect(profileActions.confirmCandidateProfile).toHaveBeenLastCalledWith(3)
-    expect(refresh).toHaveBeenCalledTimes(1)
-    fireEvent.click(button)
-    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(2))
-    expect(screen.queryByRole('alert')).toBeNull()
 })
 
 // --- the Applications forms: what each keeps when its write is not made (#462) -------------

@@ -239,9 +239,10 @@ test('a tally key renamed in the worker changes what the web shows, except the k
             }
         }
     }
-    expect([...all].filter((key) => !read.has(key)).sort()).toEqual(['feed.cut', 'fetch.cut',
-        'fetch.cut_by_reason', 'requirements.cut_by_reason', 'requirements.given_up', 'requirements.passed',   // given_up is 0 in each
-        'requirements.would_cut_by_reason', 'triage.cut_by_reason', 'triage.model'])
+    // The setup page reads some of these: fetch's boards_total, titled_within and the examples, triage's queued, each cut_by_reason.
+    expect([...all].filter((key) => !read.has(key)).sort()).toEqual(['feed.cut', 'fetch.boards_total', 'fetch.cut',
+        'fetch.cut_by_reason', 'fetch.dropped_title_examples', 'fetch.titled_within', 'requirements.cut_by_reason', 'requirements.given_up', 'requirements.passed',   // given_up is 0 in each
+        'requirements.would_cut_by_reason', 'triage.cut_by_reason', 'triage.model', 'triage.queued'])
 })
 
 test('a record of before #449 says nothing of what it has under another name', () => {

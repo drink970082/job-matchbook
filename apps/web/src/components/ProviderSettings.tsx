@@ -152,7 +152,7 @@ export function ProviderSettings() {
             toast.success(r.data?.unchanged ? 'AI provider: nothing changed' : 'AI provider saved; it applies from the next run')
             if (r.data?.keyCleared) toast.success('The base URL changed, so its key was cleared')
             await load()
-            router.refresh() // the setup checklist re-reads the provider step
+            router.refresh() // Setup re-reads the provider step
         } finally {
             setSaving(false)
         }

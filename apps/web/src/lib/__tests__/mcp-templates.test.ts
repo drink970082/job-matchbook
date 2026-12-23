@@ -25,7 +25,7 @@ test('the client templates point at the web MCP endpoint and carry no real key',
 test('the texts to copy carry the rules of the server instructions (#477)', () => {
     for (const rule of ['Do not assume anything about me', 'save it with set_candidate_profile once I agree',
         'add the boards I confirm', 'End by calling get_setup_status again, and tell me in plain words what is left',
-        'choosing the AI provider in Settings (the worker fetches without one, but I cannot confirm', 'confirming the profile in the setup checklist',
+        'choosing the AI provider in Settings (the worker fetches without one, but I cannot confirm', 'pressing Start judging on the page Setup, which confirms the profile',
     ]) expect(t['prompt-set-me-up.txt']).toContain(rule)
     for (const rule of ['however it is spelled, do not record a second one', 'list the ones it could be and ask me: never guess',
     ]) expect(t['prompt-log-application.txt']).toContain(rule)
@@ -71,7 +71,7 @@ test('the fill-in text guesses nothing, says what a title word drops, and saves 
         'Each entry is a country', 'a city or an area such as "Bay Area" is refused',
         'keeps postings in that state only', 'a two-letter code is a US state',
         'No rule cuts on it; triage reads it as context',
-        'nothing is evaluated until I confirm the profile in the web, in the setup checklist',
+        'nothing is evaluated until I press Start judging in the web, on the page Setup',
     ]) expect(t['prompt-fill-in-profile.txt']).toContain(rule)
     expect(t['prompt-fill-in-profile.txt']).not.toMatch(/state or city I will work in|it cuts nothing|works by country|its whole country/)
 })

@@ -153,9 +153,8 @@ export function CandidateProfileForm({ section }: { section?: ProfileSection }) 
         setFailed(false); setUnsure(false); setClash(null)
     }, [])
 
-    // Shared with the checklist's Confirm button, which confirms only what this form shows
-    // (#469). While a load, a save or a confirmation runs (`busy`) the form is read-only, so a
-    // reload never meets an edit typed meanwhile.
+    // Shared with the Settings menu, which marks the sections with edits (ShownProfile). The form is
+    // read-only while a save or a load runs, so a reload never meets an edit typed meanwhile.
     const { setForm, busy, run } = useShownProfile()
     const reload = useCallback(async () => {
         try {
@@ -210,7 +209,7 @@ export function CandidateProfileForm({ section }: { section?: ProfileSection }) 
                     const { unchanged, ...after } = result.data
                     toast.success(unchanged && !fields.some(own) ? 'Candidate profile: nothing changed' : 'Candidate profile saved')
                     show(after, { saved: fields })
-                    router.refresh() // the onboarding checklist re-reads setup status
+                    router.refresh() // the menu re-reads whether Setup is open
                 } else if (result.changed) {
                     const after: ProfileFields = result.profile ?? BLANK_PROFILE
                     show(result.profile, { keep: fields })

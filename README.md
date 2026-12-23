@@ -66,8 +66,8 @@ make up
 ```
 
 It writes `.env`, creates `db/`, builds and starts everything, and waits until the web is healthy.
-Then open http://127.0.0.1:3000 and follow the checklist: your profile, one company board, the first
-run, a model provider, confirm. Nothing is sent to a model before you confirm.
+Then open http://127.0.0.1:3000 and follow Setup: your profile, the companies, a model provider,
+the first fetch, start judging. Nothing is sent to a model before you press Start judging.
 
 - Port taken? Set `WEB_PUBLISH_PORT` or `MCP_PUBLISH_PORT` in `.env`, then `make up`.
 - No `make`? Three commands instead: [SETUP](docs/SETUP.md#docker-install-default).

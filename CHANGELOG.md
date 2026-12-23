@@ -7,6 +7,11 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **Setup is a page of its own, one step at a time (#603)**: profile, companies, AI provider, first fetch, first postings. It
+  replaces the checklist above every page. "Start judging" confirms the profile and starts a run at once; before it, the page
+  says how many postings fit at 14, 30 and 60 days, and after it, it shows the judging and what is left, or why nothing is.
+  `/jobs?state=cut` opens the cuts. The run record gains `boards_total`, `titled_within`, `dropped_title_examples` and
+  triage's `queued`, and is written while a run goes. Update the worker and the web together.
 - **Settings shows one section at a time (#604)**: inside it the sidebar lists the sections, with Back at the top. Each field has one
   short note and a "?" for the rest, all in one size; the text that lets an AI client set you up is open at the top of AI client.
   Edits not saved stay when you switch, and a profile section that holds some is marked.

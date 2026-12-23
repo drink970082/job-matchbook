@@ -42,5 +42,5 @@ and what you already know about me, and say which of the two each fact comes fro
    save replaces the whole stored list. A field you leave out keeps its stored value, so save
    one I want empty as empty. If you do not have the tool, print each field under the name used
    above for me to paste: one entry per line, with no bullets or numbers. Either way, tell me
-   that nothing is evaluated until I confirm the profile in the web, in the setup checklist.
+   that nothing is evaluated until I press Start judging in the web, on the page Setup.
 Do not put my name or contact details in the profile.

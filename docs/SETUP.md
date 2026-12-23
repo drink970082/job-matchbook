@@ -89,23 +89,20 @@ port. The container names are fixed, so one host runs one install.
 The worker starts a run at launch; on a new install it has no board to fetch yet
 (`docker compose logs worker`).
 
-Open `http://127.0.0.1:3000` and work through the setup checklist:
+Open `http://127.0.0.1:3000`: it opens Setup, which shows one step at a time.
 
-1. **Candidate profile** (Settings): the title filters, the maximum posting age, at least
-   one requirement, and at least one target role for triage. Put all other work you would
+1. **Your profile**: give the text shown to your AI client, or fill it in by hand in Settings: at
+   least one requirement, and at least one target role for triage. Put all other work you would
    accept in "Open to": triage can cut work that is in neither list.
-2. **A board** (Companies): paste a careers URL, such as `https://boards.greenhouse.io/acme`.
+2. **Companies**: paste a careers URL, such as `https://boards.greenhouse.io/acme`.
    The worker reads the board's list once, which takes seconds, and the board is added if it lists
    postings. If not, or if no worker daemon answers within 40 seconds, the page says why;
    "Add anyway" adds it all the same.
-3. **The first fetch**: comes at the next hourly tick once a board is set (or press "Run
-   now" in the checklist). It fetches and applies your filters; no model reads a posting
-   before you confirm, so it needs no provider.
-4. **AI provider** (Settings): see the providers below; a provider that needs a key asks
-   for it under Keys. You cannot confirm without one.
-5. **Confirm**: the checklist shows what your profile let through. Confirm it, and the
-   daemon evaluates the waiting postings at the next hourly tick, or at once with "Run now"
-   (in the menu of every page).
+3. **AI provider**: see the providers below; a provider that needs a key asks for it under Keys.
+4. **First fetch**: starts when you leave step 3. It applies your title filters and no model reads a
+   posting. The page then says how many postings fit at 14, 30 and 60 days.
+5. **Your first postings**: "Start judging" confirms the profile and starts a run at once. The page
+   shows it, then what is left for you, or why nothing is.
 
 After that the daemon starts a run every interval (Settings, Fetching), counted from the hour
 the last run started in, on the provider set under Settings, AI provider.
@@ -293,8 +290,7 @@ a bridge (Claude Desktop below).
 **1. Create a key.** In the web app, Settings, AI client: give the key a name,
 choose "Read and write" or "Read only", and press "Create key". The key is shown once, already
 inside the text of each client below; a lost key is replaced by a new one. The list under it shows
-each key's last use and revokes one: it fails from its next request. The step "Connect an AI
-client" in the setup checklist ticks once a client has connected.
+each key's last use and revokes one: it fails from its next request.
 
 A key is created only from a page opened at `localhost` or a loopback address. If you open the web by
 another address of your own, such as a private mesh name (`WEB_BIND`), name it in `WEB_HOSTS` in the

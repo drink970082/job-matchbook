@@ -382,13 +382,17 @@ function addReadTools(server: McpServer, writes: boolean) {
 
     server.registerTool('get_setup_status', {
         description: 'What this install still needs before the worker evaluates postings for the operator ' +
-            '(`steps`, `complete`). Until the operator confirms the profile in the web setup ' +
-            'checklist no triage call runs; `intake` is what to walk them through ' +
+            '(`steps`, `complete`). Until the operator confirms the profile on the web page ' +
+            'Setup (Start judging) no triage call runs; `intake` is what to walk them through ' +
             'first: the intake funnel, whose latest_pass has the drops by title and age, and in_progress, ' +
             'every posting let through so far; `wouldCut` what the current profile would cut. `profileVersion` is ' +
             'the stored version the steps were read from (null until one is set). No MCP tool confirms.',
         annotations: READ_ONLY,
-    }, () => run(async () => getSetupStatus()))
+    }, () => run(async () => {
+        // `open` is the web's own: whether Setup is in its menu.
+        const { open: _, ...status } = await getSetupStatus()
+        return status
+    }))
 
     server.registerTool('get_candidate_profile', {
         description: 'The one candidate profile every stage reads: scope (title_include, ' +
