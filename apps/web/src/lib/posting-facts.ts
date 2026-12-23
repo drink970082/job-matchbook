@@ -105,6 +105,9 @@ const PAY_WORDS = /\bsalar(?:y|ies)\b|\bbase (?:pay|compensation|range)|\bpay (?
 const PAY_JUST_BEFORE = /(?:\bsalar(?:y|ies)|\bpay|\bcompensation|\bwages?|\brange)\b[^.]{0,30}$/i
 const A_YEAR = /^\s?(?:(?:per|a|an|each|\/)\s?(?:year|yr|annum)\b|annual|\((?:min|max))/i
 const AN_HOUR = /^\s?(?:(?:per|an|\/)\s?(?:hour|hr)\b|hourly)/i
+// A heading, with no figure or sentence of its own; the line under it is the range and no more
+// (or the next sentence glued to it).
+const PAY_HEADING = /^(?=.{0,79}$)[^\d.!?;$\u20ac\u00a3]*\bpay (?:range|rate|scale)\b[^\d.!?;$\u20ac\u00a3]*$/i
 const NOT_PAY = /\b(?:raised|funding|revenue|assets|valuation|budget|customers|savings?|save|deals?|contracts?|spend)\b/i
 const BIG = /^(?:\s?(?:billion|million|trillion|bn|mm|[MBT])\b)/i
 
@@ -122,7 +125,7 @@ const readPay: Reader = (s, before) => {
         const named = paid ? says : PAY_JUST_BEFORE.test(s.slice(0, m.index!)) || (says && !PAY_WORDS.test(s))
             || /^\W{0,3}(?:annual |yearly )?(?:base|salary|compensation)\b/i.test(rest)
         const near = s.slice(m.index!, m.index! + m[0].length + 40)
-        const hourly = AN_HOUR.test(rest) || (paid && (/\bhourly\b|\bper hour\b/i.test(`${before} ${s}`) || (/\bpay (?:range|rate)\b/i.test(s) && high !== undefined)))
+        const hourly = AN_HOUR.test(rest) || (paid && (/\bhourly\b|\bper hour\b/i.test(`${before} ${s}`) || (high !== undefined && (/\bpay (?:range|rate)\b/i.test(s) || (PAY_HEADING.test(before) && /^\W*$/.test(s.slice(0, m.index!)) && /^(?:\W*$|[A-Z])/.test(rest))))))
         const period = /month/i.test(near) ? amount >= 1000 : /week/i.test(near) ? amount >= 300 : false
         const ok = (amount >= 20_000 && (named || (paid && (high !== undefined || A_YEAR.test(rest)) && !NOT_PAY.test(s))))
             || (hourly && amount >= 10 && amount < 500) || (period && paid && says)
@@ -183,6 +186,9 @@ const readClearance: Reader = (s) => {
 }
 
 const DUTIES = /\b(?:what you(?:'ll| will) (?:do|be doing|work on|own)|(?:key |job |your |core |primary )*(?:responsibilities|duties)|your (?:role|impact)|day[- ]to[- ]day)\b|\bin this role\W*$/i
+// The label and the duties in one sentence: "Job Duties: Design, develop, ...".
+const DUTIES_INLINE = /^\W*(?:(?:key|job|your|core|primary|essential|main) )*(?:responsibilities|duties)(?: include)?:[-*\u2022\s]{0,4}(?=\w)/i
+const NOT_DUTIES = /equal opportunity|\bmust be able\b|\bability to (?:lift|stand|sit)\b/i
 const ABOUT = /\b(?:the role|about the (?:role|job|position)|job (?:summary|description)|position summary|role (?:overview|summary))\b/i
 const INLINE = /\b(?:in this role,? you|you(?: will|'ll) (?:be|work|build|design|develop|help|own)|as an? [A-Z][\w /&:,()-]{3,90}(?:,? you| at )|(?:is|are) (?:looking for|seeking|hiring) an?\b|responsible for)/i
 
@@ -191,6 +197,8 @@ function work(all: string[]): string[] {
         const i = all.findIndex((s) => s.length < 60 && !/[.!;]$|\bother duties/i.test(s) && heading.test(s))
         const next = i < 0 ? -1 : all.findIndex((s, n) => n > i && n < i + 6 && s.length > 40 && !EQUAL_OPPORTUNITY.test(s) && !/equal opportunity/i.test(s))
         if (next >= 0) return [quote(all, next, 0, false)]
+        const inline = heading === DUTIES ? all.find((s) => s.length > 40 && DUTIES_INLINE.test(s) && !NOT_DUTIES.test(s) && !NEGATION.test(s) && !EQUAL_OPPORTUNITY.test(s)) : undefined
+        if (inline) return [quote([inline.replace(DUTIES_INLINE, '')], 0, 0, false)]
     }
     const i = all.findIndex((s) => INLINE.test(s))
     return i < 0 ? [] : [quote(all, i, all[i].search(INLINE), false)]

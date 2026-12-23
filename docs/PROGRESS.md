@@ -14,8 +14,7 @@ These references reserve unfinished work; they do not claim the branches are cur
 executing or establish merge readiness. Inspect actual refs/worktrees and coordinate
 before changing them. No older research authorization schedules new provider calls.
 
-- [#595](https://github.com/drink970082/job-matchbook/issues/595), `feat/mcp-list-guidance`: how to
-  show postings, sent with the list. Left after it: ask the same question in the ChatGPT and Gemini apps once deployed.
+None.
 
 ## Do next — the pick order
 

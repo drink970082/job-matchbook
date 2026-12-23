@@ -33,6 +33,8 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
   install with no such line keeps its ports.
 - **The Simplify feed's default categories are Software and AI/ML/Data**; Quant is one to add. Stored
   categories are not touched: the default applies only where none are stored.
+- **Two misses of the posting facts (#595)**: an hourly range on the line under a pay heading, and duties in one sentence
+  with their label ("Job Duties: Design, ...").
 - **A list of kept postings says how to show it (#595)**: `list_jobs` answers with `how_to_show`, because one of three clients
   gave a bare table and passed over the tool's description. The onboard-board skill's Amazon example now maps the
   qualifications: **a recipe made from the old one stores postings without them**, so none is cut for years or degree; set
