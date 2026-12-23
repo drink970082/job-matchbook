@@ -4,7 +4,7 @@ import { CopyBlock } from './CopyBlock'
 import { SectionHead } from './ProfileEditors'
 import type { McpTemplates } from '@/lib/mcp/templates'
 
-// "Connect an AI client" in Settings: there whether or not setup is complete, so a second
+// "AI client" in Settings: there whether or not setup is complete, so a second
 // client, or a text needed again, is always found. The setup checklist links here.
 export function AiClientSettings({ templates, url }: { templates: McpTemplates; url: string }) {
     return (

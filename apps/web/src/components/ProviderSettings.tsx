@@ -237,7 +237,7 @@ export function ProviderSettings() {
             <div className="space-y-2 border-t pt-6">
                 <Button type="button" variant="outline" onClick={testConnection} disabled={check?.running}>
                     {check?.running ? 'Testing...' : 'Test connection'}</Button>
-                <Help>One small call with the saved settings. A paid provider charges for it.</Help>
+                <Help>One small call with the saved settings. A paid provider charges for it; codex and claude-code spend one subscription message.</Help>
                 {check?.result && <p className={`text-sm ${check.result.ok ? 'text-emerald-600' : 'text-destructive'}`}>{checkLine(check.result)}</p>}
                 {check?.timedOut && <p className="text-sm text-destructive">
                     No answer from the worker within two minutes: its daemon may not be running, or the check is

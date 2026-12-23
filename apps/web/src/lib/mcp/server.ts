@@ -362,7 +362,7 @@ function addReadTools(server: McpServer, writes: boolean) {
             loggedOutBackends(),
         ])
         const { lastPass: pass, lastFailure: failure } = activity
-        // As the Activity page calls it.
+        // As the Runs page calls it.
         const { problem, lines } = describePass(pass, Date.now(), failure, activity.passIntervalHours, activity.lastOk)
         return {
             state_counts: states,

@@ -18,7 +18,7 @@ describes the deployment topology.
 | Target roles in the candidate profile | Triage (keep or cut); without it, postings that passed the requirements stage wait in progress |
 | An MCP client that speaks streamable HTTP (Claude Code, Codex, or ChatGPT via a tunnel; Claude Desktop through `npx mcp-remote`, which needs Node; claude.ai through a public URL) | An AI assistant reading local ATS data |
 | A tunnel with a stable hostname on port 443 (Tailscale Funnel, for example) | claude.ai and other clients that call from their vendor's cloud |
-| A client key, made in Settings, "Connect an AI client" | MCP, and the loopback `POST /api/v1/watchlist` for the onboard-board script, which needs a read-and-write key (both off without a key) |
+| A client key, made in Settings, AI client | MCP, and the loopback `POST /api/v1/watchlist` for the onboard-board script, which needs a read-and-write key (both off without a key) |
 
 A local GPU/Ollama and a résumé are not prerequisites. Subscription inference consumes allowance; metered APIs can incur separate
 bills.
@@ -290,7 +290,7 @@ the key: connect it only to a client or workspace you trust, and it exposes what
 tools return to that chat. MCP has no stdio server; a client that cannot speak HTTP needs
 a bridge (Claude Desktop below).
 
-**1. Create a key.** In the web app, Settings, "Connect an AI client": give the key a name,
+**1. Create a key.** In the web app, Settings, AI client: give the key a name,
 choose "Read and write" or "Read only", and press "Create key". The key is shown once, already
 inside the text of each client below; a lost key is replaced by a new one. The list under it shows
 each key's last use and revokes one: it fails from its next request. The step "Connect an AI
@@ -418,7 +418,7 @@ Funnel relays the encrypted connection.
    app's. The MCP port answers the prefix only while Settings names the public URL
    (below).
 
-3. **Save the public URL** in Settings, "Connect an AI client", "Public URL, for hosted
+3. **Save the public URL** in Settings, AI client, "Public URL, for hosted
    clients": `https://box.example.ts.net`, or `https://box.example.ts.net/ats` in the second
    form. Saving checks it at once, route by route, and says what answered: a route that
    another app answers, or that answers nothing, is named. The check runs from this machine,
@@ -492,8 +492,8 @@ but not the AI provider, its keys or its caps, and it cannot confirm the profile
 | Run interval, Simplify feed, browser sources | DB | Settings, Fetching, or MCP `set_source_settings`; applies from the next run (the interval from the next hour), no restart. Browser sources need Playwright on the worker: the `worker-browser` image, or natively `pip install -r requirements-browser.txt && playwright install chromium`. Both include `playwright-stealth`; without it a site behind a bot wall may not answer. A run that renders a browser board without it says so, and `make doctor` names it. Without Playwright itself every browser board fails with the install command. With browser sources on, a Workday board behind a bot wall is also read through its career page in Chromium |
 | Watchlist | DB | The web Companies page (paste a careers URL, edit, remove, put back), MCP (`add_source`/`remove_source`), or the onboard-board skill for custom/browser recipes: in a coding agent (such as Claude Code or Codex) on this machine, with the checkout and Python; a hosted AI client cannot run it |
 | AI provider, models, caps and provider keys | DB | Settings, AI provider; applies from the next run, no restart |
-| Client keys (MCP, `/api/v1/watchlist`) | DB (hashes only) | Settings, "Connect an AI client"; a revocation holds from the next request. The two `ATS_API_KEY_` lines of the root `.env`, if set, apply after a restart of the web |
-| Public URL (hosted clients through a tunnel) | DB (`app_settings`) | Settings, "Connect an AI client"; applies from the next request. Unset, MCP answers `/mcp` alone |
+| Client keys (MCP, `/api/v1/watchlist`) | DB (hashes only) | Settings, AI client; a revocation holds from the next request. The two `ATS_API_KEY_` lines of the root `.env`, if set, apply after a restart of the web |
+| Public URL (hosted clients through a tunnel) | DB (`app_settings`) | Settings, AI client; applies from the next request. Unset, MCP answers `/mcp` alone |
 | `WEB_HOSTS`, the addresses besides localhost at which a client key can be created or the public URL set | root `.env` | `docker compose up -d` |
 | Database path (`DB_PATH`) | `apps/worker/.env`, native worker; compose sets it in the container | Required. Restart the worker; `--db` beats `DB_PATH` |
 | Downstream analysis rubric (optional) | ChatGPT/Claude task, project or accessible user-controlled document | Keep current and available to each run; memory is not a versioned config |

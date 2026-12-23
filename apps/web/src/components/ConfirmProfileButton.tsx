@@ -40,10 +40,10 @@ export function ConfirmProfileButton({ version }: { version: number }) {
                 disabled={busy || shown === null || !!form?.dirty}>Confirm profile and start evaluating</Button>
             {refusal && <span role="alert" className="text-sm text-red-600">{refusal}</span>}
             {form?.news && <span>{form.news}</span>}
-            {form?.dirty && <span>The form below has unsaved changes: save or discard them first.</span>}
+            {form?.dirty && <span>Your profile in Settings has unsaved changes: save or discard them first.</span>}
             {form && shown === null && !form.dirty && !busy && (
                 <>
-                    <span>The form below does not show the stored profile yet.</span>
+                    <span>The profile in Settings does not show what is stored yet.</span>
                     <Button size="sm" variant="outline" onClick={() => run(form.reload)}>Show it</Button>
                 </>
             )}

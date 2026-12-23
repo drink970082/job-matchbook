@@ -91,7 +91,7 @@ function LastFetch({ s }: { s: WatchlistRow }) {
     const [text, tone, hint] = {
         never_fetched: ['Never fetched', 'text-muted-foreground', at],
         disabled: ['Not fetched: browser sources are off', 'text-muted-foreground',
-            'The worker skips browser-recipe boards unless browser sources are on (Settings, Sources)'],
+            'The worker skips browser-recipe boards unless browser sources are on (Settings, Fetching)'],
         fetch_failed: [`Fetch failed: ${errorCategoryLabel(s.last_fetch_status)} (${lastWell(s)})`, 'text-red-600',
             `${at}. ${s.last_ok_at ? `Last fetched well ${s.last_ok_at}. ` : ''}${FAILED_HINT[s.last_fetch_status ?? ''] ?? (recipe
                 ? 'A 404 is usually a page that moved: its address is in the recipe'

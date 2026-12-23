@@ -75,7 +75,7 @@ run, a model provider, confirm. Nothing is sent to a model before you confirm.
 
 ## Connect your AI client (MCP)
 
-In Settings, "Connect an AI client", create a key and copy the command. For Claude Code:
+In Settings, AI client, create a key and copy the command. For Claude Code:
 
 ```bash
 claude mcp add --scope user --transport http ats http://127.0.0.1:3001/mcp \

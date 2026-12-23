@@ -7,6 +7,7 @@ import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { answer, tellWriteFailed } from '@/lib/answer'
 import { getRunState, requestPass, type RunState } from '@/lib/pass-request-actions'
+import { useNow } from '@/lib/use-now'
 import { ago } from '@/lib/utils'
 
 const ASK_POLL_MS = 1000
@@ -38,7 +39,7 @@ function Said({ state }: { state: RunState }) {
     return null
 }
 
-interface Run { state: RunState | null; busy: boolean; run: () => Promise<RunState | null> }
+interface Run { state: RunState | null; busy: boolean; run: () => Promise<void> }
 const Context = createContext<Run | null>(null)
 const useRun = () => {
     const shared = useContext(Context)
@@ -48,6 +49,10 @@ const useRun = () => {
 
 // "Run now" (#551), shared by the sidebar, Runs and the setup checklist. The worker decides: it runs
 // one at a time, and none within 15 minutes of the last start unless one is due anyway.
+// The request still waiting for its answer. Each page has its own provider, so it is kept here: the
+// next page takes the wait over.
+let waiting: { id: number; until: number } | null = null
+
 // `initial` comes with the page, so opening one asks the server nothing.
 export function RunProvider({ initial, children }: { initial: RunState | null; children: React.ReactNode }) {
     const router = useRouter()
@@ -56,8 +61,25 @@ export function RunProvider({ initial, children }: { initial: RunState | null; c
     const gone = useRef(false)
 
     const read = (id?: number) => answer(getRunState(id)).then((s) => { if (!gone.current) setState(s); return s })
+    const follow = async () => {
+        setBusy(true)
+        setState((s) => s && { ...s, request: 'asked' })
+        let last: RunState | null = null
+        while (!gone.current && waiting && Date.now() < waiting.until) {
+            await new Promise((r) => setTimeout(r, ASK_POLL_MS))
+            if (gone.current) return
+            last = await read(waiting.id).catch(() => null)
+            if (last && last.request !== 'asked') break
+        }
+        if (gone.current) return
+        waiting = null
+        setBusy(false)
+        if (last?.request && last.request !== 'asked') toast(<span><Said state={last} /></span>)
+        router.refresh()
+    }
     useEffect(() => {
         gone.current = false
+        if (waiting) follow()
         return () => { gone.current = true }
     }, [])
     // A page read again brings a newer state; what the worker answered here stays.
@@ -69,41 +91,27 @@ export function RunProvider({ initial, children }: { initial: RunState | null; c
         return () => clearInterval(timer)
     }, [state?.running, router])
 
-    // The worker's answer, or null when none was read.
     const run = async () => {
         setBusy(true)
         try {
             const { id } = await answer(requestPass())
-            setState((s) => s && { ...s, request: 'asked' })
-            const until = Date.now() + GIVE_UP_MS
-            let last: RunState | null = null
-            while (!gone.current && Date.now() < until) {
-                await new Promise((r) => setTimeout(r, ASK_POLL_MS))
-                last = await read(id).catch(() => null)
-                if (last && last.request !== 'asked') break
-            }
-            router.refresh()
-            return last
+            waiting = { id, until: Date.now() + GIVE_UP_MS }
         } catch (e) {
             tellWriteFailed(e)
-            return null
-        } finally {
             if (!gone.current) setBusy(false)
+            return
         }
+        if (!gone.current) await follow()
     }
     return <Context.Provider value={{ state, busy, run }}>{children}</Context.Provider>
 }
 
-// In the sidebar of every page: what the worker answered comes as a message.
+// In the sidebar of every page. What the worker answered comes as a message.
 export function RunNow() {
     const { state, busy, run } = useRun()
     const running = !!state?.running
-    const press = async () => {
-        const s = await run()
-        if (s?.request && s.request !== 'asked') toast(<span><Said state={s} /></span>)
-    }
     return (
-        <button type="button" onClick={press} disabled={!state || busy || running} className="rail-item disabled:cursor-default">
+        <button type="button" onClick={run} disabled={!state || busy || running} className="rail-item disabled:cursor-default">
             <Play className={`size-5 ${running || busy ? 'motion-safe:animate-pulse' : ''}`} aria-hidden="true" />
             {running ? 'Running' : busy ? 'Asking' : 'Run now'}
             {state?.lastStarted && !running && !busy && <span className="hidden md:block" suppressHydrationWarning>Last {ago(state.lastStarted)}</span>}
@@ -114,6 +122,7 @@ export function RunNow() {
 // On Runs and in the setup checklist: the same button with what it spends and what it answered.
 export function RunPassButton() {
     const { state, busy, run } = useRun()
+    const mounted = useNow() !== null // a clock time is the browser's zone, never the server's
     const running = !!state?.running
     return (
         <div className="space-y-1 text-sm">
@@ -123,8 +132,8 @@ export function RunPassButton() {
                     Uses the caps in Settings.{state?.spentUsd ? ` The last run spent USD ${Number(Number(state.spentUsd).toFixed(4))}.` : ''}
                 </span>
             </div>
-            {state && (running || state.request) && (
-                <p role="status" suppressHydrationWarning>
+            {mounted && state && (running || state.request) && (
+                <p role="status">
                     {running && state.lastStarted ? `Running since ${clock(state.lastStarted)}` : <Said state={state} />}
                 </p>
             )}

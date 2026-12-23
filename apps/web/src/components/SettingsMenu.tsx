@@ -35,7 +35,7 @@ export function SettingsMenu() {
             <Link href={back} className={`${line} text-muted-foreground hover:text-sidebar-foreground`}>
                 <ArrowLeft className="size-4 shrink-0" aria-hidden="true" />Back
             </Link>
-            <nav aria-label="Settings" className="flex gap-0.5 md:flex-col">
+            <nav aria-label="Settings" className="flex shrink-0 gap-0.5 md:flex-col">
                 {SETTINGS_SECTIONS.map(({ id, label, fields }) => (
                     <SectionLink key={id} section={id} aria-current={active === id ? 'page' : undefined}
                         className={`${line} ${active === id ? 'bg-sidebar-accent text-sidebar-accent-foreground shadow-[0_0_0_1px_var(--sidebar-border)]'

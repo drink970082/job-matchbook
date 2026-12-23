@@ -23,14 +23,14 @@ test('/ lands on Applications, each tab is its own route, and a fresh install sh
     await expect(page.getByRole('heading', { name: 'What you need' })).toBeVisible()
     const menu = page.getByRole('navigation', { name: 'Settings' })
     // One section at a time; an edit not saved stays across a switch, and its section is marked.
-    await page.getByLabel('Most years of experience a posting may require').fill('4')
+    await page.getByLabel('Most years of experience a posting may require', { exact: true }).fill('4')
     await menu.getByRole('link', { name: 'AI provider' }).click()
     await expect(page.getByRole('heading', { name: 'AI provider' })).toBeVisible()
     await expect(page.getByRole('heading', { name: 'What you need' })).toBeHidden()
     await menu.getByRole('link', { name: /What you need\s*edited/ }).click()
-    await expect(page.getByLabel('Most years of experience a posting may require')).toHaveValue('4')
+    await expect(page.getByLabel('Most years of experience a posting may require', { exact: true })).toHaveValue('4')
     await menu.getByRole('link', { name: 'Fetching' }).click()
-    await expect(page.getByLabel('Run interval')).toHaveValue('24')
+    await expect(page.getByLabel('Run interval', { exact: true })).toHaveValue('24')
     await page.reload()
     await expect(menu.getByRole('link', { name: 'Fetching' })).toHaveAttribute('aria-current', 'page')
     await page.getByRole('link', { name: 'Back', exact: true }).click()
@@ -66,4 +66,18 @@ test('the checklist step opens "Connect an AI client" in Settings, which holds t
     await expect(section.getByText('gemini mcp add --scope user')).toBeVisible()
     await section.getByText('More texts to give your client').click()
     await expect(section.getByText('Help me fill in my Job Matchbook candidate profile.')).toBeVisible()
+})
+
+test('on a phone the menu shows every page and Run now, none over another', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto('/jobs')
+    const items = [...await page.getByRole('navigation', { name: 'Pages' }).getByRole('link').all(), page.getByRole('button', { name: /Run now/ }).first()]
+    expect(items).toHaveLength(6)
+    let end = 0
+    for (const item of items) {
+        const box = (await item.boundingBox())!
+        expect(box.x).toBeGreaterThanOrEqual(end)
+        end = box.x + box.width
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
 })

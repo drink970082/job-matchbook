@@ -80,3 +80,16 @@ test('the sidebar button says how long ago the last run was, and answers with a 
     expect(toast).toHaveBeenCalledTimes(1)
     jest.useRealTimers()
 })
+
+test('the page opened after Run now takes over the wait for the answer', async () => {
+    const first = render(<RunProvider initial={idle}><RunNow /></RunProvider>)
+    jest.mocked(getRunState).mockResolvedValue({ ...idle, request: 'asked' })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Run now/ })) })
+    first.unmount()
+    render(<RunProvider initial={idle}><RunNow /></RunProvider>)
+    expect(screen.getByRole('button', { name: 'Asking' })).toBeDisabled()
+    jest.mocked(getRunState).mockResolvedValue({ ...idle, request: 'no_answer' })
+    await act(async () => { await jest.advanceTimersByTimeAsync(2000) })
+    expect(toast).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole('button', { name: /Run now/ })).toBeEnabled()
+})

@@ -6,6 +6,7 @@ import { useSearchParams } from 'next/navigation'
 import { settingsHref, type SettingsSection, settingsSection } from './settings-sections'
 
 const OPENED = 'settings-section'
+export const SECTION_TOP = 'settings-section'
 const openSection = (id: SettingsSection) => window.dispatchEvent(new CustomEvent(OPENED, { detail: id }))
 const plain = (e: React.MouseEvent) => !(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)
 
@@ -16,6 +17,8 @@ export function useSettingsSection(): SettingsSection {
     const [section, setSection] = useState(asked)
     useEffect(() => setSection(asked), [asked])
     useEffect(() => {
+        const old = window.location.hash.slice(1) // an old link: /settings#ai-client
+        if (old && settingsSection(old) === old) setSection(old)
         const opened = (e: Event) => setSection((e as CustomEvent<SettingsSection>).detail)
         window.addEventListener(OPENED, opened)
         return () => window.removeEventListener(OPENED, opened)
@@ -38,7 +41,8 @@ export function SectionLink({ section, ...rest }: { section: SettingsSection } &
         if (!plain(e)) return
         e.preventDefault()
         openSection(section)
-        window.scrollTo(0, 0)
+        // Past the setup checklist, when it is above.
+        document.getElementById(SECTION_TOP)?.scrollIntoView()
     }} />
 }
 

@@ -393,6 +393,26 @@ export function CandidateProfileForm({ section }: { section?: ProfileSection }) 
             </section>
 
             <div className="sticky bottom-0 -mx-1 space-y-1.5 border-t bg-background px-1 py-4">
+                {/* In the bar: below it, a message could be off screen when Save is pressed. */}
+                {clash && (
+                    <p role="alert" className="text-sm text-red-600">
+                        Not saved: the stored profile changed since this form showed it. {clash} Your edit is still in the
+                        form: save again to replace the stored value, or discard your changes.
+                    </p>
+                )}
+                {news && <p role="status" className="text-sm">{news} The form shows what is stored there now.</p>}
+                {lostNote && !unsure && (
+                    <p role="status" className="text-sm">
+                        The save that got no answer is not stored so far. It can still arrive: if you need to be sure,
+                        reload the page in a minute.
+                    </p>
+                )}
+                {unsure && (
+                    <p role="alert" className="text-sm text-red-600">
+                        The last save got no answer and may not have happened. Your edits are still in the form: save
+                        them again, or discard them to see what is stored.
+                    </p>
+                )}
                 <div className="flex flex-wrap items-center gap-3">
                     <Button onClick={save}>Save profile</Button>
                     {(dirty || unsure) && <Button variant="outline" onClick={() => run(reload)}>Discard changes</Button>}
@@ -402,25 +422,6 @@ export function CandidateProfileForm({ section }: { section?: ProfileSection }) 
                 </div>
                 <Help>Postings already kept or cut stay as they are.</Help>
             </div>
-            {clash && (
-                <p role="alert" className="text-sm text-red-600">
-                    Not saved: the stored profile changed since this form showed it. {clash} Your edit is still in the
-                    form: save again to replace the stored value, or discard your changes.
-                </p>
-            )}
-            {news && <p role="status" className="text-sm">{news} The form shows what is stored there now.</p>}
-            {lostNote && !unsure && (
-                <p role="status" className="text-sm">
-                    The save that got no answer is not stored so far. It can still arrive: if you need to be sure,
-                    reload the page in a minute.
-                </p>
-            )}
-            {unsure && (
-                <p role="alert" className="text-sm text-red-600">
-                    The last save got no answer and may not have happened. Your edits are still in the form: save
-                    them again, or discard them to see what is stored.
-                </p>
-            )}
         </fieldset>
     )
 }

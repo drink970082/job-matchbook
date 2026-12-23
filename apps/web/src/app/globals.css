@@ -140,7 +140,7 @@
    icon over its name, or wider for the sections of Settings. Below md it is a bar across the top. */
 @layer components {
   .rail-item {
-    @apply flex w-full shrink-0 flex-col items-center gap-1 rounded-md px-1.5 py-2 text-xs whitespace-nowrap text-muted-foreground transition-colors;
+    @apply flex shrink-0 flex-col items-center gap-1 rounded-md px-1.5 py-2 text-xs whitespace-nowrap text-muted-foreground transition-colors md:w-full;
   }
   .rail-item:hover:not(:disabled) { @apply text-sidebar-foreground; }
   .rail-item[aria-current] {

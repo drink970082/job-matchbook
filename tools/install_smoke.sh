@@ -34,7 +34,7 @@ demo)
     MCP="http://127.0.0.1:${DEMO_MCP_PORT:-3201}/mcp"
     KEY=matchbook-demo
     expect_status 200 "$WEB/api/health"
-    for page in jobs applications sources activity settings; do expect_status 200 "$WEB/$page"; done
+    for page in jobs applications companies runs settings; do expect_status 200 "$WEB/$page"; done
     expect_status 401 "$MCP" -X POST -H 'Authorization: Bearer wrong'
     holds "MCP initialize" "$(mcp '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"smoke","version":"0"}}}')" '"serverInfo"'
     holds "MCP tools/list" "$(mcp '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}')" '"list_jobs"'

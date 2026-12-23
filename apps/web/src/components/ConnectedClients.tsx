@@ -16,7 +16,7 @@ import { toast } from 'sonner'
 
 const time = (at: string | null) => (at ? new Date(at).toLocaleString() : '')
 
-// Settings, "Connect an AI client": make a key, see it once inside each client's text, the list of
+// Settings, AI client: make a key, see it once inside each client's text, the list of
 // what can connect (keys and OAuth grants), and the public URL. The key lives in this component's
 // state alone: leaving the page loses it.
 export function ConnectedClients({ templates }: { templates: McpTemplates }) {

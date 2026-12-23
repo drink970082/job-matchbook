@@ -22,7 +22,7 @@ function Form({ edited }: { edited: string }) {
 }
 const go = (name: string) => { fireEvent.click(screen.getByRole('link', { name })) }
 
-beforeEach(() => { sessionStorage.clear(); window.history.replaceState(null, '', '/settings'); mockParams = ''; window.scrollTo = jest.fn() })
+beforeEach(() => { sessionStorage.clear(); window.history.replaceState(null, '', '/settings'); mockParams = ''; Element.prototype.scrollIntoView = jest.fn() })
 
 test('one section at a time, and what was typed in another is still there on the way back', () => {
     render(<Page />)

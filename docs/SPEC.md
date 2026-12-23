@@ -1258,7 +1258,7 @@ through Prisma and writes only through Server Actions.
     rendered with, and a refresh of that page moves it. After a refusal the form and the
     checklist re-read what is stored. The second click of a double click does nothing. The AI client step links to the Settings
     section below and holds no copy of it.
-  - **Connect an AI client** (`AiClientSettings`, at
+  - **AI client** (`AiClientSettings`, at
     `/settings?section=ai-client`, whether or not setup is complete): `ConnectedClients` makes a client key
     from a name and a scope, and shows it once, inside each client's text; it is in the component's
     state alone, so leaving the page loses it. "Connected clients" lists every key and OAuth grant

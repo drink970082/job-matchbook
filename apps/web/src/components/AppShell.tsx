@@ -39,7 +39,7 @@ export async function AppShell({ active, children }: { active: TabPath; children
                                 <Logo className="size-7 shrink-0" /><span className="sr-only">Job Matchbook</span>
                             </h1>
                             {inSettings ? <SettingsMenu /> : (
-                                <nav aria-label="Pages" className="flex gap-1 md:flex-col">
+                                <nav aria-label="Pages" className="flex shrink-0 gap-0.5 md:gap-1 md:flex-col">
                                     <RememberPage />
                                     {TABS.map(([href, label, Icon]) => (
                                         <Link key={href} href={href} aria-current={active === href ? 'page' : undefined} className="rail-item">

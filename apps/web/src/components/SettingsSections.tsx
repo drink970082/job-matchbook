@@ -7,7 +7,7 @@ import { ProviderSettings } from './ProviderSettings'
 import { SourceSettings } from './SourceSettings'
 import type { McpTemplates } from '@/lib/mcp/templates'
 import type { ProfileSection, SettingsSection } from '@/lib/settings-sections'
-import { useSectionInAddress, useSettingsSection } from '@/lib/use-settings-section'
+import { SECTION_TOP, useSectionInAddress, useSettingsSection } from '@/lib/use-settings-section'
 
 const PROFILE: readonly SettingsSection[] = ['requirements', 'work', 'background'] satisfies ProfileSection[]
 
@@ -18,7 +18,7 @@ export function SettingsSections({ templates, url, categories }: { templates: Mc
     useSectionInAddress(active)
     const profile = PROFILE.includes(active)
     return (
-        <div className="max-w-2xl">
+        <div id={SECTION_TOP} className="max-w-2xl scroll-mt-8">
             <div hidden={!profile}><CandidateProfileForm section={profile ? active as ProfileSection : 'requirements'} /></div>
             <div hidden={active !== 'provider'}><ProviderSettings /></div>
             <div hidden={active !== 'ai-client'}><AiClientSettings templates={templates} url={url} /></div>

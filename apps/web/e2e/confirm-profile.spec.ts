@@ -8,11 +8,11 @@ test.beforeEach(async ({ page }) => {
     await editProfile({ locations: '["Canada"]' })
     await setProvider('codex')
     await page.goto('/settings')
-    await expect(page.getByLabel('Locations (one per line)')).toHaveValue('Canada')
+    await expect(page.getByLabel('Locations (one per line)', { exact: true })).toHaveValue('Canada')
 })
 
 test('Confirm confirms only the profile version the form on the page shows', async ({ page }) => {
-    const locations = page.getByLabel('Locations (one per line)')
+    const locations = page.getByLabel('Locations (one per line)', { exact: true })
     const confirm = page.getByRole('button', { name: 'Confirm profile and start evaluating' })
     await setProvider(null)
     await page.reload()
@@ -48,7 +48,7 @@ test('Confirm confirms only the profile version the form on the page shows', asy
 })
 
 test('the form is read-only while a save runs, and its text from before the save is an edit after it', async ({ page }) => {
-    const years = page.getByLabel('Most years of experience a posting may require')
+    const years = page.getByLabel('Most years of experience a posting may require', { exact: true })
     const confirm = page.getByRole('button', { name: 'Confirm profile and start evaluating' })
     await expect(years).toHaveValue('')
     await years.fill('3')
@@ -58,7 +58,7 @@ test('the form is read-only while a save runs, and its text from before the save
     })
     await page.getByRole('button', { name: 'Save profile' }).click()
     await expect(years).toBeDisabled()
-    await expect(page.getByLabel('Locations (one per line)')).toBeDisabled()
+    await expect(page.getByLabel('Locations (one per line)', { exact: true })).toBeDisabled()
     await expect(confirm).toBeDisabled()
     await expect(page.getByText(/Version 2, last set by web/)).toBeVisible()
     await expect(confirm).toBeEnabled()
@@ -84,7 +84,7 @@ test('a click on Confirm that turns typed list text into an edit confirms nothin
 })
 
 test('a save that a navigation drops gives the form back with its edits', async ({ page }) => {
-    const locations = page.getByLabel('Locations (one per line)')
+    const locations = page.getByLabel('Locations (one per line)', { exact: true })
     const confirm = page.getByRole('button', { name: 'Confirm profile and start evaluating' })
     await page.route('**/settings*', async (route) => { // slow server actions
         if (route.request().method() === 'POST') await new Promise((r) => setTimeout(r, 300))
@@ -97,7 +97,7 @@ test('a save that a navigation drops gives the form back with its edits', async 
     await page.getByRole('button', { name: 'Save AI provider' }).click()
     await page.getByRole('link', { name: 'What you need' }).click()
     await page.getByRole('button', { name: 'Save profile' }).click()
-    await page.getByRole('listitem').filter({ hasText: 'Say what you need' }).getByRole('link').click()
+    await page.getByRole('listitem').filter({ hasText: 'Say what you need' }).getByRole('link').first().click()
     await expect(locations).toBeDisabled()
     await expect(page.getByText(/may not have happened/)).toBeVisible({ timeout: 15_000 })
     await expect(locations).toBeEnabled()
@@ -113,17 +113,17 @@ test('a tab opened earlier keeps what others saved since, and asks before it rep
     const years = 'Most years of experience a posting may require'
     const other = await context.newPage()
     await other.goto('/settings')
-    await other.getByLabel(years).fill('2')
+    await other.getByLabel(years, { exact: true }).fill('2')
     await other.getByRole('button', { name: 'Save profile' }).click()
     await expect(other.getByText(/Version 2, last set by web/)).toBeVisible()
     await editProfile({ open_to: '["Infra"]', version: 3, actor: 'mcp' }) // an AI client's edit
 
-    const locations = page.getByLabel('Locations (one per line)')
-    await expect(page.getByLabel(years)).toHaveValue('')
+    const locations = page.getByLabel('Locations (one per line)', { exact: true })
+    await expect(page.getByLabel(years, { exact: true })).toHaveValue('')
     await locations.fill('Mexico')
     await page.getByRole('button', { name: 'Save profile' }).click()
     await expect(page.getByText(/Version 4, last set by web/)).toBeVisible()
-    await expect(page.getByLabel(years)).toHaveValue('2')
+    await expect(page.getByLabel(years, { exact: true })).toHaveValue('2')
     await page.getByRole('link', { name: 'Work you want' }).click()
     await expect(page.getByRole('button', { name: 'Remove Infra' })).toBeVisible()
     await page.getByRole('link', { name: 'What you need' }).click()

@@ -58,7 +58,7 @@ async function browserWarning(source: string): Promise<string | null> {
     if (on === true) return null
     return (on === false ? 'Browser sources were off in the latest run'
         : 'The latest run did not record whether browser sources are on, or none has run')
-        + ': the worker skips this board unless browser sources are on (Settings, Sources).'
+        + ': the worker skips this board unless browser sources are on (Settings, Fetching).'
 }
 
 const isRecipe = (source: string) => (RECIPE_SOURCES as readonly string[]).includes(source)

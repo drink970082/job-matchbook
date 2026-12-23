@@ -14,12 +14,12 @@ export function Help({ children }: { children: React.ReactNode }) {
 
 // The "?" of a field or a section, and the text it shows. The text stays in the page while hidden,
 // so aria-describedby can name it.
-function useMore(id: string, more: React.ReactNode) {
+function useMore(about: string, id: string, more: React.ReactNode) {
     const [open, setOpen] = useState(false)
     if (!more) return { button: null, text: null }
     return {
         button: (
-            <button type="button" aria-label="Explain this" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}
+            <button type="button" aria-label={`Explain: ${about}`} aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}
                 className="inline-flex size-5 shrink-0 items-center justify-center rounded border text-xs text-muted-foreground hover:text-foreground aria-expanded:bg-foreground aria-expanded:text-background">?</button>
         ),
         text: <div id={id} hidden={!open} className="border-l-2 pl-3 text-sm text-muted-foreground">{more}</div>,
@@ -30,7 +30,7 @@ function useMore(id: string, more: React.ReactNode) {
 export function Field({ id, label, note, more, children }: {
     id: string; label: string; note?: React.ReactNode; more?: React.ReactNode; children: React.ReactNode
 }) {
-    const { button, text } = useMore(`${id}-help`, more)
+    const { button, text } = useMore(label, `${id}-help`, more)
     return (
         <div className="min-w-0 space-y-1.5">
             <div className="flex min-h-5 items-center gap-2"><Label htmlFor={id}>{label}</Label>{button}</div>
@@ -45,7 +45,7 @@ export function Field({ id, label, note, more, children }: {
 export function SectionHead({ id, title, more, children }: {
     id: string; title: string; more?: React.ReactNode; children?: React.ReactNode
 }) {
-    const { button, text } = useMore(`${id}-about`, more)
+    const { button, text } = useMore(title, `${id}-about`, more)
     return (
         <header className="space-y-1.5">
             <div className="flex items-center gap-2.5"><h2 className="text-2xl font-semibold tracking-tight">{title}</h2>{button}</div>

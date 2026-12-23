@@ -42,11 +42,11 @@ export function Onboarding({ steps, intake, wouldCut = null, profileVersion }:
                     </Step>
                     <Step done={steps.requirements && steps.triage} title={<>Say what you need and what you want in <SettingsLink section="requirements">Settings</SettingsLink></>}>
                         <p>
-                            What you need: at least one requirement, such as your places, work authorization or
+                            <SettingsLink section="requirements">What you need</SettingsLink>: at least one requirement, such as your places, work authorization or
                             highest degree. A posting that states it fails one is cut.
                         </p>
                         <p>
-                            What you want: at least one target role, and in Open to all other work you would accept. A
+                            <SettingsLink section="work">Work you want</SettingsLink>: at least one target role, and in Open to all other work you would accept. A
                             posting whose main work is in neither list can be cut. If you want an experience cut, set
                             the most years of experience a posting may require.
                         </p>
@@ -66,7 +66,7 @@ export function Onboarding({ steps, intake, wouldCut = null, profileVersion }:
                             posting and no requirement cuts one. Your title filters and maximum posting age do
                             apply: a posting outside them is dropped, not stored. Check what was dropped and why
                             below, then adjust the profile in{' '}
-                            <SettingsLink section="requirements">Settings</SettingsLink>. After you confirm, the waiting
+                            <SettingsLink section="work">Settings</SettingsLink>. After you confirm, the waiting
                             postings are evaluated once, under the profile you confirmed.
                         </p>
                         {intake?.latest_pass ? (
