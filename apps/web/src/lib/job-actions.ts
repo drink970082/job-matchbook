@@ -23,14 +23,14 @@ export interface JobPostingsFilter {
     state?: PostingState
     search?: string
     searchScope?: JobSearchScope
-    storedSince?: string // an ISO instant: first stored at or after it (a pass stamps its postings with its start)
+    newSince?: string // an ISO instant: first stored or judged at or after it
     postedSince?: string // YYYY-MM-DD, the viewer's local cutoff date (inclusive), on POSTED_DAY_SQL
     page?: number
     size?: number
 }
 
 const JOB_SEARCH_SCOPES: readonly JobSearchScope[] = ['metadata', 'all_text']
-const JOB_FILTER_KEYS = new Set(['state', 'search', 'searchScope', 'postedSince', 'storedSince', 'page', 'size'])
+const JOB_FILTER_KEYS = new Set(['state', 'search', 'searchScope', 'postedSince', 'newSince', 'page', 'size'])
 const MAX_JOB_SEARCH_CHARS = 200
 
 function validateJobPostingsFilter(filter: unknown): asserts filter is JobPostingsFilter {
@@ -47,8 +47,8 @@ function validateJobPostingsFilter(filter: unknown): asserts filter is JobPostin
     if (value.postedSince !== undefined && (typeof value.postedSince !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value.postedSince))) {
         throw new Error('postedSince must be a YYYY-MM-DD date')
     }
-    if (value.storedSince !== undefined && (typeof value.storedSince !== 'string' || !/^\d{4}-\d{2}-\d{2}T/.test(value.storedSince))) {
-        throw new Error('storedSince must be an ISO instant')
+    if (value.newSince !== undefined && (typeof value.newSince !== 'string' || !/^\d{4}-\d{2}-\d{2}T/.test(value.newSince))) {
+        throw new Error('newSince must be an ISO instant')
     }
     if (value.searchScope !== undefined && (typeof value.searchScope !== 'string' || !JOB_SEARCH_SCOPES.includes(value.searchScope as JobSearchScope))) {
         throw new Error('Search scope must be metadata or all_text')
@@ -110,7 +110,7 @@ function jobsWhereSql(filter: JobPostingsFilter): Prisma.Sql {
     const state = filter.state ?? 'kept'
     const clauses: Prisma.Sql[] = [Prisma.sql`(${Prisma.raw(STATE_SQL)}) = ${state}`]
     if (filter.postedSince) clauses.push(Prisma.sql`${Prisma.raw(POSTED_DAY_SQL)} >= ${filter.postedSince}`)
-    if (filter.storedSince) clauses.push(Prisma.sql`p.created_at >= ${filter.storedSince}`)
+    if (filter.newSince) clauses.push(Prisma.sql`(p.created_at >= ${filter.newSince} OR p.verdict_at >= ${filter.newSince})`)
     if (search) {
         const pattern = likeLiteral(search)
         const bodyClause = searchScope === 'all_text'
@@ -252,7 +252,7 @@ export async function getKeptByTitle(params: Omit<JobPostingsFilter, 'state'> = 
         data: rows.map((row) => {
             const others = repeats.filter((r) => Number(r.head) === Number(row.id))
             return {
-                posting: inventoryRow(row, open), more_repeats: Math.max(0, others.length - MAX_REPEATS),
+                posting: inventoryRow(row, open), more_repeats: others.slice(MAX_REPEATS).map((r) => Number(r.id)),
                 repeats: others.slice(0, MAX_REPEATS).map(({ head, ...r }): Repeat => ({ ...r, id: Number(r.id), same_text: Boolean(Number(r.same_text)) })),
             }
         }),
@@ -260,7 +260,7 @@ export async function getKeptByTitle(params: Omit<JobPostingsFilter, 'state'> = 
     }
 }
 
-// When the newest pass that finished well started: the postings it stored carry that instant.
+// When the newest pass that finished well started: what it stored or judged carries that instant or a later one.
 export async function lastPassStart(): Promise<string | null> {
     const pass = await prisma.pass_records.findFirst({ where: { status: 'ok' }, orderBy: { id: 'desc' }, select: { started_at: true } })
     return pass?.started_at ?? null

@@ -423,22 +423,27 @@ test('kept is one row for a title at a company, the newest, with the others besi
     expect((await call('list_jobs', { search: 'Austin' })).data.items.map((r: any) => r.id)).toEqual([old.id])
 })
 
-test('a title with many postings lists ten others and counts the rest (#595)', async () => {
+test('a title with many postings lists ten others and the ids of the rest (#595)', async () => {
     for (let i = 0; i < 13; i++) await prisma.job_postings.create({ data: makeJobPosting({ external_id: randomUUID(), verdict: 'kept', company_name: 'Acme', job_title: 'Engineer' }) })
     const { data } = await call('list_jobs')
-    expect([data.total, data.titles, data.items[0].repeats.length, data.items[0].more_repeats]).toEqual([13, 1, 10, 2])
+    const [row] = data.items
+    expect([data.total, data.titles, row.repeats.length, row.more_repeats.length]).toEqual([13, 1, 10, 2])
+    // Every posting is reachable from the row.
+    expect(new Set([row.id, ...row.repeats.map((r: any) => r.id), ...row.more_repeats]).size).toBe(13)
 })
 
-test('since_last_pass lists what the newest finished pass stored, or later (#595)', async () => {
+test('since_last_pass lists what the newest finished pass stored or judged, or later (#595)', async () => {
     expect((await call('list_jobs', { since_last_pass: true })).text).toContain('no pass has finished yet')
     const pass = (started_at: string, status: string) => prisma.pass_records.create({ data: { started_at, status, config_json: '{}', counts_json: '{}' } })
     await pass('2026-01-01T05:00:00.000Z', 'ok'); await pass('2026-01-02T05:00:00.000Z', 'ok'); await pass('2026-01-03T05:00:00.000Z', 'failed')
     const add = (created_at: string, o: object = {}) => prisma.job_postings.create({ data: makeJobPosting({ external_id: randomUUID(), verdict: 'kept', job_title: created_at, created_at, ...o }) })
-    await add('2026-01-01T05:00:00.000Z')
+    await add('2026-01-01T05:00:00.000Z', { verdict_at: '2026-01-01T05:00:00.000Z' })
+    // Stored by an earlier pass, which did not get to judge it.
+    const late = await add('2026-01-01T05:00:00.000Z', { job_title: 'late', verdict_at: '2026-01-02T05:03:00.000Z' })
     const now = await add('2026-01-02T05:00:00.000Z')
     const cut = await add('2026-01-02T05:00:00.000Z', { verdict: 'cut' })
     const { data } = await call('list_jobs', { since_last_pass: true })
-    expect([data.since, data.total, data.items[0].id]).toEqual(['2026-01-02T05:00:00.000Z', 1, now.id])
+    expect([data.since, data.total, data.items.map((r: any) => r.id)]).toEqual(['2026-01-02T05:00:00.000Z', 2, [now.id, late.id]])
     expect((await call('list_jobs', { since_last_pass: true, state: 'cut' })).data.items.map((r: any) => r.id)).toEqual([cut.id])
 })
 

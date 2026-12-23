@@ -1082,11 +1082,11 @@ through Prisma and writes only through Server Actions.
   display summaries. `list_jobs` takes one `state` (default `kept`, the remaining set: not known to be closed;
   an applied posting is in no state, so in no list), a literal `search` in title,
   company and location (and in the description with `search_descriptions`, off by default) and
-  `posted_since`, newest posted first (§9 "The posted date"). `since_last_pass` lists only postings first stored at or
-  after the start of the newest pass that finished `ok` (returned as `since`); a posting an earlier pass stored and this one judged is not in it.
+  `posted_since`, newest posted first (§9 "The posted date"). `since_last_pass` lists only postings first stored or judged at
+  or after the start of the newest pass that finished `ok` (returned as `since`).
   With `kept`, a row is one title at one company (letter case and outer spaces aside), its newest posting (`getKeptByTitle`):
   `repeats` holds at most ten others, each with its id, place, link, dates and `same_text` (the description is the
-  same), and `more_repeats` counts the rest. They are often other places or teams, so none is dropped or cut. `total`
+  same), and `more_repeats` holds the ids of the rest. They are often other places or teams, so none is dropped or cut. `total`
   counts postings and `titles` the rows, which are what is paged. `stating` (kept only) keeps the postings in which each named fact was
   found, and `not_stating` counts those left out. The other states, and the web, list one row per posting. `list_jobs` and `list_applications` page by offset (`page`, `limit` at most 100, `total`) and their searches
   are literal (`%` and `_` match themselves, as in the web); history is
@@ -2574,7 +2574,7 @@ changes it.
 | MCP `list_jobs` searches description text only when asked | `apps/web/src/__tests__/mcp.int.test.ts::list_jobs finds a word of the description only with search_descriptions, as literal text (#479)` |
 | A `list_jobs` row quotes what the posting says of pay, years and sponsorship and names what was not found | `apps/web/src/__tests__/mcp.int.test.ts::list_jobs quotes what a posting says of pay, years and sponsorship, and names what was not found (#595)` |
 | MCP `kept` is one row per title at a company, its other postings beside it with their ids | `apps/web/src/__tests__/mcp.int.test.ts::kept is one row for a title at a company, the newest, with the others beside it (#595)` |
-| `since_last_pass` lists what the newest `ok` pass stored, or later | `apps/web/src/__tests__/mcp.int.test.ts::since_last_pass lists what the newest finished pass stored, or later (#595)` |
+| `since_last_pass` lists what the newest `ok` pass stored or judged, or later | `apps/web/src/__tests__/mcp.int.test.ts::since_last_pass lists what the newest finished pass stored or judged, or later (#595)` |
 | `stating` counts the postings it leaves out | `apps/web/src/__tests__/mcp.int.test.ts::stating keeps the postings whose text states a fact and counts the others (#595)` |
 | MCP returns exactly the named fields of a posting | `apps/web/src/__tests__/mcp.int.test.ts::a posting has exactly these fields in every tool that returns one (#480)` |
 | An unexpected MCP failure is logged on the server; the client gets the fixed message | `apps/web/src/__tests__/mcp.int.test.ts::a database failure reaches the caller as the fixed message, never driver text` |

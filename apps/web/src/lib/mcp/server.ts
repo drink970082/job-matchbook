@@ -153,7 +153,7 @@ function addReadTools(server: McpServer, writes: boolean) {
             'last_checked_at (when a check of its own page last gave a clear answer, or when its source had stopped listing it and it was closed): ' +
             'check the job_url before recommending one with neither recently; has_description (false: none is stored, so facts are empty). ' +
             'A kept row stands for one title at one company, its newest posting; repeats are the others (id, location, job_url, dates), often another ' +
-            'place or team: same_text false means that its description differs, so the facts of the row may not hold for it; more_repeats counts those left out. ' +
+            'place or team: same_text false means that its description differs, so the facts of the row may not hold for it; more_repeats holds the ids of any past ten (get_job). ' +
             'total counts postings, titles the rows to page. get_job has the rest of a row.',
         inputSchema: {
             state: z.enum(POSTING_STATES).default('kept').describe('One posting state; kept is the remaining set.'),
@@ -165,7 +165,7 @@ function addReadTools(server: McpServer, writes: boolean) {
             posted_since: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional()
                 .describe('YYYY-MM-DD: postings posted on or after this date; one with no posted date counts from the day it was first stored.'),
             since_last_pass: z.boolean().default(false)
-                .describe('True: only postings first stored by the newest finished pass or later. The short list to go through each day.'),
+                .describe('True: only postings first stored or judged by the newest finished pass, or later. The short list to go through each day.'),
             stating: z.array(z.enum(FACTS)).max(FACTS.length).optional()
                 .describe('Kept only: postings in which each of these facts was found, for example ["pay"]. not_stating counts those ' +
                     'left out: tell the operator, since a posting that says nothing of its pay may still be a good one.'),
@@ -176,17 +176,17 @@ function addReadTools(server: McpServer, writes: boolean) {
         annotations: READ_ONLY,
     }, ({ state, search, search_descriptions, posted_since, since_last_pass, stating, page, limit }) => run(async () => {
         if (stating?.length && state !== 'kept') throw new ToolInputError('stating works with state kept only')
-        const storedSince = since_last_pass ? await lastPassStart() : undefined
-        if (storedSince === null) throw new ToolInputError('no pass has finished yet, so nothing is new since one')
+        const newSince = since_last_pass ? await lastPassStart() : undefined
+        if (newSince === null) throw new ToolInputError('no pass has finished yet, so nothing is new since one')
         const filter = { search, searchScope: search_descriptions ? 'all_text' as const : 'metadata' as const,
-            postedSince: posted_since, storedSince, page, size: limit }
-        const since = storedSince ? { since: storedSince } : {}
+            postedSince: posted_since, newSince, page, size: limit }
+        const since = newSince ? { since: newSince } : {}
         if (state === 'kept') {
             const { data, total, titles, notStating } = await getKeptByTitle(filter, stating)
             return { state, ...since, ...(stating?.length ? { not_stating: notStating } : {}), items: data.map(({ posting, repeats, more_repeats }) => ({
                 ...postingRow(posting),
                 ...(repeats.length ? { repeats: repeats.map((r) => ({ ...r, job_url: url(r.job_url) })) } : {}),
-                ...(more_repeats ? { more_repeats } : {}),
+                ...(more_repeats.length ? { more_repeats } : {}),
             })), total, titles, page, limit, has_more: (page + 1) * limit < titles }
         }
         const { data: rows, total } = await getJobPostings({ ...filter, state })

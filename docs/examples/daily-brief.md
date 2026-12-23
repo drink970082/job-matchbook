@@ -60,7 +60,7 @@ ChatGPT Scheduled Task; the times are an example, pick your own.
       operator) or was collected with an older posted date is missed. Overlap the window
       by a few days, or read the whole remaining set now and then. With no posted_since,
       list_jobs pages the whole remaining set, which can be hundreds of postings. For a brief
-      after each pass, since_last_pass: true lists only what that pass first stored. Follow
+      after each pass, since_last_pass: true lists only what that pass first stored or judged. Follow
       page 0, 1, 2 ... until has_more is false, and report when paging stopped early.
       The order is newest posted first; the product never orders by fit.
     - A row is one title at one company, its newest posting; repeats are the others, often
