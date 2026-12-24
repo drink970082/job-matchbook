@@ -79,8 +79,8 @@ const WRITE_NOTE =
     "page's full text; cut_reason only if they do not want it. " +
     "'Restore that one' (a posting triage or a requirement cut) -> get_job to " +
     "confirm, then override_job(N, 'kept'); 'clear' returns to the stored verdict. " +
-    'Onboarding by conversation -> get_setup_status, then get_candidate_profile and ' +
-    'set_candidate_profile with what the operator states, and add_source per company. ' +
+    'Onboarding by conversation -> get_setup_status, then get_candidate_profile, ask for a resume to ' +
+    'draft from, and set_candidate_profile with what the operator states, and add_source per company. ' +
     "Workflows: 'I applied to job N' -> get_job(N), then list_applications search on its company: " +
     'if one has the same company and title, say so and stop, unless it is for another posting or ' +
     'has no posting; other titles are not duplicates. Then mark_job_applied(N, date) (date ' +

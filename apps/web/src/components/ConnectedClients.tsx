@@ -18,13 +18,15 @@ export function useClients(): Clients {
     return { list, load }
 }
 
-// A client that has connected: a key that was used, or a sign-in that works.
-export const hasConnected = (c: ConnectedClient) => !c.revoked_at && !c.inactive && (c.kind === 'grant' || !!c.last_used_at)
+// A client that has connected: its key was used, or its sign-in was completed (a grant is stored on
+// approval, before the client has exchanged its code).
+export const hasConnected = (c: ConnectedClient) => !c.revoked_at && !c.inactive && !!c.last_used_at
 
 const detail = (c: ConnectedClient) => [
     c.kind === 'env' ? 'Key from .env' : c.kind === 'grant' ? `Signs in from ${c.redirect_host ?? 'an unknown host'}` : null,
     c.scope === 'read' ? 'read only' : null,
-    c.revoked_at ? `revoked ${ago(c.revoked_at)}` : c.inactive === 'other_url' ? 'off: the public address has changed' : c.inactive === 'no_url' ? 'off: no public address is set'
+    c.created_at ? `added ${ago(c.created_at)}` : null, // tells two keys of one client apart
+    c.revoked_at ? `revoked ${ago(c.revoked_at)}` : c.inactive === 'other_url' ? 'off: the public URL has changed' : c.inactive === 'no_url' ? 'off: no public URL is set'
         : c.kind === 'env' ? null : c.last_used_at ? `last used ${ago(c.last_used_at)}` : 'not used yet',
 ].filter(Boolean).join(', ')
 

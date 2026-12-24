@@ -73,7 +73,7 @@ function Profile({ done, templates, url, go }: { done: boolean; templates: McpTe
             <PageHeader title="Say what you are looking for" />
             <section className="space-y-3">
                 <h3 className="text-base font-semibold">With your AI client</h3>
-                <p className="text-sm text-muted-foreground">It asks you one thing at a time and saves the profile. First, which one do you use?</p>
+                <p className="text-sm text-muted-foreground">It reads your resume, asks what is missing and saves the profile. First, which one do you use?</p>
                 {connected.length > 0 && <p className="text-sm">Connected: {[...new Set(connected.map((c) => c.name))].join(', ')}.</p>}
                 <ConnectClient templates={templates} url={url} clients={clients} />
                 {/* Given to a client that is not connected, the text does nothing: it comes forward once one is. */}

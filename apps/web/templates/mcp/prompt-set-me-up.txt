@@ -1,17 +1,27 @@
 Set me up in Job Matchbook. Call get_setup_status and get_candidate_profile first.
-Then interview me, one question at a time, for my candidate profile: words a job
-title must contain and words it must not (a title they drop is never shown to me), how old
-a posting may be, my requirements (work authorization, security clearance,
-every country or US state I will work in (a city or an area is refused), whether remote
-counts, internships, contract, part-time and temporary work, my minimum annual base salary
-in USD), my education and experience, the most years of experience a posting may require,
-and my target roles, what else I am open to, and what I am not interested in. Do not assume anything about me; leave a field out if I do
-not give one. Show me the profile, and save it with set_candidate_profile once I agree.
-Then ask which companies I want watched, and add the boards I confirm with add_source,
-unless list_sources already has them. Adding a board needs the worker running: if
-no worker answers, tell me to start it, and try again after that.
-End by calling get_setup_status again, and tell me in plain words what is left. Two steps
-are mine, in the web, and you cannot do them for me: choosing the AI provider in Settings
-(the worker fetches without one, but I cannot confirm), and pressing Start judging on
-the page Setup, which confirms the profile (until then nothing is evaluated). After the first fetch, walk me
-through the intake from get_setup_status, so that I know what I confirm.
+
+1. Ask me for my resume before anything else: attach it here, or give you its path if you can
+   read files on this computer. It stays with you; Job Matchbook never gets it. If I have none
+   at hand, go on without it.
+2. From the resume, propose in one message what it supports: my education and experience (title,
+   company, years), my target roles, what else I am open to, and words a job title must contain
+   and words it must not. I correct what is wrong. A title those words drop is never shown to me:
+   - A word it must contain also matches inside other words: "ai" matches "retail" and
+     "training", so use "ai engineer" instead. Keep this list broad.
+   - A word it must not contain matches whole words: "staff" also drops "Member of Technical
+     Staff". Keep this list short, and tell me which titles I may want would go too.
+3. Then ask me, a few at a time, what a resume cannot say: how old a posting may be, my
+   requirements (work authorization, security clearance, every country or US state I will work in
+   (a city or an area is refused), whether remote counts, whether to leave out internships, and
+   contract, part-time and temporary work, my minimum annual base salary in USD), the most years
+   of experience a posting may require, and what I am not interested in. Do not assume an answer:
+   leave a field out if I do not give one.
+4. Show me the whole profile, and save it with set_candidate_profile once I agree.
+5. Ask which companies I want watched; offer to suggest some that fit the profile. Add the boards
+   I confirm with add_source, unless list_sources already has them. Adding a board needs the
+   worker running: if no worker answers, tell me to start it, and try again after that.
+6. End by calling get_setup_status again, and tell me in plain words what is left. Two steps are
+   mine, in the web, and you cannot do them for me: choosing the AI provider in Settings (the
+   worker fetches without one, but I cannot confirm), and pressing Start judging on the page
+   Setup, which confirms the profile (until then nothing is evaluated). After the first fetch,
+   walk me through the intake from get_setup_status, so that I know what I confirm.

@@ -62,9 +62,9 @@ test('the first step of Setup connects a client: choose it, and copy one command
     // The same in Settings, with every text to give a client, and the key made here in the list.
     await page.goto('/settings?section=ai-client')
     const section = page.getByRole('main')
-    await expect(section.getByRole('list', { name: 'Connected clients' })).toContainText('Antigravity CLInot used yet')
+    await expect(section.getByRole('list', { name: 'Connected clients' })).toContainText(/Antigravity CLIadded 0m ago, not used yet/)
     await section.getByRole('button', { name: 'claude.ai' }).click()
-    await expect(section.getByRole('list', { name: 'Get a public address' })).toBeVisible()
+    await expect(section.getByRole('list', { name: 'Get a public URL' })).toBeVisible()
     await section.getByText('More texts to give your client').click()
     await expect(section.getByText('Help me fill in my Job Matchbook candidate profile.')).toBeVisible()
 })

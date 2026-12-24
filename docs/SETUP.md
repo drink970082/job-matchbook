@@ -412,7 +412,7 @@ Funnel relays the encrypted connection.
    (below).
 
 3. **Save the public URL** in Settings, AI client: choose claude.ai, ChatGPT or the Gemini app, and give
-   it under "Public address": `https://box.example.ts.net`, or `https://box.example.ts.net/ats` in the second
+   it under "Public URL": `https://box.example.ts.net`, or `https://box.example.ts.net/ats` in the second
    form. Saving checks it at once, route by route, and says what answered: a route that
    another app answers, or that answers nothing, is named. The check runs from this machine,
    where a `ts.net` name can resolve inside your tailnet, so "ok" proves that the routes

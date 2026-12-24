@@ -1276,17 +1276,18 @@ through Prisma and writes only through Server Actions.
     button makes a client key named after it, read-only on request, inside its command or config; the key is in
     the component's state alone, so another choice or leaving the page loses it. One on the web (claude.ai,
     ChatGPT, the Gemini app): with no public URL, why it needs one, the Tailscale command and the field for it
-    (`PublicUrlSettings`, which checks it on save and on request; one that fails its check is used only after
-    "Use it anyway"); with one, where to click, the address to paste, and a connect code shown once with its
-    expiry. Both ask every 2 s whether the client has connected (the new key was used, or a new grant exists)
-    and say so. "Connected" (`ConnectedClients`) lists every key and OAuth grant with its last use: one from
+    (`PublicUrlSettings`);
+    with one, where to click, the address to paste, and a connect code shown once with its
+    expiry. The stored public URL is checked on save, on request and each time these steps
+    open, and a failure is said above them. Both kinds ask every 2 s whether the client has connected (the new key
+    was used, or a new grant of that vendor's host was signed in with) and say so. "Connected" (`ConnectedClients`) lists every key and OAuth grant with its last use: one from
     `.env` as that, with nothing to revoke; a grant by its client's name and redirect host, marked off while
     the public URL differs or is not set, and revoked with its tokens; the revoked ones folded. In Setup the
     "Set me up" text is folded until a client has connected. The commands and texts are the files of
     `apps/web/templates/mcp/` (`lib/mcp/templates.ts`), shown without their comment lines; each command points
     at the published loopback port with a bearer key (Claude Desktop through `npx mcp-remote`). The texts to give a client ("Set me up", "Fill in my profile", "Suggest companies to watch", "Log an application", "Update
     statuses from my email", "Catch up from older email") carry the rules of the server instructions in the user's words, since a
-    client may not show those. "Set me up" ends with `get_setup_status` and names the two
+    client may not show those. "Set me up" asks for a resume first and drafts from it, then asks what a resume cannot say; it ends with `get_setup_status` and names the two
     steps only the user can do, in the web: the AI provider and the confirmation. "Fill in my profile" also
     works in a client with no connection: the client reads the resumes the user attaches there, asks
     what a resume cannot say, and saves over MCP after the user agrees or prints each field to paste. No resume reaches

@@ -12,7 +12,7 @@ export interface CheckResult { ok: boolean; lines: CheckLine[]; note: string }
 // The check runs from this machine, where a tailnet name (*.ts.net) can resolve inside the tailnet.
 export const CHECK_NOTE = 'This check runs from this machine, where the name can resolve inside a private network such as ' +
     'your tailnet: ok means the routes answer, not that the internet reaches them. To be sure, open the first address ' +
-    'below from a device off that network, such as a phone on mobile data.'
+    'above from a device off that network, such as a phone on mobile data.'
 
 const TIMEOUT_MS = 5_000
 const MAX_BYTES = 64 * 1024

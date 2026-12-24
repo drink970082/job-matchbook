@@ -75,7 +75,7 @@ the first fetch, start judging. Nothing is sent to a model before you press Star
 
 ## Connect your AI client (MCP)
 
-In Settings, AI client, create a key and copy the command. For Claude Code:
+In Settings, AI client, choose the client you use: one button gives you its command, key included. For Claude Code:
 
 ```bash
 claude mcp add --scope user --transport http ats http://127.0.0.1:3001/mcp \

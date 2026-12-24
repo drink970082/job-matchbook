@@ -10,14 +10,19 @@ jest.mock('@/lib/client-key-actions')
 jest.mock('@/lib/public-url-actions')
 
 const KEY = `ats_${'k'.repeat(43)}`
+const YESTERDAY = new Date(Date.now() - 30 * 3_600_000).toISOString()
 const row = (over: Partial<ConnectedClient>): ConnectedClient => ({ kind: 'key', id: 1, name: 'Laptop', scope: 'read_write', redirect_host: null, inactive: null,
-    created_at: '2026-12-01T15:00:00.000Z', last_used_at: null, revoked_at: null, ...over })
+    created_at: YESTERDAY, last_used_at: null, revoked_at: null, ...over })
 const URL_SET = 'https://box.example.ts.net'
+
+const OK = { success: true as const, result: { ok: true, note: 'This check runs from this machine', lines: [{ what: 'MCP endpoint', ok: true, detail: 'reachable' }] } }
+const DOWN = { success: true as const, result: { ok: false, note: '', lines: [{ what: 'MCP endpoint', ok: false, detail: 'answered 404' }] } }
 
 beforeEach(() => {
     jest.resetAllMocks()
+    jest.mocked(checkPublicUrl).mockResolvedValue(OK)
     jest.mocked(getConnectedClients).mockResolvedValue([])
-    jest.mocked(createClientKey).mockResolvedValue({ success: true, key: KEY })
+    jest.mocked(createClientKey).mockResolvedValue({ success: true, id: 2, key: KEY })
     jest.mocked(revokeClientKey).mockResolvedValue({ success: true })
     jest.mocked(revokeGrant).mockResolvedValue({ success: true })
     jest.mocked(getPublicUrl).mockResolvedValue(null)
@@ -129,8 +134,8 @@ it('a grant is listed by its client and redirect host, and revoked as a grant', 
     render(<AiClientSettings templates={getMcpTemplates()} url={mcpUrl()} />)
     const list = await screen.findByRole('list', { name: 'Connected clients' })
     expect(within(list).getAllByRole('listitem').map((li) => li.querySelector('div')!.textContent)).toEqual([
-        'ClaudeSigns in from claude.ai, not used yet', 'Old oneSigns in from chatgpt.com, read only, off: the public address has changed',
-        'Unset oneSigns in from chatgpt.com, off: no public address is set', 'Key threenot used yet'])
+        'ClaudeSigns in from claude.ai, added 1d ago, not used yet', 'Old oneSigns in from chatgpt.com, read only, added 1d ago, off: the public URL has changed',
+        'Unset oneSigns in from chatgpt.com, added 1d ago, off: no public URL is set', 'Key threeadded 1d ago, not used yet'])
     const confirm = jest.spyOn(window, 'confirm').mockReturnValue(true)
     await click('Revoke Claude')
     expect(revokeGrant).toHaveBeenCalledWith(3)
@@ -139,44 +144,94 @@ it('a grant is listed by its client and redirect host, and revoked as a grant', 
     confirm.mockRestore()
 })
 
-it('a web client with no public address says why one is needed and how to get it; saving checks it, then shows the steps', async () => {
+it('a web client with no public URL says why one is needed and how to get it; saving checks it, then shows the steps', async () => {
     jest.mocked(setPublicUrl).mockResolvedValueOnce({ success: true, url: URL_SET })
-    jest.mocked(checkPublicUrl).mockResolvedValue({ success: true, result: { ok: true, note: 'This check runs from this machine', lines: [
-        { what: 'MCP endpoint', ok: true, detail: 'reachable' }] } })
     await pick('claude.ai')
-    const steps = await screen.findByRole('list', { name: 'Get a public address' })
+    const steps = await screen.findByRole('list', { name: 'Get a public URL' })
     expect(steps).toHaveTextContent('tailscale funnel --bg http://127.0.0.1:3001')
     expect(screen.queryByRole('button', { name: 'Make a connect code' })).toBeNull()
-    fireEvent.change(screen.getByLabelText('Public address'), { target: { value: `${URL_SET}/` } })
+    fireEvent.change(screen.getByLabelText('Public URL'), { target: { value: `${URL_SET}/` } })
     await click('Save')
     expect(setPublicUrl).toHaveBeenCalledWith(`${URL_SET}/`)
     expect(checkPublicUrl).toHaveBeenCalled()
     expect(await screen.findByRole('list', { name: 'Connect claude.ai' })).toHaveTextContent(`${URL_SET}/mcp`)
 })
 
-it('a public address that does not answer keeps the steps to get one, and says what failed', async () => {
-    jest.mocked(setPublicUrl).mockResolvedValueOnce({ success: true, url: URL_SET })
-    jest.mocked(checkPublicUrl).mockResolvedValue({ success: true, result: { ok: false, note: '', lines: [{ what: 'MCP endpoint', ok: false, detail: 'answered 404' }] } })
+it('a stored public URL that does not answer says so every time, above the steps, until a check passes', async () => {
+    jest.mocked(getPublicUrl).mockResolvedValue(URL_SET)
+    jest.mocked(checkPublicUrl).mockResolvedValue(DOWN)
     await pick('ChatGPT')
-    fireEvent.change(await screen.findByLabelText('Public address'), { target: { value: URL_SET } })
-    await click('Save')
-    expect(await screen.findByRole('list', { name: 'Check of the public address' })).toHaveTextContent('failed: MCP endpoint, answered 404')
-    expect(screen.getByRole('list', { name: 'Get a public address' })).toBeInTheDocument()
-    await click('Use it anyway') // the check runs from this machine, so it can be wrong
-    expect(screen.getByRole('list', { name: 'Connect ChatGPT' })).toHaveTextContent(`${URL_SET}/mcp`)
+    expect(await screen.findByRole('alert')).toHaveTextContent('The public URL does not answer, so ChatGPT cannot connect yet.')
+    expect(screen.getByRole('list', { name: 'Check of the public URL' })).toHaveTextContent('failed: MCP endpoint, answered 404')
+    await click('Gemini app')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Gemini app cannot connect yet')
+    jest.mocked(checkPublicUrl).mockResolvedValue(OK)
+    await click('Check')
+    expect(screen.queryByRole('alert')).toBeNull()
 })
 
-it('a refused public address says why and keeps what was typed', async () => {
+it('clearing the public URL goes back to the steps to get one', async () => {
+    jest.mocked(getPublicUrl).mockResolvedValue(URL_SET)
+    jest.mocked(setPublicUrl).mockResolvedValue({ success: true, url: null })
+    await pick('ChatGPT')
+    await click('Clear')
+    expect(screen.getByRole('list', { name: 'Get a public URL' })).toBeInTheDocument()
+    expect(screen.queryByRole('list', { name: 'Connect ChatGPT' })).toBeNull()
+})
+
+it('a public URL that could not be read is asked for again', async () => {
+    jest.mocked(getPublicUrl).mockRejectedValueOnce(new Error('down')).mockResolvedValueOnce(URL_SET)
+    await pick('ChatGPT')
+    await click('Try again')
+    expect(await screen.findByRole('list', { name: 'Connect ChatGPT' })).toBeInTheDocument()
+})
+
+it('a web client is connected only by its own new grant, once it has signed in; a new code asks again', async () => {
+    jest.useFakeTimers()
+    jest.mocked(getPublicUrl).mockResolvedValue(URL_SET)
+    jest.mocked(createConnectCode).mockResolvedValueOnce({ success: true, code: 'AB12-CD34', expires_at: '2026-12-22T10:10:00.000Z', server_url: '' })
+        .mockResolvedValueOnce({ success: true, code: 'EF56-GH78', expires_at: '2026-12-22T10:10:00.000Z', server_url: '' })
+    const used = new Date().toISOString()
+    const grant = (id: number, redirect_host: string, last_used_at: string | null) => row({ kind: 'grant', id, name: 'G', redirect_host, last_used_at })
+    const old = grant(1, 'oauth-redirect.googleusercontent.com', used)
+    jest.mocked(getConnectedClients).mockResolvedValue([old])
+    render(<AiClientSettings templates={getMcpTemplates()} url={mcpUrl()} />)
+    await act(async () => {})
+    await click('Gemini app')
+    await click('Make a connect code')
+    const poll = (list: ConnectedClient[]) => { jest.mocked(getConnectedClients).mockResolvedValue(list); return act(async () => { await jest.advanceTimersByTimeAsync(2100) }) }
+    // Another client's grant, and its own that was approved but not signed in with yet.
+    await poll([grant(3, 'oauth-redirect.googleusercontent.com', null), grant(2, 'claude.ai', used), old])
+    expect(screen.getByText('Waiting for Gemini app to connect.')).toBeInTheDocument()
+    await poll([grant(3, 'oauth-redirect.googleusercontent.com', used), old])
+    expect(screen.getByText('Gemini app is connected.')).toBeInTheDocument()
+    await click('Make a new code')
+    expect(screen.getByText('Waiting for Gemini app to connect.')).toBeInTheDocument()
+})
+
+it('no other client can be chosen while a key is being made; a lost key is replaced by a new one', async () => {
+    let answer: (r: { success: true; id: number; key: string }) => void = () => {}
+    jest.mocked(createClientKey).mockImplementationOnce(() => new Promise((r) => { answer = r }))
+    await pick('Codex')
+    await click('Create the command for Codex')
+    expect(screen.getByRole('button', { name: 'Claude Code' })).toBeDisabled()
+    await act(async () => { answer({ success: true, id: 2, key: KEY }) })
+    expect(screen.getByRole('button', { name: 'Claude Code' })).toBeEnabled()
+    await click('Make a new one')
+    expect(screen.getByRole('button', { name: 'Create the command for Codex' })).toBeInTheDocument()
+})
+
+it('a refused public URL says why and keeps what was typed', async () => {
     jest.mocked(setPublicUrl).mockResolvedValue({ success: false, error: 'Hosted AI clients reach port 443 only: leave the port out' })
     await pick('Gemini app')
-    fireEvent.change(await screen.findByLabelText('Public address'), { target: { value: `${URL_SET}:8443` } })
+    fireEvent.change(await screen.findByLabelText('Public URL'), { target: { value: `${URL_SET}:8443` } })
     await click('Save')
     expect(toast.error).toHaveBeenCalledWith('Hosted AI clients reach port 443 only: leave the port out')
     expect(checkPublicUrl).not.toHaveBeenCalled()
-    expect(screen.getByLabelText('Public address')).toHaveValue(`${URL_SET}:8443`)
+    expect(screen.getByLabelText('Public URL')).toHaveValue(`${URL_SET}:8443`)
 })
 
-it('with a public address a web client gets the address and a connect code; a refusal says why', async () => {
+it('with a public URL a web client gets the address and a connect code; a refusal says why', async () => {
     jest.mocked(getPublicUrl).mockResolvedValue(URL_SET)
     jest.mocked(createConnectCode).mockResolvedValueOnce({ success: false, error: 'A connect code is made only from a page opened at localhost' })
         .mockResolvedValueOnce({ success: true, code: 'AB12-CD34', expires_at: '2026-12-22T10:10:00.000Z', server_url: `${URL_SET}/mcp` })
