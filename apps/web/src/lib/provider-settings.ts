@@ -13,7 +13,8 @@ export const EFFORTS: Record<string, readonly string[]> = {
 export const DEFAULT_EFFORT: Record<string, string> = { codex: 'medium' }
 // JEV's name on OpenRouter: that model runs on `openrouter-native`, any other on `api`.
 export const JEV_MODEL = 'typesafe/jev-1.13'
-// The models the form suggests; any other name can be typed. '' is the provider's default.
+// The models the form suggests; any other name can be typed. '' is the provider's default. OpenRouter's
+// are for when its own list cannot be read (openrouter-models.ts).
 export const MODELS: Record<string, readonly string[]> = {
     openrouter: [JEV_MODEL, 'openai/gpt-5.6-luna', 'openai/gpt-6-luna', 'anthropic/claude-haiku-5.5'],
     codex: ['', 'gpt-6-luna', 'gpt-6.1-terra', 'gpt-6.2-sol'], 'claude-code': ['', 'haiku', 'sonnet', 'opus'], ollama: [''],
@@ -62,7 +63,8 @@ function baseUrl(setting: string, value: unknown): string | null {
 
 // The row a save stores, or an Error whose message starts with the setting it names (the
 // worker's SettingsInvalid.setting). It refuses everything the worker would fail a pass
-// on, plus what only a writer can refuse: a URL that could carry a secret, a fractional cap.
+// on, plus what only a writer can refuse: a URL that could carry a secret, a fractional cap,
+// a model at OpenRouter with no vendor.
 export function validateProviderRow(input: Record<string, unknown>): ProviderRow {
     const backend = text(input.provider_backend)
     if (backend === null) throw new Error('provider: no AI provider is set')
@@ -71,6 +73,9 @@ export function validateProviderRow(input: Record<string, unknown>): ProviderRow
     }
     const model = backend === 'openrouter-native' ? null : text(input.provider_model)
     if (backend === 'api' && !model) throw new Error('provider.model: backend api needs a model')
+    if (model && !model.includes('/') && secretName(backend, text(input.provider_base_url)) === 'openrouter') {
+        throw new Error('provider.model: a model at OpenRouter is named vendor/model')
+    }
     const effort = backend in EFFORTS ? text(input.provider_effort) : null
     if (effort !== null && !EFFORTS[backend].includes(effort)) {
         throw new Error(`provider.effort: must be one of ${EFFORTS[backend].join(', ')}`)

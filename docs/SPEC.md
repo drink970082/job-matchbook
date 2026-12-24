@@ -1213,7 +1213,12 @@ through Prisma and writes only through Server Actions.
     from a short list or by name, the base URL (`api`, `ollama`) and the effort (`codex`,
     `claude-code`: each its CLI's own values, empty is `medium` for `codex` and the CLI's default for
     `claude-code`). OpenRouter is one choice: with JEV it is stored as `openrouter-native`, with any
-    other model as `api` at OpenRouter's base URL. Another provider starts with these empty. The form shows the key that provider needs, and any other stored
+    other model as `api` at OpenRouter's base URL. Its models are searched in OpenRouter's own list
+    (`lib/openrouter-models.ts`: read by the web server with no key, kept an hour), served by `GET /api/openrouter-models`,
+    cut to those that take a JSON schema, answer in text, have a fixed price and a context of 32,000 tokens or more,
+    with no batch variant, router or ended model; JEV and the measured ones first, then the newest, each with its
+    price, and for the chosen one what 100 postings cost to read. A list that cannot be read leaves a few known names. What is typed is
+    a search until a model is chosen or a whole `vendor/model` name is left in the field. Another provider starts with these empty. The form shows the key that provider needs, and any other stored
     key so that it can be cleared. Under "Advanced": the triage limit, and the spend cap
     (`openrouter-native` only). Caps are optional (empty stores NULL,
     no cap); a new install's form starts at 300 and $0.10. The form offers no `none`.
@@ -2289,6 +2294,7 @@ changes it.
 | A posting the checks raise on during triage stops no other posting and loses no charge | `apps/worker/tests/test_triage.py::test_a_posting_the_checks_raise_on_stops_no_other_and_loses_no_charge` |
 | A provider's error status is an outage, never the posting's attempt, but for a timeout and 400, 413 and 422 | `apps/worker/tests/test_triage.py::test_judge_extract_names_the_cause_of_a_provider_failure` |
 | A posting the code checks raise on goes to triage and is marked | `apps/worker/tests/test_requirements_pipeline.py::test_a_posting_the_checks_raise_on_goes_to_triage_and_is_marked` |
+| OpenRouter's list holds only models that can answer triage; one that cannot be read is null | `apps/web/src/lib/__tests__/openrouter-models.test.ts::keeps only models that can answer triage, newest first` |
 | The user sets one provider, on a new install and for every question | `apps/web/src/components/__tests__/ProviderSettings.test.tsx::a new install picks one provider: no none, no provider per stage, and no key field until one needs it` |
 | One pass settles new postings with one provider and one call each | `apps/worker/tests/integration/test_pipeline_e2e.py::test_a_pass_settles_new_postings_with_one_provider_and_one_call_each` |
 | Each question states its rules of what counts | `apps/worker/tests/test_triage.py::test_a_question_states_each_rule_of_what_counts` |

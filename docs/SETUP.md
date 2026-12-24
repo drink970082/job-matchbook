@@ -267,7 +267,7 @@ background and set nothing.
 | You have | Provider | Measured |
 |---|---|---|
 | an OpenRouter key | OpenRouter with JEV; metered, capped by the spend cap; about USD 0.12 per 1000 postings | yes, the recommended one |
-| an OpenRouter key, and another model in mind | OpenRouter with any model; metered, capped only by the triage limit | `gpt-5.6-luna` and `gpt-6-luna` only |
+| an OpenRouter key, and another model in mind | OpenRouter with any model, searched in its current list with prices; metered, capped only by the triage limit | `gpt-5.6-luna` and `gpt-6-luna` only |
 | ChatGPT subscription | `codex`, any model and effort of the plan (`codex login`; native worker only) | `gpt-5.6-luna` (the default) and `gpt-6-luna` |
 | Claude subscription | `claude-code`, any model and effort of the plan (`claude` logged in; native worker only) | no |
 | an API key (OpenAI, Gemini, ...) | `api` with a model, the base URL when it is not OpenAI, and the `api` key; metered, capped only by the triage limit | `gpt-5.6-luna` and `gpt-6-luna` only |

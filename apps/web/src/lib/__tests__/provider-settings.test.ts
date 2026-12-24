@@ -61,6 +61,7 @@ test('what the evaluation says of a provider and model', () => {
 
 test('OpenRouter is one choice, and its model says which backend asks it', () => {
     expect(openRouterRow(JEV_MODEL).provider_backend).toBe('openrouter-native')
+    expect(() => validateProviderRow(openRouterRow('luna'))).toThrow('provider.model: a model at OpenRouter is named vendor/model')
     const other = validateProviderRow(openRouterRow('openai/gpt-6-luna'))
     expect(other).toMatchObject({ provider_backend: 'api', provider_model: 'openai/gpt-6-luna', provider_base_url: 'https://openrouter.ai/api/v1' })
     expect([choiceOf(openRouterRow(JEV_MODEL)), choiceOf(other)]).toEqual(['openrouter', 'openrouter'])

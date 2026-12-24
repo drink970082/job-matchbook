@@ -16,6 +16,7 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 - **Connecting an AI client starts with which one you use**, in Setup and in Settings, and shows the steps of that one alone: one
   button for a command with its key filled in, or, for claude.ai, ChatGPT and the Gemini app, a public URL and a code. The page
   says when it has connected. Antigravity CLI is new; Gemini CLI is gone, since Google serves it to paid keys and licenses only.
+- **OpenRouter models are searched in OpenRouter's current list**, with prices and what 100 postings cost to read (#606).
 - **"Set me up" asks for your resume first**, drafts the profile from it, and warns which titles a word would drop.
 - **README: "Reading job boards responsibly"**: what is read, what the optional browser mode does with
   `playwright-stealth` and what it never does, and that the person running it checks each site's terms.

@@ -105,6 +105,8 @@ the client, choosing the model provider, and confirming your profile once.
 - Requests to the job boards you add, and to the optional Simplify feed.
 - Each posting's text and the profile facts the check needs, to the provider you choose. With Ollama
   they stay on your machine.
+- While Settings or the provider step of Setup is open with OpenRouter chosen: requests for its public
+  model list and prices, with no key and nothing about you.
 - Whatever MCP returns, to the AI client you connect.
 
 There is no telemetry. **The web has no login**: it listens on 127.0.0.1, so do not expose it.

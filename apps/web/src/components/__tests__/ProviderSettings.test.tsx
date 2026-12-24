@@ -17,10 +17,15 @@ const STORED = { provider_backend: 'api', provider_model: 'm-1', provider_base_u
 const loaded = (over: object = {}) => ({ settings: null, keys: [], lastPass: null, container: false, ...over })
 const options = (label: string) => Array.from((screen.getByLabelText(label) as HTMLSelectElement).options).map((o) => o.value)
 
+const listModels = (models: object[] | null) => { global.fetch = jest.fn(async () => ({ json: async () => ({ models }) })) as any }
+// A name typed in full and left in the field.
+const typeModel = (value: string) => { const m = screen.getByLabelText('Model'); fireEvent.change(m, { target: { value } }); fireEvent.blur(m) }
+
 beforeEach(() => {
     jest.clearAllMocks()
     jest.mocked(saveProviderSettings).mockResolvedValue({ success: true, data: { unchanged: false, keyCleared: false } } as any)
     jest.mocked(setProviderKey).mockResolvedValue({ success: true })
+    listModels(null)
     jest.mocked(clearProviderKey).mockResolvedValue({ success: true })
 })
 
@@ -65,11 +70,62 @@ it('OpenRouter and the CLIs let the user pick a model, or type one, and the CLIs
     fireEvent.change(provider, { target: { value: 'openrouter' } })
     expect(screen.getByLabelText('Model')).toHaveValue('typesafe/jev-1.13')
     expect(screen.queryByLabelText('Effort')).toBeNull()
-    pick('Model', 'openai/gpt-6-luna')
+    typeModel('openai/gpt-6-luna')
     // Another model there reports no cost to cap, and keeps the same key.
     expect(screen.queryByLabelText('Spend cap (USD per run)')).toBeNull()
     expect(screen.getByRole('group', { name: 'openrouter key' })).toBeInTheDocument()
     await saved({ provider_backend: 'api', provider_model: 'openai/gpt-6-luna', provider_base_url: 'https://openrouter.ai/api/v1', triage_spend_cap_usd: '' })
+})
+
+it('OpenRouter models are its own list: searched, chosen by mouse or keyboard, with the price; a typed name not in it is said', async () => {
+    listModels([
+        { id: 'typesafe/jev-1.13', name: 'Jev', input: 0.042, output: 0 }, { id: 'openai/gpt-6-luna', name: 'GPT-6 Luna', input: 0.1, output: 0.5 },
+        { id: 'new-lab/brand-new', name: 'New Lab: Brand New', input: 2, output: 10 }])
+    jest.mocked(getProviderSettings).mockResolvedValue(loaded() as any)
+    render(<ProviderSettings />)
+    fireEvent.change(await screen.findByLabelText('Provider'), { target: { value: 'openrouter' } })
+    expect(await screen.findByText('Roughly $0.013 to read 100 postings.')).toBeInTheDocument()
+    const model = screen.getByLabelText('Model')
+    const names = () => screen.getAllByRole('option').filter((o) => o.closest('#p-model-list')).map((o) => o.textContent)
+    fireEvent.focus(model)
+    // Opened to look: all of them, not only what matches the stored name.
+    expect(names()).toEqual(['typesafe/jev-1.13recommended$0.042 in, $0.00 out', 'openai/gpt-6-lunameasured$0.10 in, $0.50 out', 'new-lab/brand-new$2.00 in, $10.00 out'])
+    fireEvent.change(model, { target: { value: 'lab brand' } })
+    expect(names()).toHaveLength(1)
+    fireEvent.keyDown(model, { key: 'ArrowDown' })
+    fireEvent.keyDown(model, { key: 'Enter' })
+    expect(model).toHaveValue('new-lab/brand-new')
+    expect(screen.queryByRole('listbox')).toBeNull()
+    expect(screen.getByText(/^Roughly \$0.60 to read 100 postings. What it writes is extra/)).toBeInTheDocument()
+    fireEvent.click(model)
+    fireEvent.click(screen.getByText('openai/gpt-6-luna'))
+    expect(model).toHaveValue('openai/gpt-6-luna')
+    typeModel('some/unknown')
+    expect(screen.getByText(/^Not in this list/)).toBeInTheDocument()
+})
+
+it('a search is never saved as the model: what is no whole name puts the stored one back, cap included', async () => {
+    jest.mocked(getProviderSettings).mockResolvedValue(loaded({ settings: { ...STORED, provider_backend: 'openrouter-native',
+        provider_model: null, provider_base_url: null, triage_spend_cap_usd: 0.5 } }) as any)
+    render(<ProviderSettings />)
+    const model = await screen.findByLabelText('Model')
+    for (const search of ['gpt', 'openai/gpt']) for (const end of [() => fireEvent.keyDown(model, { key: 'Enter' }), () => fireEvent.keyDown(model, { key: 'Escape' }), () => fireEvent.blur(model)]) {
+        fireEvent.focus(model)
+        fireEvent.change(model, { target: { value: search } }) // more than one match
+        end()
+        fireEvent.blur(model)
+        expect(model).toHaveValue('typesafe/jev-1.13')
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Save AI provider' }))
+    await waitFor(() => expect(saveProviderSettings).toHaveBeenCalledWith(expect.objectContaining({ provider_backend: 'openrouter-native', triage_spend_cap_usd: '0.5' })))
+    fireEvent.change(model, { target: { value: 'haiku' } })
+    fireEvent.keyDown(model, { key: 'Enter' }) // the only match
+    expect(model).toHaveValue('anthropic/claude-haiku-5.5')
+    // Saved with the field still in focus, as a tap on a phone can: the typed name counts.
+    act(() => model.focus())
+    fireEvent.change(model, { target: { value: 'some/unlisted' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save AI provider' }))
+    await waitFor(() => expect(saveProviderSettings).toHaveBeenLastCalledWith(expect.objectContaining({ provider_backend: 'api', provider_model: 'some/unlisted', triage_spend_cap_usd: '' })))
 })
 
 it('a CLI takes a listed or a typed model and its own efforts; another provider starts afresh', async () => {
@@ -127,8 +183,9 @@ it('a stored JEV with no spend cap keeps none after a look at another model', as
     jest.mocked(getProviderSettings).mockResolvedValue(loaded({ settings: { ...STORED, provider_backend: 'openrouter-native',
         provider_model: null, provider_base_url: null, provider_effort: null, triage_spend_cap_usd: null } }) as any)
     render(<ProviderSettings />)
-    fireEvent.change(await screen.findByLabelText('Model'), { target: { value: 'openai/gpt-6-luna' } })
-    fireEvent.change(screen.getByLabelText('Model'), { target: { value: 'typesafe/jev-1.13' } })
+    await screen.findByLabelText('Model')
+    typeModel('openai/gpt-6-luna')
+    typeModel('typesafe/jev-1.13')
     expect(screen.getByLabelText('Spend cap (USD per run)')).toHaveValue(null)
 })
 
