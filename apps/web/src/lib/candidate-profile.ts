@@ -61,7 +61,7 @@ export const PROFILE_FIELDS: readonly ProfileField[] = ['title_include', 'title_
     'education', 'experience', 'max_required_years', 'target_roles', 'open_to', 'not_interested']
 
 // The name of each field in the form, its messages and the text that asks an AI client to fill
-// the profile in (templates/mcp/prompt-fill-in-profile.txt).
+// the profile in (templates/mcp/prompt-set-me-up.txt).
 export const FIELD_LABELS: Record<ProfileField, string> = {
     title_include: 'Title must contain one of', title_exclude: 'Title must not contain',
     max_age_days: 'Drop postings older than (days)', locations: 'Locations',

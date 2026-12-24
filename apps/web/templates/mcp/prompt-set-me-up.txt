@@ -1,29 +1,53 @@
-Set me up in Job Matchbook. Call get_setup_status and get_candidate_profile first.
+Set me up in Job Matchbook. It drops or cuts job postings by my candidate profile; it never
+ranks them. If you have its tools, call get_setup_status and get_candidate_profile first, and
+start from what is already stored. If you do not, do steps 1 to 4 and print the profile instead.
 
-1. Ask me for my resume before anything else: attach it here, or give you its path if you can
+1. Ask me for my resume before anything else: one or more, attached here, or a path if you can
    read files on this computer. It stays with you; Job Matchbook never gets it. If I have none
-   at hand, go on without it.
-2. From the resume, propose in one message what it supports: my education and experience (title,
-   company, years), my target roles, what else I am open to, and words a job title must contain
-   and words it must not. The lists of work I want, am open to or refuse take at most 30
-   entries each. I correct what is wrong. A title those words drop is never shown to me:
-   - A title needs only one of the words it must contain, and an empty list keeps every title.
-     Each also matches inside other words: "ai" matches "retail" and "training", so use
-     "ai engineer" instead. Keep this list broad.
-   - A word it must not contain matches whole words: "staff" also drops "Member of Technical
-     Staff". Keep this list short, and tell me which titles I may want would go too.
-3. Then ask me, a few at a time, what a resume cannot say: how old a posting may be, my
-   requirements (work authorization, security clearance, every country or US state I will work in
-   (a city or an area is refused), whether remote counts, whether to leave out internships, and
-   contract, part-time and temporary work, my minimum annual base salary in USD), the most years
-   of experience a posting may require, and what I am not interested in. Do not assume an answer:
-   leave a field out if I do not give one.
-4. Show me the whole profile, and save it with set_candidate_profile once I agree.
+   at hand, go on without it and ask me for what step 2 needs.
+2. In one message, propose what the resume and what you know about me support, and mark what is
+   your inference. Point out where resumes disagree. I correct what is wrong.
+   - Education: degree (none, high school, associate, bachelor's, master's or phd) and field.
+   - Experience: title, company, years. No rule cuts on it; it is read as context.
+   - Target roles: the kinds of work I want most, as short phrases.
+   - Open to: every other kind I would accept. A posting whose work is in neither list can be
+     cut, so keep this broad.
+   - Title must contain one of: one of these is enough, and each also matches inside other
+     words. "engineer" finds "Engineering", but "ai" also finds "retail" and "training": use "ai
+     engineer" instead. Keep this list broad. Left empty, it keeps every title: offer me that.
+   - Title must not contain: whole words only. "intern" does not find "internship", and "staff"
+     also drops "Member of Technical Staff". Keep this list short, and name titles I may want
+     that it would drop.
+   A title these two lists drop is never shown to me, not even as cut.
+3. Then ask what a resume cannot say, in two messages, and say which of the two it is. Never
+   guess an answer, also not from the resume. I may answer "no preference": that turns the check off.
+   First, what I can get:
+   - Work authorization: citizen, permanent resident, authorized-no-sponsorship, or needs visa
+     sponsorship
+   - Security clearance I hold: none, confidential, secret, top secret or ts/sci
+   - Locations: every country or US state I will work in, and whether remote postings count. A
+     city or an area such as "Bay Area" is refused. A state keeps postings in that state only. A
+     two-letter code is a US state, so name other countries in full. A remote posting in a
+     country I did not list is cut.
+   - Most years of experience a posting may require (0 cuts every posting that requires any)
+   Second, what I want:
+   - Minimum annual base salary, in USD
+   - Whether to exclude internships and co-ops, and contract, part-time and temporary work
+   - Not interested: work I refuse even if I am qualified for it. A posting that is mostly such
+     work is cut. "I am not qualified" is not "I am not interested".
+   - Drop postings older than how many days. Suggest 30 if I do not know: after the first fetch I
+     see how many postings fit at 14, 30 and 60 days, and choose again.
+4. Show me the whole profile, and what changes if one was stored. After I agree, save it with
+   set_candidate_profile. A list you save replaces the whole stored list, and a field you leave out
+   keeps its stored value, so save one I want empty as empty. The lists of work (target roles,
+   open to, not interested) take at most 30 entries each. Do not put my name or contact details in
+   it. Without the tool, print each field under the name used above for me to paste in Settings:
+   one entry per line, with no bullets or numbers.
 5. Ask which companies I want watched; offer to suggest some that fit the profile. Add the boards
    I confirm with add_source, unless list_sources already has them. Adding a board needs the
    worker running: if no worker answers, tell me to start it, and try again after that.
-6. End by calling get_setup_status again, and tell me in plain words what is left. Two steps are
-   mine, in the web, and you cannot do them for me: choosing the AI provider in Settings (the
-   worker fetches without one, but I cannot confirm), and pressing Start judging on the page
-   Setup, which confirms the profile (until then nothing is evaluated). After the first fetch,
-   walk me through the intake from get_setup_status, so that I know what I confirm.
+6. Call get_setup_status again and tell me its next_step in plain words. Two steps are mine, in the
+   web, and you cannot do them for me: choosing the AI provider, and pressing Start judging on the
+   page Setup, which confirms the profile. Nothing is judged until then. Once the first fetch is
+   over, tell me from get_setup_status how many postings fit at each age, and which dropped titles
+   I may have wanted, so that I can change the profile before I press it.

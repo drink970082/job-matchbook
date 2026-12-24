@@ -324,7 +324,7 @@ export function CandidateProfileForm({ section }: { section?: ProfileSection }) 
                 <ListEditor id="j-open" max={MAX_PREFERENCES} label="Open to" items={d.open_to} onChange={(v) => set('open_to', v)}
                     placeholder="e.g. Data platform" help="Other work you would accept. Work in neither list can be cut." />
                 <ListEditor id="j-not" max={MAX_PREFERENCES} label="Not interested" items={d.not_interested} onChange={(v) => set('not_interested', v)}
-                    placeholder="e.g. Sales engineering" help="One main duty in this list can be enough for a cut, even if the rest matches." />
+                    placeholder="e.g. Sales engineering" help="A posting that is mostly such work is cut." />
                 <div className="space-y-1.5 border-t pt-6">
                     <h3 className="text-base font-semibold">Before a posting is stored</h3>
                     <Help>What these leave out never shows up, not even as cut. Runs counts it.</Help>

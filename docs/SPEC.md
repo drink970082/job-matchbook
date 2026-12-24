@@ -1196,7 +1196,7 @@ through Prisma and writes only through Server Actions.
     (blank = no experience cut, told apart from 0); Work you want the
     preferences (target roles / open to / not interested) and the scope; Background education rows with a degree
     select and experience rows, with the derived highest degree. The form says that work in neither
-    target roles nor open to, or one main duty in not interested, can be cut, and that
+    target roles nor open to can be cut, that a posting mostly of work in not interested is cut, and that
     triage waits for a target role. A block pasted into one of the three lists adds one entry per line, without a leading bullet or number, up to 30 entries; the form says how many it left out. One Save sends the fields the user edited
     through `setCandidateProfile` (actor `web`; §9 "A profile save"); it loads with
     `getCandidateProfile`. The whole form is
@@ -1269,8 +1269,9 @@ through Prisma and writes only through Server Actions.
     the requirement that cut most and the setting that changes it. While postings wait and none is
     kept it says so instead, and whether the provider, one of the run's limits or a profile too long stopped it. Once the
     profile is confirmed the fetch step shows the last step.
-    MCP `get_setup_status` returns `steps`, `complete` and, between the first fetch and the
-    confirmation, `intake` and `wouldCut`; `steps` is pinned by the `setup` cases of
+    MCP `get_setup_status` returns `next_step` (`lib/setup-next.ts`: the step the page shows, as one sentence that
+    says whether the client or the operator does it; null when nothing is left), `steps`, `complete` and, between
+    the first fetch and the confirmation, `intake`, `wouldCut` and `first_fetch` (the page's counts by age and dropped titles); `steps` is pinned by the `setup` cases of
     `candidate-profile-cases.json`, which the worker's `requirements_candidate()` and `triage_inputs()` also
     run. Its step `aiClient` is optional: done on the first authorized MCP request, or on an MCP write
     already stored.
@@ -1290,13 +1291,12 @@ through Prisma and writes only through Server Actions.
     the public URL differs or is not set, and revoked with its tokens; the revoked ones folded. In Setup the
     "Set me up" text is folded until a client has connected. The commands and texts are the files of
     `apps/web/templates/mcp/` (`lib/mcp/templates.ts`), shown without their comment lines; each command points
-    at the published loopback port with a bearer key (Claude Desktop through `npx mcp-remote`). The texts to give a client ("Set me up", "Fill in my profile", "Suggest companies to watch", "Log an application", "Update
+    at the published loopback port with a bearer key (Claude Desktop through `npx mcp-remote`). The texts to give a client ("Set me up", "Suggest companies to watch", "Log an application", "Update
     statuses from my email", "Catch up from older email") carry the rules of the server instructions in the user's words, since a
-    client may not show those. "Set me up" asks for a resume first and drafts from it, then asks what a resume cannot say; it ends with `get_setup_status` and names the two
-    steps only the user can do, in the web: the AI provider and the confirmation. "Fill in my profile" also
-    works in a client with no connection: the client reads the resumes the user attaches there, asks
-    what a resume cannot say, and saves over MCP after the user agrees or prints each field to paste. No resume reaches
-    the product. Both texts ask for every profile field. The catch-up is
+    client may not show those. "Set me up" is the one setup text: it asks for a resume first and drafts from it, asks in two messages what a resume cannot say, every
+    profile field between them, and saves after the user agrees; it ends with `get_setup_status` and names the two
+    steps only the user can do, in the web: the AI provider and the confirmation. In a client with no connection it
+    prints each field to paste. No resume reaches the product. The catch-up is
     for a first connection: every application still at Applied, each searched from its date
     applied onwards in the client's own mail (the product reads none), proposed in batches.
     "Suggest companies to watch" has the client propose 20 to 40 companies from the profile in
@@ -2298,7 +2298,7 @@ changes it.
 | The user sets one provider, on a new install and for every question | `apps/web/src/components/__tests__/ProviderSettings.test.tsx::a new install picks one provider: no none, no provider per stage, and no key field until one needs it` |
 | One pass settles new postings with one provider and one call each | `apps/worker/tests/integration/test_pipeline_e2e.py::test_a_pass_settles_new_postings_with_one_provider_and_one_call_each` |
 | Each question states its rules of what counts | `apps/worker/tests/test_triage.py::test_a_question_states_each_rule_of_what_counts` |
-| The profile form says that work in neither target roles nor open to, or one main duty in not interested, can be cut | `apps/web/src/components/__tests__/CandidateProfileForm.test.tsx::the form says that work left out of both lists, or one main duty in Not interested, can be cut` |
+| The profile form says that work in neither target roles nor open to, or that is mostly in not interested, can be cut | `apps/web/src/components/__tests__/CandidateProfileForm.test.tsx::the form says that work left out of both lists, or that is mostly in Not interested, can be cut` |
 | What the candidate does not require is not asked, the years without a maximum among it | `apps/worker/tests/test_triage.py::test_what_the_candidate_does_not_require_is_not_asked` |
 | The years question goes with the highest degree and the rule for floors per degree | `apps/worker/tests/test_triage.py::test_a_posting_with_a_floor_per_degree_is_asked_with_the_candidates_degree` |
 | An unset maximum and 0 are two values in the worker | `apps/worker/tests/test_profile.py::test_the_maximum_required_years_loads_as_stored_and_unset_is_not_zero` |
@@ -2544,8 +2544,9 @@ changes it.
 | CSV import runs in chunked transactions | `apps/web/src/__tests__/actions.int.test.ts::importApplicationsCSV handles a >100-row import spanning two chunk transactions` |
 | A read key reaches no MCP write path; a `read_write` key lists the write tools | `apps/web/src/__tests__/mcp-write.int.test.ts::a read_write key lists the write tools; a read key lists none and its write call writes nothing` |
 | The texts Settings offers to copy carry the rules of the server instructions | `apps/web/src/lib/__tests__/mcp-templates.test.ts::the texts to copy carry the rules of the server instructions (#477)` |
-| "Set me up" and "Fill in my profile" ask for every profile field | `apps/web/src/lib/__tests__/mcp-templates.test.ts::both profile texts ask for every profile field, the fill-in text by its name in the form (#555)` |
-| The fill-in text guesses nothing and saves only after the user agrees | `apps/web/src/lib/__tests__/mcp-templates.test.ts::the fill-in text guesses nothing, says what a title word drops, and saves only once the user agrees (#555)` |
+| "Set me up" asks for every profile field | `apps/web/src/lib/__tests__/mcp-templates.test.ts::"Set me up" asks for every profile field by its name in the form, and gives each fixed word (#555, #605)` |
+| "Set me up" guesses nothing and saves only after the user agrees | `apps/web/src/lib/__tests__/mcp-templates.test.ts::"Set me up" is the one setup text: a resume first, a draft, then the questions; it guesses nothing and says what is dropped unseen (#605)` |
+| `get_setup_status` names one next step, none once a run has judged | `apps/web/src/lib/__tests__/setup-next.test.ts::nothing is next once a run has judged, unless something holds the waiting postings up` |
 | A pasted block adds one entry per line to a preference list | `apps/web/src/components/__tests__/CandidateProfileForm.test.tsx::a pasted block adds one entry per line to each preference list, commas and all (#555)` |
 | With no public URL nothing new answers, and /mcp answers as before | `apps/web/src/__tests__/mcp-oauth.int.test.ts::nothing new answers: every other path is the old 404, and /mcp answers as before` |
 | A path no public URL could open costs no database read; an unreadable public URL on /mcp is none | `apps/web/src/__tests__/mcp-oauth.int.test.ts::a path no public URL could open costs no database read; on /mcp an unreadable public URL is none` |

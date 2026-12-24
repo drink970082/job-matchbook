@@ -597,6 +597,8 @@ test('sources, profile, setup status and link suggestions read through the web a
     const setup = (await call('get_setup_status')).data
     expect(setup.complete).toBe(false)
     expect(setup.steps).toMatchObject({ sources: true, requirements: false })
+    expect(setup).toMatchObject({ next_step: expect.stringContaining('set_candidate_profile'), first_fetch: null })
+    expect(setup).not.toHaveProperty('open')
     // A city stored before #569 is named until it is replaced (#569); passes read it as before.
     await prisma.candidate_profile.update({ where: { id: 1 }, data: { locations: '["Boston","USA","remote"]' } })
     expect((await call('get_candidate_profile')).data.locations_to_replace).toEqual(['Boston'])
