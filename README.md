@@ -27,6 +27,8 @@ applied. Built first for new grads who need visa sponsorship to work in the US.
   posting that says nothing about sponsorship stays: silence is not a no.
 - **Remembers applications**, whether you or your agent sent them. A posting you applied to leaves
   the open list. A new chat, or another AI client, starts from the same record.
+- **Keeps your answers to application forms** (visa status, start date, where you worked before), so
+  your agent looks them up instead of asking for each form.
 
 Want them ranked? Ask your AI: it reads the full descriptions and knows what you told it. Job Matchbook
 itself does not score postings, submit applications or write resumes.
@@ -107,7 +109,8 @@ the client, choosing the model provider, and confirming your profile once.
   they stay on your machine.
 - While Settings or the provider step of Setup is open with OpenRouter chosen: requests for its public
   model list and prices, with no key and nothing about you.
-- Whatever MCP returns, to the AI client you connect.
+- Whatever MCP returns, to the AI client you connect. Your application answers go only to one you gave
+  read and write access, never to the provider.
 
 There is no telemetry. **The web has no login**: it listens on 127.0.0.1, so do not expose it.
 

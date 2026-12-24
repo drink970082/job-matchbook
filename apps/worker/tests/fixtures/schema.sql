@@ -212,6 +212,16 @@ CREATE TABLE "api_keys" (
     "revoked_at" TEXT
 );
 
+CREATE TABLE "application_answers" (
+    "id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    "topic" TEXT NOT NULL,
+    "name" TEXT NOT NULL DEFAULT '',
+    "answer" TEXT NOT NULL,
+    "valid_until" TEXT,
+    "actor" TEXT NOT NULL DEFAULT 'web',
+    "updated_at" TEXT NOT NULL
+);
+
 CREATE TABLE "oauth_clients" (
     "client_id" TEXT NOT NULL PRIMARY KEY,
     "registration" TEXT NOT NULL,
@@ -291,6 +301,8 @@ CREATE INDEX "status_history_application_id_idx" ON "status_history"("applicatio
 CREATE UNIQUE INDEX "watchlist_source_slug_key" ON "watchlist"("source", "slug");
 
 CREATE INDEX "audit_log_entity_id_idx" ON "audit_log"("entity", "id");
+
+CREATE UNIQUE INDEX "application_answers_topic_name_key" ON "application_answers"("topic", "name");
 
 CREATE INDEX "pass_records_started_at_idx" ON "pass_records"("started_at");
 

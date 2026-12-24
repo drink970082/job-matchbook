@@ -7,6 +7,12 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **Application answers**: Settings keeps what application forms ask again and again (visa status, expected pay, where you
+  worked or interviewed before, stories for essay questions), and an AI client with read and write access looks it up with
+  MCP `get_application_answers` instead of asking for each form. Each topic says whether the client uses the answer as it is, for one company, or
+  only after you confirm; an answer can have a last day. `save_application_answers` stores new ones. "Set me up" and the last step of
+  Setup offer it. No stage and no provider reads them. A client that already has read and write access can read them too: revoke it
+  in Settings, AI client, if it should not. New table `application_answers`.
 - **Setup is a page of its own, one step at a time (#603)**: profile, companies, AI provider, first fetch, first postings. It
   replaces the checklist above every page. "Start judging" confirms the profile and starts a run at once; before it, the page
   says how many postings would be judged at 14, 30 and 60 days, and after it, it shows the judging and what is left, or why nothing is.

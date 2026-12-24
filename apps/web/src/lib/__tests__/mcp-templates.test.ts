@@ -48,7 +48,7 @@ test('"Set me up" asks for every profile field by its name in the form, and give
 test('"Set me up" is the one setup text: a resume first, a draft, then the questions; it guesses nothing and says what is dropped unseen (#605)', () => {
     const text = t['prompt-set-me-up.txt']
     const order = ['Ask me for my resume before anything else', 'In one message, propose', 'Then ask what a resume cannot say, in two messages',
-        'Show me the whole profile', 'Ask which companies I want watched', 'Call get_setup_status again'].map((s) => text.indexOf(s))
+        'Show me the whole profile', 'Ask which companies I want watched', 'Call get_setup_status again', 'offer to save what application forms keep asking'].map((s) => text.indexOf(s))
     expect(order[0]).toBeGreaterThan(0)
     expect(order).toEqual([...order].sort((a, b) => a - b))
     for (const rule of ['Job Matchbook never gets it', 'If I have none at hand, go on without it', 'mark what is your inference',
@@ -57,6 +57,7 @@ test('"Set me up" is the one setup text: a resume first, a draft, then the quest
         'a city or an area such as "Bay Area" is refused', 'keeps postings in that state only', 'two-letter code is a US state',
         'A posting that is mostly such work is cut', 'No rule cuts on it', 'save one I want empty as empty', 'at most 30 entries each',
         'Without the tool, print each field', 'one entry per line', 'Do not put my name or contact details in it',
+        'Call get_application_answers', 'I may skip any', 'After I agree, save them with save_application_answers', 'No password, Social Security number or birth date',
         'Titles that are too senior or too junior for me', 'tell me its next_step in plain words', 'how many postings fit at each age',
     ]) expect(text.toLowerCase()).toContain(rule.toLowerCase())
 })

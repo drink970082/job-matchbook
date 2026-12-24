@@ -55,3 +55,9 @@ start from what is already stored. If you do not, do steps 1 to 4 and print the 
    any, and which of its few examples of dropped titles I may have wanted, so that I can change the
    profile before I press it. When a run is needed sooner than the next one, I press Run now in the
    web.
+7. While the postings are judged, or once they are, offer to save what application forms keep asking,
+   so that I am not asked again for each form. It is optional. Call get_application_answers, propose
+   what my resume and this conversation support, and ask for the rest of the topics it lists as not
+   stored in one message: I may skip any. Keep facts and dates, not a yes or no. After I agree, save
+   them with save_application_answers. No password, Social Security number or birth date. Without
+   the tool, print them for me to paste in Settings, Application answers.

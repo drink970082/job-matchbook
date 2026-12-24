@@ -1050,10 +1050,11 @@ through Prisma and writes only through Server Actions.
   `get_job_description`, `list_applications`, `get_application`,
   `get_application_notes`, `list_application_history`, `suggest_application_links`,
   `list_sources`, `get_setup_status`, `get_candidate_profile`, `get_source_settings`. A `read_write` key adds
-  eleven write tools (`lib/mcp/write-tools.ts`): `record_application`, `mark_job_applied`, `link_application`,
+  `get_application_answers`, the one read a read key does not have (§9 "Application answers"), and
+  twelve write tools (`lib/mcp/write-tools.ts`): `save_application_answers`, `record_application`, `mark_job_applied`, `link_application`,
   `update_application_status`, `update_application_notes` (appends after a blank line, reading and
   writing the notes in one transaction, `appendApplicationNotes`), `override_job`,
-  `set_candidate_profile` and `set_source_settings` (both refuse an unknown parameter by name; the other tools ignore one),
+  `set_candidate_profile` and `set_source_settings` (both, and `save_application_answers`, refuse an unknown parameter by name; the other tools ignore one),
   `add_source`, `remove_source`, `add_posting` (one posting the client found, §9 "A posting an AI client
   found"). Every write answers with `summary`, one sentence on what was written and what holds now, naming the title and
   company, and `undo`, the call or the web page that takes it back (null: nothing to take back); the profile and settings tools add the
@@ -1184,7 +1185,7 @@ through Prisma and writes only through Server Actions.
     loaded pages and leaves the focus on the line.
   - **Settings** (`SettingsSections`, the list in `lib/settings-sections.ts`): one section at a time, at
     `/settings?section=<id>`: What you need, Work you want, Background (the three parts of the one candidate
-    profile form, `CandidateProfileForm`), AI provider (`ProviderSettings`, below), AI client
+    profile form, `CandidateProfileForm`), Application answers (`ApplicationAnswers`, §9), AI provider (`ProviderSettings`, below), AI client
     (`AiClientSettings`, below), Fetching (`SourceSettings`, below) and Categories (`CategoriesEditor`, the
     application categories). A switch is the page's own state, never a navigation (`lib/use-settings-section.tsx`): Next drops the
     server actions still running when it navigates. Every section stays mounted, so unsaved
@@ -1267,7 +1268,8 @@ through Prisma and writes only through Server Actions.
     decided postings show one after another, a cut one struck, then shrunk and faded into the count;
     then the kept count with a link to them and to the cuts (`/jobs?state=cut`), or, with none kept,
     the requirement that cut most and the setting that changes it. While postings wait and none is
-    kept it says so instead, and whether the provider, one of the run's limits or a profile too long stopped it. Once the
+    kept it says so instead, and whether the provider, one of the run's limits or a profile too long stopped it.
+    Below, it offers the application answers (§9), which no step waits for. Once the
     profile is confirmed the fetch step shows the last step.
     MCP `get_setup_status` returns `next_step` (`lib/setup-next.ts`: the step the page shows, as one sentence that
     says whether the client or the operator does it; null when nothing is left), `steps`, `complete` and, between
@@ -1295,7 +1297,7 @@ through Prisma and writes only through Server Actions.
     statuses from my email", "Catch up from older email") carry the rules of the server instructions in the user's words, since a
     client may not show those. "Set me up" is the one setup text: it asks for a resume first and drafts from it, asks in two messages what a resume cannot say, every
     profile field between them, and saves after the user agrees; it ends with `get_setup_status` and names the two
-    steps only the user can do, in the web: the AI provider and the confirmation. In a client with no connection it
+    steps only the user can do, in the web: the AI provider and the confirmation. Last it offers to save the application answers (§9). In a client with no connection it
     prints each field to paste. No resume reaches the product. The catch-up is
     for a first connection: every application still at Applied, each searched from its date
     applied onwards in the client's own mail (the product reads none), proposed in batches.
@@ -1314,9 +1316,9 @@ through Prisma and writes only through Server Actions.
 
 *Class: **Snapshot** — mirrors `schema.prisma` (the real source of truth); if they disagree, update this spec.*
 
-Twenty-one tables, owned solely by `apps/web/prisma/schema.prisma` (`applications`,
+Twenty-two tables, owned solely by `apps/web/prisma/schema.prisma` (`applications`,
 `status_history`, `job_postings`, `watchlist`, `audit_log`, `app_settings`,
-`requirements_verdicts`, `triage_verdicts`, `overrides`, `candidate_profile`, `runtime_settings`, `runtime_secrets`,
+`requirements_verdicts`, `triage_verdicts`, `overrides`, `candidate_profile`, `application_answers`, `runtime_settings`, `runtime_secrets`,
 `api_keys`, `oauth_clients`, `oauth_grants`, `oauth_tokens`, `connect_codes`, `connection_tests`, `board_checks`,
 `pass_requests`, `pass_records`). The four OAuth tables (#421) hold hashes, client names, redirect URIs and
 PKCE challenges only; the worker never reads them. Dates are stored as **ISO-8601 strings** for sortability and
@@ -2023,6 +2025,17 @@ to other adapters.
 registers no write tool, so a write tool name is unknown to it and a call writes nothing; a `read_write` key's session lists the write tools. The guarantee is
 code, not the connection: both scopes use the web's read-write Prisma client.
 
+**Application answers** (`lib/application-answers.ts`, `lib/answer-actions.ts`): what application forms ask, as
+the user answered it, one row per topic, or per company or question where the topic takes several. The product fills in no form (N4); the
+answers are for the user's AI client. The topic alone decides the handling MCP returns with an answer (`use`, `company`, `confirm`, `adapt`),
+so an answer cannot be stored in a confirm topic and marked as usable without asking; that a client files a question under the right topic is only the tool text's rule. `get_application_answers` also returns the
+topics with no answer, the facts the candidate profile already holds, and `expired` for an answer past its `valid_until`; its description holds the
+rules, among them what is never stored (consents, health, a check for a person). It needs a `read_write` key. No stage, no provider and no
+worker code reads the table. A save takes all its answers or none, an empty answer removes the stored one, and
+Settings sends the text and the day each edit began on: when another writer changed either since, nothing is saved. An answer sent without `valid_until`
+keeps the stored day. A number written as a US Social Security number, or nine digits beside those words, is refused. The audit
+row names the topic and the company or question, never the answer, so a removed answer cannot be read back.
+
 **OAuth on MCP** (§7.2 "OAuth"): with no public URL the MCP listener answers
 `/mcp` alone, exactly as with keys only, and an access token is never looked at. With one, the
 issuer and resource come from the setting whatever the request's headers say; an access token works
@@ -2545,6 +2558,11 @@ changes it.
 | The import dialog stays open to list errors and warnings | `apps/web/src/components/__tests__/ImportCSVDialog.test.tsx::stays open and lists every error and warning; the next file clears the list` |
 | CSV import runs in chunked transactions | `apps/web/src/__tests__/actions.int.test.ts::importApplicationsCSV handles a >100-row import spanning two chunk transactions` |
 | A read key reaches no MCP write path; a `read_write` key lists the write tools | `apps/web/src/__tests__/mcp-write.int.test.ts::a read_write key lists the write tools; a read key lists none and its write call writes nothing` |
+| A read key reaches no application answer | `apps/web/src/__tests__/application-answers.int.test.ts::a read key neither sees the tools nor gets an answer` |
+| An application answer comes with its handling, and expires after its last day | `apps/web/src/__tests__/application-answers.int.test.ts::MCP reads each answer with what may be done with it, what is not stored, and the facts of the profile` |
+| Application answers are saved all or none | `apps/web/src/__tests__/application-answers.int.test.ts::all answers are saved or none` |
+| Settings writes over no application answer changed since it was shown | `apps/web/src/__tests__/application-answers.int.test.ts::Settings does not write over an answer changed since it was shown` |
+| The audit log holds no application answer | `apps/web/src/__tests__/application-answers.int.test.ts::Runs names what changed; the audit log never holds an answer` |
 | The texts Settings offers to copy carry the rules of the server instructions | `apps/web/src/lib/__tests__/mcp-templates.test.ts::the texts to copy carry the rules of the server instructions (#477)` |
 | "Set me up" asks for every profile field | `apps/web/src/lib/__tests__/mcp-templates.test.ts::"Set me up" asks for every profile field by its name in the form, and gives each fixed word (#555, #605)` |
 | "Set me up" guesses nothing and saves only after the user agrees | `apps/web/src/lib/__tests__/mcp-templates.test.ts::"Set me up" is the one setup text: a resume first, a draft, then the questions; it guesses nothing and says what is dropped unseen (#605)` |

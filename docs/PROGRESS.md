@@ -14,7 +14,8 @@ These references reserve unfinished work; they do not claim the branches are cur
 executing or establish merge readiness. Inspect actual refs/worktrees and coordinate
 before changing them. No older research authorization schedules new provider calls.
 
-- **One setup text and the next step over MCP (#605)**, branch `feat/605-setup-by-client`. After it: the code's
+- **Application answers**, branch `feat/application-answers`.
+- **One setup text and the next step over MCP (#605)**: a setup by conversation with the merged text is still to be tried. After it: the code's
   "pass" becomes "run".
 
 ## Do next — the pick order

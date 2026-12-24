@@ -7,6 +7,7 @@ export const SETTINGS_SECTIONS = [
         'max_required_years', 'exclude_internships', 'exclude_contract'] },
     { id: 'work', label: 'Work you want', fields: ['target_roles', 'open_to', 'not_interested', 'title_include', 'title_exclude', 'max_age_days'] },
     { id: 'background', label: 'Background', fields: ['education', 'experience'] },
+    { id: 'answers', label: 'Application answers', fields: [] },
     { id: 'provider', label: 'AI provider', fields: [] },
     { id: 'ai-client', label: 'AI client', fields: [] },
     { id: 'fetching', label: 'Fetching', fields: [] },

@@ -2,6 +2,7 @@
 
 import { useRef } from 'react'
 import { AiClientSettings } from './AiClientSettings'
+import { ApplicationAnswers } from './ApplicationAnswers'
 import { CandidateProfileForm } from './CandidateProfileForm'
 import { CategoriesEditor } from './CategoriesEditor'
 import { ProviderSettings } from './ProviderSettings'
@@ -23,6 +24,7 @@ export function SettingsSections({ templates, url, categories }: { templates: Mc
     return (
         <div ref={top} className="max-w-2xl scroll-mt-8">
             <div hidden={!profile}><CandidateProfileForm section={profile ? active as ProfileSection : 'requirements'} /></div>
+            <div hidden={active !== 'answers'}><ApplicationAnswers /></div>
             <div hidden={active !== 'provider'}><ProviderSettings /></div>
             <div hidden={active !== 'ai-client'}><AiClientSettings templates={templates} url={url} /></div>
             <div hidden={active !== 'fetching'}><SourceSettings /></div>
