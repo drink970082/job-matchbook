@@ -66,12 +66,27 @@ test('MCP saves, replaces and removes; `previous` undoes it', async () => {
     expect(first.summary).toBe('Saved "Expected pay", "Worked there before: Acme".')
     const second = await mcp('save_application_answers', { answers: [
         { topic: 'pay', answer: '120k', valid_until: '2027-12-31' }, { topic: 'worked_at', name: 'ACME', answer: '' }, { topic: 'heard_about', answer: 'Website' }] })
-    expect(second.summary).toMatch(/^Saved "Expected pay", "How you heard about the job"\. Removed "Worked there before: ACME"\.$/)
+    expect(second.summary).toMatch(/^Saved "Expected pay" \(valid until 2027-12-31\), "How you heard about the job"\. Removed "Worked there before: ACME"\.$/)
     expect(await stored()).toEqual([['pay', '', '120k', '2027-12-31'], ['heard_about', '', 'Website', null]])
     await mcp('save_application_answers', { answers: second.previous })
     expect(await stored()).toEqual([['pay', '', '100k', null], ['worked_at', 'Acme', 'Intern, 2024', null]])
     expect(await mcp('save_application_answers', { answers: [{ topic: 'pay', answer: '100k' }] })).toMatchObject({ undo: null, previous: [] })
     expect((await prisma.application_answers.findFirstOrThrow({ where: { topic: 'pay' } })).actor).toBe('mcp')
+})
+
+test('an answer saved without a last day keeps the stored one, and says so; null ends it', async () => {
+    await saveApplicationAnswers([{ topic: 'work_status', answer: 'F-1 OPT', valid_until: '2027-06-30' }])
+    const kept = await mcp('save_application_answers', { answers: [{ topic: 'work_status', answer: 'F-1 STEM OPT' }] })
+    expect(kept.summary).toBe('Saved "Visa and work authorization" (valid until 2027-06-30).')
+    expect(await stored()).toEqual([['work_status', '', 'F-1 STEM OPT', '2027-06-30']])
+    await mcp('save_application_answers', { answers: [{ topic: 'work_status', answer: 'Citizen', valid_until: null }] })
+    expect(await stored()).toEqual([['work_status', '', 'Citizen', null]])
+})
+
+test('the tools say what is used without asking, and that filling in is not sending', async () => {
+    const tools = Object.fromEntries((await listTools(RW)).map((t) => [t.name, t.description]))
+    expect(tools.get_application_answers).toContain('send it only after their yes to that form')
+    for (const s of ['other (use: ', 'government (confirm: ', 'other is used without asking']) expect(tools.save_application_answers).toContain(s)
 })
 
 test('all answers are saved or none', async () => {
@@ -88,14 +103,15 @@ test('all answers are saved or none', async () => {
 
 test('Settings does not write over an answer changed since it was shown', async () => {
     await saveApplicationAnswers([{ topic: 'pay', answer: '100k' }], 'mcp')
-    for (const was of [null, '90k']) {
+    const was100 = { answer: '100k', valid_until: null }
+    for (const was of [null, { answer: '90k', valid_until: null }, { answer: '100k', valid_until: '2027-06-30' }]) {
         expect(await saveApplicationAnswers([{ topic: 'pay', answer: '80k' }], 'web', [was])).toMatchObject({ success: false, error: expect.stringContaining('was changed since') })
     }
     expect(await stored()).toEqual([['pay', '', '100k', null]])
-    expect(await saveApplicationAnswers([{ topic: 'pay', answer: '80k' }], 'web', ['100k'])).toMatchObject({ success: true })
+    expect(await saveApplicationAnswers([{ topic: 'pay', answer: '80k' }], 'web', [was100])).toMatchObject({ success: true })
     // One taken away meanwhile is a change too.
     await saveApplicationAnswers([{ topic: 'pay', answer: '' }], 'mcp')
-    expect(await saveApplicationAnswers([{ topic: 'pay', answer: '70k' }], 'web', ['80k'])).toMatchObject({ success: false })
+    expect(await saveApplicationAnswers([{ topic: 'pay', answer: '70k' }], 'web', [{ answer: '80k', valid_until: null }])).toMatchObject({ success: false })
 })
 
 test('Runs names what changed; the audit log never holds an answer', async () => {

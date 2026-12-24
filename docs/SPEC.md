@@ -2028,11 +2028,12 @@ code, not the connection: both scopes use the web's read-write Prisma client.
 **Application answers** (`lib/application-answers.ts`, `lib/answer-actions.ts`): what application forms ask, as
 the user answered it, one row per topic, or per company or question where the topic takes several. The product fills in no form (N4); the
 answers are for the user's AI client. The topic alone decides the handling MCP returns with an answer (`use`, `company`, `confirm`, `adapt`),
-so neither the user nor a client can turn one that must be confirmed into one that need not be. `get_application_answers` also returns the
+so an answer cannot be stored in a confirm topic and marked as usable without asking; that a client files a question under the right topic is only the tool text's rule. `get_application_answers` also returns the
 topics with no answer, the facts the candidate profile already holds, and `expired` for an answer past its `valid_until`; its description holds the
 rules, among them what is never stored (consents, health, a check for a person). It needs a `read_write` key. No stage, no provider and no
 worker code reads the table. A save takes all its answers or none, an empty answer removes the stored one, and
-Settings sends the text each edit began on: when another writer changed it since, nothing is saved. A US Social Security number is refused. The audit
+Settings sends the text and the day each edit began on: when another writer changed either since, nothing is saved. An answer sent without `valid_until`
+keeps the stored day. A number written as a US Social Security number, or nine digits beside those words, is refused. The audit
 row names the topic and the company or question, never the answer, so a removed answer cannot be read back.
 
 **OAuth on MCP** (§7.2 "OAuth"): with no public URL the MCP listener answers

@@ -3,7 +3,7 @@ import { answerKey, answerTitle, checkedAnswer, isExpired, MAX_ANSWER_CHARS, TOP
 const ok = { topic: 'pay', answer: ' USD 100k or more ' }
 
 test('an answer is stored trimmed, with no name and no end unless given', () => {
-    expect(checkedAnswer(ok)).toEqual({ topic: 'pay', name: '', answer: 'USD 100k or more', valid_until: null })
+    expect(checkedAnswer(ok)).toEqual({ topic: 'pay', name: '', answer: 'USD 100k or more', valid_until: undefined })
     expect(checkedAnswer({ topic: 'worked_at', name: '  Acme   Corp ', answer: 'No', valid_until: '2028-02-29' }))
         .toEqual({ topic: 'worked_at', name: 'Acme Corp', answer: 'No', valid_until: '2028-02-29' })
 })
@@ -21,6 +21,8 @@ test.each([
     [{ ...ok, valid_until: 'June 2027' }, 'must be a date'],
     [{ ...ok, valid_until: 20270630 }, 'must be a date'],
     [{ topic: 'other', name: 'SSN', answer: 'it is 123-45-6789.' }, 'Social Security number is not stored'],
+    [{ topic: 'other', name: 'id', answer: '123 45 6789' }, 'Social Security number is not stored'],
+    [{ topic: 'other', name: 'SSN', answer: '123456789' }, 'Social Security number is not stored'],
 ])('%j is refused', (input, why) => {
     expect(() => checkedAnswer(input)).toThrow(why)
 })

@@ -55,6 +55,8 @@ export const MAX_NAME_CHARS = 200
 // `name`: the company or the question, by the topic's `many`; '' is a company topic's answer for
 // every company not named. `valid_until`: the last day it is true, or null.
 export interface AnswerInput { topic: TopicId; name: string; answer: string; valid_until: string | null }
+// As given: without `valid_until`, the stored day stays.
+export type GivenAnswer = Omit<AnswerInput, 'valid_until'> & { valid_until?: string | null }
 export interface StoredAnswer extends AnswerInput { id: number; actor: string; updated_at: string }
 
 export const answerKey = (a: { topic: string; name: string }) => `${a.topic}/${a.name.trim().toLowerCase()}`
@@ -70,20 +72,21 @@ const realDay = (day: string) => {
 }
 
 // One answer as it is stored: trimmed. An empty answer takes the stored one away.
-export function checkedAnswer(input: unknown): AnswerInput {
-    const { topic, name = '', answer, valid_until = null } = (input ?? {}) as Record<string, unknown>
+export function checkedAnswer(input: unknown): GivenAnswer {
+    const { topic, name = '', answer, valid_until } = (input ?? {}) as Record<string, unknown>
     if (typeof topic !== 'string' || !Object.hasOwn(TOPICS, topic)) throw new Refusal(`topic must be one of: ${TOPIC_IDS.join(', ')}`)
     const { many, label } = topicOf(topic as TopicId)
     if (typeof name !== 'string' || typeof answer !== 'string') throw new Refusal(`${label}: name and answer must be text`)
-    const row = { topic: topic as TopicId, name: name.trim().replace(/\s+/g, ' '), answer: answer.trim(), valid_until: valid_until || null }
+    const row = { topic: topic as TopicId, name: name.trim().replace(/\s+/g, ' '), answer: answer.trim(), valid_until: valid_until === undefined ? undefined : valid_until || null }
     if (row.name && !many) throw new Refusal(`${label} has one answer, so it takes no name`)
     if (!row.name && many === 'question') throw new Refusal(`${label}: say which question it answers`)
     if (row.name.length > MAX_NAME_CHARS) throw new Refusal(`${label}: the ${many} is over ${MAX_NAME_CHARS} characters`)
     if (row.answer.length > MAX_ANSWER_CHARS) throw new Refusal(`${label}: the answer is over ${MAX_ANSWER_CHARS} characters`)
-    if (row.valid_until !== null && (typeof row.valid_until !== 'string' || !realDay(row.valid_until))) {
+    if (row.valid_until && (typeof row.valid_until !== 'string' || !realDay(row.valid_until))) {
         throw new Refusal(`${label}: "valid until" must be a date, YYYY-MM-DD`)
     }
     // Stored in plain text and read by every read and write client: nothing that opens an identity.
-    if (/\b\d{3}-\d{2}-\d{4}\b/.test(`${row.name} ${row.answer}`)) throw new Refusal(`${label}: a Social Security number is not stored here`)
-    return row as AnswerInput
+    const all = `${row.name} ${row.answer}`
+    if (/\b\d{3}[- ]\d{2}[- ]\d{4}\b/.test(all) || /\bssn\b|social security/i.test(all) && /\b\d{9}\b/.test(all)) throw new Refusal(`${label}: a Social Security number is not stored here`)
+    return row as GivenAnswer
 }

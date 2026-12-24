@@ -19,8 +19,11 @@ const GROUPS: [Handling, string][] = [
     ['use', 'The same in every form'], ['company', 'By company'], ['confirm', 'You confirm each time'], ['adapt', 'For essay questions'],
 ]
 
+type Shown = Pick<AnswerInput, 'answer' | 'valid_until'> | null
+const shownOf = (r?: StoredAnswer): Shown => (r ? { answer: r.answer, valid_until: r.valid_until } : null)
+
 // Saves one answer and reports it. True: it is stored.
-async function store(row: AnswerInput, was: string | null): Promise<boolean> {
+async function store(row: AnswerInput, was: Shown): Promise<boolean> {
     const result = await answer(saveApplicationAnswers([row], 'web', [was])).catch(tellWriteFailed)
     if (typeof result === 'boolean') return false
     if (!result.success) toast.error(result.error)
@@ -76,31 +79,35 @@ export function ApplicationAnswers() {
     )
 }
 
-// One answer: what is stored, until it is edited. `was` is the stored text the edit began on.
-function OneAnswer({ topic, name, stored, reload }: { topic: TopicId; name: string; stored?: StoredAnswer; reload: () => Promise<void> }) {
+// One answer: what is stored, until it is edited. `was` is what was stored when the edit began.
+// `onEdit` says whether one is open, so that the list keeps its row when the answer is removed elsewhere.
+function OneAnswer({ topic, name, stored, reload, onEdit }: {
+    topic: TopicId; name: string; stored?: StoredAnswer; reload: () => Promise<void>; onEdit?: (open: boolean) => void
+}) {
     const { label, hint, many, dated } = topicOf(topic)
-    const [edit, setEdit] = useState<{ text: string; until: string; was: string | null } | null>(null)
+    const [edit, setEdit] = useState<{ text: string; until: string; was: Shown } | null>(null)
     const [saving, setSaving] = useState(false)
-    const shown = edit ?? { text: stored?.answer ?? '', until: stored?.valid_until ?? '', was: stored?.answer ?? null }
-    const change = (to: Partial<typeof shown>) => setEdit({ ...shown, ...to })
+    const shown = edit ?? { text: stored?.answer ?? '', until: stored?.valid_until ?? '', was: shownOf(stored) }
+    const change = (to: Partial<typeof shown>) => { setEdit({ ...shown, ...to }); onEdit?.(true) }
+    const end = () => { setEdit(null); onEdit?.(false) }
     const save = async (text: string) => {
         setSaving(true)
         const done = await store({ topic, name, answer: text, valid_until: text && shown.until ? shown.until : null }, shown.was)
         await reload()
         // Refused: the text stays, and what is stored now is shown below it.
-        setEdit((e) => (done ? null : e))
+        if (done) end()
         setSaving(false)
     }
     const id = `answer-${topic}${name && `-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}`
     const title = many ? name || 'Every other company' : label
     const expired = stored && isExpired(stored, todayISO())
-    const changedSince = edit && (stored?.answer ?? null) !== edit.was
+    const changedSince = edit && JSON.stringify(shownOf(stored)) !== JSON.stringify(edit.was)
     return (
         <fieldset disabled={saving} className="min-w-0 space-y-2">
             <Field id={id} label={title} note={many ? undefined : hint}>
                 <Textarea id={id} rows={topic === 'story' ? 4 : 2} maxLength={MAX_ANSWER_CHARS} value={shown.text} onChange={(e) => change({ text: e.target.value })} />
             </Field>
-            {(dated || shown.until) && (
+            {(dated || stored?.valid_until || shown.until) && (
                 <div className="flex flex-wrap items-center gap-2 text-sm">
                     <Label htmlFor={`${id}-until`}>Valid until</Label>
                     <Input id={`${id}-until`} type="date" className="w-40" value={shown.until} onChange={(e) => change({ until: e.target.value })} />
@@ -111,14 +118,14 @@ function OneAnswer({ topic, name, stored, reload }: { topic: TopicId; name: stri
             )}
             {changedSince && (
                 <p role="status" className="text-sm text-destructive">
-                    Changed since you began: {stored ? <>it is now &quot;{stored.answer}&quot;</> : 'it was removed'}.{' '}
-                    <button type="button" className="underline" onClick={() => setEdit({ ...edit, was: stored?.answer ?? null })}>Save mine over it</button>
+                    Changed since you began: {stored ? <>it is now &quot;{stored.answer}&quot;{stored.valid_until && `, valid until ${stored.valid_until}`}</> : 'it was removed'}.{' '}
+                    <button type="button" className="underline" onClick={() => setEdit({ ...edit, was: shownOf(stored) })}>Save mine over it</button>
                 </p>
             )}
             {(edit || many && stored) && (
                 <div className="flex gap-2">
                     {edit && <Button size="sm" onClick={() => save(edit.text.trim())} disabled={!!changedSince || !edit.text.trim() && !stored} aria-label={`Save ${title}`}>{saving ? 'Saving...' : 'Save'}</Button>}
-                    {edit && <Button size="sm" variant="outline" onClick={() => setEdit(null)}>Discard</Button>}
+                    {edit && <Button size="sm" variant="outline" onClick={end}>Discard</Button>}
                     {many && stored && !edit && <Button size="sm" variant="outline" onClick={() => save('')} aria-label={`Remove ${title}`}>Remove</Button>}
                 </div>
             )}
@@ -133,6 +140,8 @@ function ManyAnswers({ topic, stored, reload }: { topic: TopicId; stored: Stored
     const [name, setName] = useState('')
     const [text, setText] = useState('')
     const [saving, setSaving] = useState(false)
+    const [edited, setEdited] = useState<string[]>([])
+    const names = [...stored.map((r) => r.name), ...edited.filter((e) => !stored.some((r) => answerKey(r) === answerKey({ topic, name: e })))]
     const byCompany = many === 'company'
     const taken = stored.some((r) => answerKey(r) === answerKey({ topic, name }))
     const close = () => { setOpen(false); setName(''); setText('') }
@@ -146,8 +155,12 @@ function ManyAnswers({ topic, stored, reload }: { topic: TopicId; stored: Stored
     return (
         <div role="group" aria-label={label} className="space-y-3">
             <div className="space-y-1"><h4 className="text-sm font-medium">{label}</h4><Help>{hint}</Help></div>
-            {stored.length > 0 && <div className="space-y-4 border-l-2 pl-4">
-                {stored.map((r) => <OneAnswer key={r.id} topic={topic} name={r.name} stored={r} reload={reload} />)}
+            {names.length > 0 && <div className="space-y-4 border-l-2 pl-4">
+                {names.map((n) => {
+                    const key = answerKey({ topic, name: n })
+                    return <OneAnswer key={key} topic={topic} name={n} stored={stored.find((r) => answerKey(r) === key)} reload={reload}
+                        onEdit={(on) => setEdited((e) => [...e.filter((x) => answerKey({ topic, name: x }) !== key), ...(on ? [n] : [])])} />
+                })}
             </div>}
             {!open ? <Button size="sm" variant="outline" onClick={() => setOpen(true)} aria-label={`Add to ${label}`}>Add</Button> : <fieldset disabled={saving} className="min-w-0 space-y-2">
                 <Input autoFocus value={name} maxLength={MAX_NAME_CHARS} onChange={(e) => setName(e.target.value)} aria-label={`${label}: ${many}`}

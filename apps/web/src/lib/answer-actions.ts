@@ -15,22 +15,24 @@ export async function getApplicationAnswers(): Promise<StoredAnswer[]> {
 }
 
 // Saves the given answers, all or none; an empty one is taken away. `was` is what the Settings form showed
-// as stored when each edit began (null: nothing): when another writer changed it since, nothing is
+// as stored when each edit began, text and day (null: nothing): when another writer changed it since, nothing is
 // saved and the refusal says so. `previous` undoes the save. The audit rows name the answer and never
 // hold its text, so one taken away is gone.
-export async function saveApplicationAnswers(inputs: unknown[], actor: Actor = 'web', was?: (string | null)[]) {
+export async function saveApplicationAnswers(inputs: unknown[], actor: Actor = 'web', was?: (Pick<AnswerInput, 'answer' | 'valid_until'> | null)[]) {
     try {
         checkedActor(actor)
         if (!Array.isArray(inputs) || !inputs.length || inputs.length > MAX_ANSWERS) throw new Refusal(`Give 1 to ${MAX_ANSWERS} answers`)
-        const rows = inputs.map(checkedAnswer)
-        if (new Set(rows.map(answerKey)).size < rows.length) throw new Refusal('Two of these answers are for the same question')
+        const given = inputs.map(checkedAnswer)
+        if (new Set(given.map(answerKey)).size < given.length) throw new Refusal('Two of these answers are for the same question')
         const data = await prisma.$transaction(async (tx) => {
             const stored = new Map((await tx.application_answers.findMany() as StoredAnswer[]).map((r) => [answerKey(r), r]))
             const now = new Date().toISOString()
             const saved: AnswerInput[] = [], removed: AnswerInput[] = [], previous: AnswerInput[] = []
-            for (const [i, row] of rows.entries()) {
-                const before = stored.get(answerKey(row))
-                if (was && (was[i] ?? null) !== (before?.answer ?? null)) {
+            for (const [i, g] of given.entries()) {
+                const before = stored.get(answerKey(g))
+                // An answer given without a day keeps the stored one: it is never lost unsaid.
+                const row: AnswerInput = { ...g, valid_until: g.valid_until === undefined ? before?.valid_until ?? null : g.valid_until }
+                if (was && ((was[i]?.answer ?? null) !== (before?.answer ?? null) || (was[i]?.valid_until ?? null) !== (before?.valid_until ?? null))) {
                     throw new Refusal(`Not saved: "${answerTitle(row)}" was changed since this page showed it. Check it, then save again`)
                 }
                 if (before ? before.answer === row.answer && before.valid_until === row.valid_until : !row.answer) continue
