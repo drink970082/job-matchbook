@@ -72,6 +72,9 @@ export function validateProviderRow(input: Record<string, unknown>): ProviderRow
     }
     const model = backend === 'openrouter-native' ? null : text(input.provider_model)
     if (backend === 'api' && !model) throw new Error('provider.model: backend api needs a model')
+    if (model && !model.includes('/') && secretName(backend, text(input.provider_base_url)) === 'openrouter') {
+        throw new Error('provider.model: a model at OpenRouter is named vendor/model')
+    }
     const effort = backend in EFFORTS ? text(input.provider_effort) : null
     if (effort !== null && !EFFORTS[backend].includes(effort)) {
         throw new Error(`provider.effort: must be one of ${EFFORTS[backend].join(', ')}`)

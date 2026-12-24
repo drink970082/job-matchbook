@@ -1214,9 +1214,11 @@ through Prisma and writes only through Server Actions.
     `claude-code`: each its CLI's own values, empty is `medium` for `codex` and the CLI's default for
     `claude-code`). OpenRouter is one choice: with JEV it is stored as `openrouter-native`, with any
     other model as `api` at OpenRouter's base URL. Its models are searched in OpenRouter's own list
-    (`lib/openrouter-models.ts`: read by the web server with no key, kept an hour), cut to those that take a JSON
-    schema, answer in text and have a fixed price; JEV and the measured ones first, then the newest, each with its
-    price, and for the chosen one what 100 postings cost to read. A list that cannot be read leaves a few known names. Another provider starts with these empty. The form shows the key that provider needs, and any other stored
+    (`lib/openrouter-models.ts`: read by the web server with no key, kept an hour), served by `GET /api/openrouter-models`,
+    cut to those that take a JSON schema, answer in text, have a fixed price and a context of 32,000 tokens or more,
+    with no batch variant, router or ended model; JEV and the measured ones first, then the newest, each with its
+    price, and for the chosen one what 100 postings cost to read. A list that cannot be read leaves a few known names. What is typed is
+    a search until a model is chosen or a whole `vendor/model` name is left in the field. Another provider starts with these empty. The form shows the key that provider needs, and any other stored
     key so that it can be cleared. Under "Advanced": the triage limit, and the spend cap
     (`openrouter-native` only). Caps are optional (empty stores NULL,
     no cap); a new install's form starts at 300 and $0.10. The form offers no `none`.
