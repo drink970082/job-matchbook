@@ -126,19 +126,21 @@ function OneAnswer({ topic, name, stored, reload }: { topic: TopicId; name: stri
     )
 }
 
-// A topic with one answer per company or question: the stored ones, then a line for the next.
+// A topic with one answer per company or question: the stored ones, then a button that opens the next.
 function ManyAnswers({ topic, stored, reload }: { topic: TopicId; stored: StoredAnswer[]; reload: () => Promise<void> }) {
     const { label, hint, many } = topicOf(topic)
+    const [open, setOpen] = useState(false)
     const [name, setName] = useState('')
     const [text, setText] = useState('')
     const [saving, setSaving] = useState(false)
     const byCompany = many === 'company'
     const taken = stored.some((r) => answerKey(r) === answerKey({ topic, name }))
+    const close = () => { setOpen(false); setName(''); setText('') }
     const add = async () => {
         setSaving(true)
         const done = await store({ topic, name, answer: text.trim(), valid_until: null }, null)
         await reload()
-        if (done) { setName(''); setText('') }
+        if (done) close()
         setSaving(false)
     }
     return (
@@ -147,14 +149,17 @@ function ManyAnswers({ topic, stored, reload }: { topic: TopicId; stored: Stored
             {stored.length > 0 && <div className="space-y-4 border-l-2 pl-4">
                 {stored.map((r) => <OneAnswer key={r.id} topic={topic} name={r.name} stored={r} reload={reload} />)}
             </div>}
-            <fieldset disabled={saving} className="min-w-0 space-y-2">
-                <Input value={name} maxLength={MAX_NAME_CHARS} onChange={(e) => setName(e.target.value)} aria-label={`${label}: ${many}`}
+            {!open ? <Button size="sm" variant="outline" onClick={() => setOpen(true)} aria-label={`Add to ${label}`}>Add</Button> : <fieldset disabled={saving} className="min-w-0 space-y-2">
+                <Input autoFocus value={name} maxLength={MAX_NAME_CHARS} onChange={(e) => setName(e.target.value)} aria-label={`${label}: ${many}`}
                     placeholder={byCompany ? 'Company, or empty for every other company' : topic === 'story' ? 'What it is about' : 'Question'} />
                 <Textarea rows={topic === 'story' ? 4 : 2} value={text} maxLength={MAX_ANSWER_CHARS} onChange={(e) => setText(e.target.value)}
                     aria-label={`${label}: answer`} placeholder="Answer" />
                 {taken && (name || text) && <p role="status" className="text-sm text-muted-foreground">{answerTitle({ topic, name: name.trim() })} is already above: change it there.</p>}
-                <Button size="sm" variant="outline" onClick={add} disabled={taken || !text.trim() || !byCompany && !name.trim()} aria-label={`Add to ${label}`}>Add</Button>
-            </fieldset>
+                <div className="flex gap-2">
+                    <Button size="sm" onClick={add} disabled={taken || !text.trim() || !byCompany && !name.trim()} aria-label={`Save to ${label}`}>{saving ? 'Saving...' : 'Save'}</Button>
+                    <Button size="sm" variant="outline" onClick={close}>Cancel</Button>
+                </div>
+            </fieldset>}
         </div>
     )
 }
