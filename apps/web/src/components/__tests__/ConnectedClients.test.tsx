@@ -195,6 +195,19 @@ it('says that a check runs or could not be made, and drops the answer for a URL 
     expect(screen.queryByRole('list', { name: 'Check of the public URL' })).toBeNull()
 })
 
+it('a URL being typed stays when the check that runs meanwhile fails, and the failure stays while another runs', async () => {
+    jest.mocked(getPublicUrl).mockResolvedValue(URL_SET)
+    let answer: (r: typeof DOWN) => void = () => {}
+    jest.mocked(checkPublicUrl).mockImplementation(() => new Promise((r) => { answer = r }))
+    await pick('ChatGPT')
+    fireEvent.change(screen.getByLabelText('Public URL'), { target: { value: 'https://new.example.com' } })
+    await act(async () => { answer(DOWN) })
+    expect(screen.getByLabelText('Public URL')).toHaveValue('https://new.example.com')
+    await click('Check')
+    expect(screen.getByRole('alert')).toBeInTheDocument()
+    expect(screen.getByText('Checking the public URL...')).toBeInTheDocument()
+})
+
 it('clearing the public URL goes back to the steps to get one', async () => {
     jest.mocked(getPublicUrl).mockResolvedValue(URL_SET)
     jest.mocked(setPublicUrl).mockResolvedValue({ success: true, url: null })

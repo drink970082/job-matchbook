@@ -159,6 +159,7 @@ function Hosted({ id, url, clients }: { id: HostedId; url: string; clients: Clie
     const [unread, setUnread] = useState(false)
     // 'running', or 'none': the check itself could not be made.
     const [check, setCheck] = useState<CheckResult | 'running' | 'none'>('none')
+    const [fails, setFails] = useState(false) // what the last finished check said: it stays while another runs
     const newest = useRef(0) // a check of a URL that has changed since answers for nothing
     const [made, setMade] = useState<{ code: string; expires_at: string; known: number[] } | null>(null)
     const [busy, setBusy] = useState(false)
@@ -173,7 +174,9 @@ function Hosted({ id, url, clients }: { id: HostedId; url: string; clients: Clie
         } catch {
             // said below: could not be checked
         }
-        if (mine === newest.current) setCheck(result ?? 'none')
+        if (mine !== newest.current) return
+        setCheck(result ?? 'none')
+        if (result) setFails(!result.ok)
     }, [])
     // A stored one is checked each time this opens: its tunnel may be down, or never have worked.
     const read = useCallback(async () => {
@@ -190,6 +193,7 @@ function Hosted({ id, url, clients }: { id: HostedId; url: string; clients: Clie
     const saved = async (value: string | null) => {
         newest.current++
         setCheck('none')
+        setFails(false)
         setMade(null)
         setPublicUrl(value)
         if (value) await runCheck()
@@ -244,7 +248,6 @@ function Hosted({ id, url, clients }: { id: HostedId; url: string; clients: Clie
             </div>
         )
     }
-    const fails = result !== null && !result.ok
     // The command sets the root of this computer's ts.net name: wrong for a path beside another app, or another tunnel.
     const { hostname, pathname } = new URL(publicUrl)
     const byFunnel = hostname.endsWith('.ts.net') && pathname === '/'
@@ -261,7 +264,15 @@ function Hosted({ id, url, clients }: { id: HostedId; url: string; clients: Clie
                 {check === 'running' ? 'Checking the public URL...' : check === 'none' ? 'The public URL could not be checked.'
                     : result?.ok ? `The public URL answers from this computer. If ${name} still cannot reach it, open the address in step 2 on a phone off your network: any answer means it is reachable.` : ''}
             </p>
-            {fails && <>{settings}<OtherWays /></>}
+            {/* One place for the form whatever the check says, so that a URL being typed is not lost. */}
+            <details className="text-sm" open={fails}>
+                <summary className="cursor-pointer font-medium">Check or change the public URL</summary>
+                <div className="mt-3 space-y-3">
+                    <p className="text-muted-foreground">A change breaks every connection made with the old one.</p>
+                    {settings}
+                    <OtherWays />
+                </div>
+            </details>
             <Steps label={`Connect ${name}`}>
                 <li>{open}</li>
                 <li className="space-y-2">
@@ -277,20 +288,10 @@ function Hosted({ id, url, clients }: { id: HostedId; url: string; clients: Clie
                             <span className="ml-3 text-muted-foreground">Works once, until {new Date(made.expires_at).toLocaleTimeString()}.</span>
                         </p>
                     )}
-                    <p className="text-muted-foreground">Enter a code only for a connection you started yourself.</p>
+                    <p className="text-muted-foreground">Enter a code only for a connection you started yourself. Every client that has connected is listed in Settings, under Connected.</p>
                 </li>
             </Steps>
             {made && <Outcome name={name} connected={connected} />}
-            {!fails && (
-                <details className="text-sm">
-                    <summary className="cursor-pointer font-medium">Check or change the public URL</summary>
-                    <div className="mt-3 space-y-3">
-                        <p className="text-muted-foreground">A change breaks every connection made with the old one.</p>
-                        {settings}
-                        <OtherWays />
-                    </div>
-                </details>
-            )}
         </div>
     )
 }
