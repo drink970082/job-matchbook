@@ -9,7 +9,7 @@ Three things are unconditional:
 
 - **The direction's "Not doing" list**
   (`docs/specs/2026-11-20-elimination-filter-positioning.md`, N1-N13 and
-  X1-X7). Each line is a test: code, UI, MCP surface or text that does the thing is out of
+  X1-X8). Each line is a test: code, UI, MCP surface or text that does the thing is out of
   date. The direction outranks every document below. Where SPEC describes behavior the
   direction rules out, the code is behind and PROGRESS lists the gap.
 - **`docs/GLOSSARY.md`**: one word per concept. Read it before you name anything.

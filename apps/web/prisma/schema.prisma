@@ -234,6 +234,21 @@ model candidate_profile {
   updated_at            String
 }
 
+// The application answers (src/lib/application-answers.ts): what application forms keep asking, as the
+// operator answered it, for a read_write AI client to read. The web only: no stage and no provider
+// reads this table, and an audit row names the answer, never its text. In plain text, like the rest.
+model application_answers {
+  id          Int     @id @default(autoincrement())
+  topic       String // one of TOPICS; it decides what a client may do with the answer
+  name        String  @default("") // the company or question, for a topic that takes several; else ''
+  answer      String
+  valid_until String? // YYYY-MM-DD, the last day it is true; null = no end
+  actor       String  @default("web") // last writer: web | mcp
+  updated_at  String
+
+  @@unique([topic, name])
+}
+
 // One row per worker pass (#247), written only by the worker. Inserted `running` at
 // pass start, before anything that can raise; finalized `ok` at the end. A pass that
 // raises is marked `failed` with error_category `profile_invalid`, `settings_invalid` or

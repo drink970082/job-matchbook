@@ -181,6 +181,9 @@ described is out of date with this direction.
   found, with the text it read, and both stages judge it
   ([design](2026-12-22-add-posting.md)). Nothing is fetched for it (N6), it is in one of the
   four states (N12), and it is in progress until triage judges it (N13).
+- **X8.** Application answers: what application forms keep asking, as the user answered it, stored for
+  their AI client to read. The product still fills in and submits nothing (N4), writes no text for the
+  user (N10), and no stage judges by them.
 
 **Not selected (an extension candidate; no code on `main` until the operator selects
 it):**

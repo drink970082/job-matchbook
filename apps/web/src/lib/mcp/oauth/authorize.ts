@@ -113,7 +113,7 @@ function consentPage(id: string, p: Pending, problem: string | null, status = 20
         + `<form method="post" action="${esc(`${p.issuer}/authorize`)}">`
         + `<input type="hidden" name="request" value="${esc(id)}">`
         + '<fieldset><legend>It may</legend>'
-        + `<label><input type="radio" name="scope" value="read_write"${checked('read_write')}> Read and write: also record applications and change sources</label>`
+        + `<label><input type="radio" name="scope" value="read_write"${checked('read_write')}> Read and write: also record applications, change the profile and sources, and read and save your application answers</label>`
         + `<label><input type="radio" name="scope" value="read"${checked('read')}> Read only</label></fieldset>`
         + '<label for="code">Connect code, from Job Matchbook on your computer: Settings, AI client, choose claude.ai, ChatGPT or Gemini app, Make a connect code</label>'
         + '<input type="text" id="code" name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="12" placeholder="XXXX-XXXX">'

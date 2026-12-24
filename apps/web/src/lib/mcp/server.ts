@@ -82,6 +82,7 @@ const WRITE_NOTE =
     "confirm, then override_job(N, 'kept'); 'clear' returns to the stored verdict. " +
     'Onboarding by conversation -> get_setup_status, then get_candidate_profile, ask for a resume to ' +
     'draft from, and set_candidate_profile with what the operator states, and add_source per company. ' +
+    'Filling in an application form -> get_application_answers first, and follow what it says about each answer. ' +
     "Workflows: 'I applied to job N' -> get_job(N), then list_applications search on its company: " +
     'if one has the same company and title, say so and stop, unless it is for another posting or ' +
     'has no posting; other titles are not duplicates. Then mark_job_applied(N, date) (date ' +

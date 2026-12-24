@@ -3,6 +3,7 @@
 import { prisma } from '@/lib/db'
 import { parseObject } from '@/lib/pass-record'
 import { historyDay } from '@/lib/utils'
+import { answerTitle, TOPICS, type TopicId } from '@/lib/application-answers'
 
 // The Activity page's timeline: what the user and the AI client changed, one line per
 // `audit_log` row (docs/SPEC.md section 9 "The timeline"). What a pass did is activity-actions.ts.
@@ -107,6 +108,12 @@ function describe(r: { entity: string; action: string; entity_id: number; payloa
             return line(`Added the posting ${names || r.entity_id}`)
         }
         case 'candidate_profile': return line(r.action === 'confirm' ? 'Confirmed the candidate profile' : 'Updated the candidate profile')
+        // The payload names the answer, never its text.
+        case 'application_answers': {
+            const topic = text(p.topic)
+            const what = topic && Object.hasOwn(TOPICS, topic) ? answerTitle({ topic: topic as TopicId, name: text(p.name) ?? '' }) : `${r.entity_id}`
+            return line(`${({ add: 'Saved', update: 'Changed', remove: 'Removed' } as Record<string, string>)[r.action] ?? 'Changed'} the application answer "${what}"`)
+        }
         // The two tables the candidate profile replaced.
         case 'candidate_preferences':
         case 'jev_profile': return line('Updated the candidate profile')

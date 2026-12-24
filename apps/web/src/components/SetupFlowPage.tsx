@@ -61,7 +61,22 @@ export function SetupFlowPage({ step, initial, templates, url }: { step: SetupSt
                 : step === 'companies' ? <Companies flow={flow} go={go} />
                     : step === 'provider' ? <Provider flow={flow} go={go} />
                         : step === 'fetch' && flow.next !== 'postings' ? <FirstFetch flow={flow} go={go} /> : <Postings flow={flow} />}
+            {step === 'postings' && <BeforeYouApply />}
         </div>
+    )
+}
+
+// The last step of setup has nothing to do while the run judges: what application forms ask can be
+// answered meanwhile. It is optional, so no step waits for it.
+function BeforeYouApply() {
+    return (
+        <section className="space-y-3 border-t pt-6">
+            <h3 className="text-base font-semibold">Before you apply</h3>
+            <p className="text-sm text-muted-foreground">
+                Application forms keep asking the same things. Answer them once, and your AI client can look them up instead of asking you. Optional.
+            </p>
+            <Button asChild variant="outline"><Link href={settingsHref('answers')}>Save your answers</Link></Button>
+        </section>
     )
 }
 

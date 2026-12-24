@@ -95,6 +95,10 @@ application is in no state.
   URL), `title` (same company and title) or `company` (same company, another title). A
   suggestion, except that a new application whose URL is exactly one stored posting's is
   linked to it.
+- **application answer**: what the user answers to one thing application forms ask, kept so that
+  their AI client can look it up. Its **topic** decides its **handling**: `use` (as it is), `company`
+  (for the company it names), `confirm` (shown to the user each time) or `adapt` (rewritten for each
+  company, then shown). No stage reads it; the candidate profile is what postings are judged by.
 - **remaining set**: the kept postings: not known to be closed, not applied to, not cut. What
   the AI client reads.
 
