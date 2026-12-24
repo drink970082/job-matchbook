@@ -157,7 +157,7 @@ def run_fetch(conn, companies, title_filter, *, now, fetch_fn=None,
     inserted, and a failed board adds nothing to any of them. `titled_within` says how many
     listings whose title fits are at most 14, 30 and 60 days old (one with no date is in all),
     whatever the age limit is, and `dropped_title_examples` names a few titles that were
-    dropped: the setup page shows both before the profile is confirmed.
+    dropped, those an exclude word dropped first: the setup page shows both before the profile is confirmed.
 
     `progress`, when given, is called after each board, with `counts` up to date.
     """
@@ -183,14 +183,22 @@ def run_fetch(conn, companies, title_filter, *, now, fetch_fn=None,
         tally["dropped_title"] += len(postings) - len(titled)
         tally["dropped_age"] += len(titled) - len(fresh)
         inside = {id(p) for p in titled}
+        examples = tally["dropped_title_examples"]
         for p in postings:
             title = p.get("job_title")
-            if id(p) not in inside and title and title not in tally["dropped_title_examples"] \
-                    and len(tally["dropped_title_examples"]) < TITLE_EXAMPLES:
-                tally["dropped_title_examples"].append(title)
+            if id(p) not in inside and title and title not in examples \
+                    and (len(examples) < TITLE_EXAMPLES or _excluded(title)):
+                examples.append(title)
+                examples.sort(key=lambda t: not _excluded(t))
+                del examples[TITLE_EXAMPLES:]
         inside = {id(p) for p in fresh}
         _count_ages([p for p in titled if id(p) not in inside])
         return fresh
+
+    def _excluded(title):
+        """A dropped title that has a wanted word: an exclude word dropped it, so it is the
+        example a user may want back, and goes before the others."""
+        return bool(prefilter_postings([{"job_title": title}], title_filter=title_filter))
 
     def _count_ages(postings):
         """Each listing once: a dropped one where it is dropped, one that stays when its board

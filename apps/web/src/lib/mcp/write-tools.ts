@@ -58,7 +58,7 @@ function checkPair(app: { company_name: string; job_title: string; application_u
         'Ask the operator whether this is the right pair; if it is, call again with other_company=true.')
 }
 const NOT_CONFIRMED = 'Nothing is judged until the operator confirms the profile in the web.'
-const RUN_NOW = 'The operator can start a run at once with Run now, in the web; no tool can.'
+const RUN_NOW = 'The operator can start one earlier with Run now, in the web, from 15 minutes after the last one started; no tool can.'
 const DELETE_IN_WEB = 'No tool deletes an application: the operator can, on the web Applications page.'
 const UNLINK_IN_WEB = 'No tool unlinks them: the operator can, on the web Applications page.'
 

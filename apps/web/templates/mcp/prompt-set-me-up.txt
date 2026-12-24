@@ -35,6 +35,8 @@ start from what is already stored. If you do not, do steps 1 to 4 and print the 
    - Whether to exclude internships and co-ops, and contract, part-time and temporary work
    - Not interested: work I refuse even if I am qualified for it. A posting that is mostly such
      work is cut. "I am not qualified" is not "I am not interested".
+   - Titles that are too senior or too junior for me: they go into the words a title must not
+     contain
    - Drop postings older than how many days. Suggest 30 if I do not know: after the first fetch I
      see how many postings fit at 14, 30 and 60 days, and choose again.
 4. Show me the whole profile, and what changes if one was stored. After I agree, save it with
@@ -49,5 +51,7 @@ start from what is already stored. If you do not, do steps 1 to 4 and print the 
 6. Call get_setup_status again and tell me its next_step in plain words. Two steps are mine, in the
    web, and you cannot do them for me: choosing the AI provider, and pressing Start judging on the
    page Setup, which confirms the profile. Nothing is judged until then. Once the first fetch is
-   over, tell me from get_setup_status how many postings fit at each age, and which dropped titles
-   I may have wanted, so that I can change the profile before I press it.
+   over, tell me from get_setup_status how many postings fit at each age, before my requirements cut
+   any, and which of its few examples of dropped titles I may have wanted, so that I can change the
+   profile before I press it. When a run is needed sooner than the next one, I press Run now in the
+   web.

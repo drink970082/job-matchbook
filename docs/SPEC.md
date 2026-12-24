@@ -2160,7 +2160,8 @@ requirements gate's cuts at fetch and the requirements stage's, a feed has `cut`
 (`get_setup_status.wouldCut`, null when the latest pass has none), and the closure re-check's
 tally is `closures`. The fetch and triage tallies are written while the pass goes, after each board and before each posting,
 with `boards_total` and `queued` as what they count towards. `titled_within` is how many listings fit the title
-filters at 14, 30 and 60 days, whatever the stored limit dropped; `dropped_title_examples` holds up to five titles;
+filters at 14, 30 and 60 days, before any requirement cuts one, whatever the stored limit dropped; `dropped_title_examples` holds
+up to five titles, those an exclude word dropped first;
 the requirements stage's tally (`counts_json`) sits under `requirements`, as its checks do in
 `requirements_verdicts.result_json` (evaluator version `requirements-v5`); the config
 (`config_json`) holds the provider under `triage`: `backend`, `model`, `effort`, `limit`, `max_usd`.
@@ -2240,6 +2241,7 @@ changes it.
 | Setup's age choices count what a run would judge | `apps/web/src/__tests__/setup.int.test.ts::the age choices count what a run would judge: stored postings up to the fetched limit, the figures of the run past it (#603)` |
 | A failed provider is named on the last step of Setup, not the profile | `apps/web/src/components/__tests__/SetupFlowPage.test.tsx::a provider that failed is named, not the profile` |
 | `titled_within` counts each listing once, whatever the age limit is | `apps/worker/tests/test_pass_records.py::test_titled_within_counts_each_listing_once_whatever_the_age_limit` |
+| The dropped titles shown as examples start with those an exclude word dropped | `apps/worker/tests/test_pass_records.py::test_the_dropped_title_examples_put_first_what_an_exclude_word_dropped` |
 | Before confirmation a fetched requirements miss is stored in progress and counted in the dry run; the first confirmed pass cuts it with no provider call | `apps/worker/tests/test_evaluate_once.py::test_before_confirmation_a_fetched_requirement_miss_is_stored_in_progress` |
 | Before confirmation the stub gate drops on scope only | `apps/worker/tests/test_evaluate_once.py::test_the_stub_gate_judges_requirements_only_once_confirmed` |
 | Before confirmation the feed gets the scope and no requirement | `apps/worker/tests/test_evaluate_once.py::test_the_feed_gets_the_requirements_only_once_confirmed` |

@@ -21,7 +21,8 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
   the rest in two messages. "Fill in my profile" is gone; without the connection "Set me up" prints the fields to paste.
 - **MCP `get_setup_status` gives the one `next_step`**, and before the confirmation `first_fetch`: how many postings fit at each age, and
   examples of the titles dropped. The tool texts now say how each title list matches, that a posting mostly of work in Not
-  interested is cut (they said one main duty was enough), and that Run now in the web starts a run.
+  interested is cut (they said one main duty was enough), and that Run now in the web starts a run. The
+  examples of dropped titles, on the page Setup too, start with those that an exclude word dropped.
 - **README: "Reading job boards responsibly"**: what is read, what the optional browser mode does with
   `playwright-stealth` and what it never does, and that the person running it checks each site's terms.
   The landing page links to it.

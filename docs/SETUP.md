@@ -311,8 +311,8 @@ file, for the web's `/api/v1/watchlist` (`ATS_API_URL` overrides its address, de
 
 **2. The same by hand.** These are the texts the page fills in, from
 [`apps/web/templates/mcp/`](../apps/web/templates/mcp/), where the texts to give your client are too
-(set me up, fill in my profile from my resumes, log an application, update statuses from my email,
-catch up from older email).
+(set me up, suggest companies, log an application, update statuses from my email, catch up from older
+email).
 
 Claude Code, Codex CLI or Antigravity CLI on the same machine, with your key for `<key>`:
 

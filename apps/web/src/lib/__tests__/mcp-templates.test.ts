@@ -57,7 +57,7 @@ test('"Set me up" is the one setup text: a resume first, a draft, then the quest
         'a city or an area such as "Bay Area" is refused', 'keeps postings in that state only', 'two-letter code is a US state',
         'A posting that is mostly such work is cut', 'No rule cuts on it', 'save one I want empty as empty', 'at most 30 entries each',
         'Without the tool, print each field', 'one entry per line', 'Do not put my name or contact details in it',
-        'tell me its next_step in plain words', 'how many postings fit at each age',
+        'Titles that are too senior or too junior for me', 'tell me its next_step in plain words', 'how many postings fit at each age',
     ]) expect(text.toLowerCase()).toContain(rule.toLowerCase())
 })
 
