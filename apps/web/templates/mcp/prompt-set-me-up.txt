@@ -5,9 +5,11 @@ Set me up in Job Matchbook. Call get_setup_status and get_candidate_profile firs
    at hand, go on without it.
 2. From the resume, propose in one message what it supports: my education and experience (title,
    company, years), my target roles, what else I am open to, and words a job title must contain
-   and words it must not. I correct what is wrong. A title those words drop is never shown to me:
-   - A word it must contain also matches inside other words: "ai" matches "retail" and
-     "training", so use "ai engineer" instead. Keep this list broad.
+   and words it must not. The lists of work I want, am open to or refuse take at most 30
+   entries each. I correct what is wrong. A title those words drop is never shown to me:
+   - A title needs only one of the words it must contain, and an empty list keeps every title.
+     Each also matches inside other words: "ai" matches "retail" and "training", so use
+     "ai engineer" instead. Keep this list broad.
    - A word it must not contain matches whole words: "staff" also drops "Member of Technical
      Staff". Keep this list short, and tell me which titles I may want would go too.
 3. Then ask me, a few at a time, what a resume cannot say: how old a posting may be, my

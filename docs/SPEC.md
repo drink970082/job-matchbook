@@ -1279,7 +1279,7 @@ through Prisma and writes only through Server Actions.
     (`PublicUrlSettings`);
     with one, where to click, the address to paste, and a connect code shown once with its
     expiry. The stored public URL is checked on save, on request and each time these steps
-    open, and a failure is said above them. Both kinds ask every 2 s whether the client has connected (the new key
+    open, and the result is said above them; the Tailscale command is offered again only for a `ts.net` URL with no path. Both kinds ask every 2 s whether the client has connected (the new key
     was used, or a new grant of that vendor's host was signed in with) and say so. "Connected" (`ConnectedClients`) lists every key and OAuth grant with its last use: one from
     `.env` as that, with nothing to revoke; a grant by its client's name and redirect host, marked off while
     the public URL differs or is not set, and revoked with its tokens; the revoked ones folded. In Setup the

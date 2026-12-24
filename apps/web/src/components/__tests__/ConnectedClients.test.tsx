@@ -168,6 +168,31 @@ it('a stored public URL that does not answer says so every time, above the steps
     jest.mocked(checkPublicUrl).mockResolvedValue(OK)
     await click('Check')
     expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.getByText(/^The public URL answers from this computer/)).toBeInTheDocument()
+})
+
+it.each([[URL_SET, true], [`${URL_SET}/ats`, false], ['https://mcp.example.com', false]])('a failing %s gets the Tailscale command only where it repairs it: %s', async (stored, shown) => {
+    jest.mocked(getPublicUrl).mockResolvedValue(stored)
+    jest.mocked(checkPublicUrl).mockResolvedValue(DOWN)
+    await pick('ChatGPT')
+    await screen.findByRole('alert')
+    expect(screen.queryAllByText(/tailscale funnel --bg/)).toHaveLength(shown ? 1 : 0)
+    expect(screen.getByRole('link', { name: 'the setup guide' })).toBeInTheDocument()
+})
+
+it('says that a check runs or could not be made, and drops the answer for a URL cleared meanwhile', async () => {
+    jest.mocked(getPublicUrl).mockResolvedValue(URL_SET)
+    jest.mocked(setPublicUrl).mockResolvedValue({ success: true, url: null })
+    let answer: (r: typeof DOWN) => void = () => {}
+    jest.mocked(checkPublicUrl).mockRejectedValueOnce(new Error('down')).mockImplementationOnce(() => new Promise((r) => { answer = r }))
+    await pick('ChatGPT')
+    expect(await screen.findByText('The public URL could not be checked.')).toBeInTheDocument()
+    await click('Gemini app')
+    expect(await screen.findByText('Checking the public URL...')).toBeInTheDocument()
+    await click('Clear')
+    await act(async () => { answer(DOWN) })
+    expect(screen.getByRole('list', { name: 'Get a public URL' })).toBeInTheDocument()
+    expect(screen.queryByRole('list', { name: 'Check of the public URL' })).toBeNull()
 })
 
 it('clearing the public URL goes back to the steps to get one', async () => {

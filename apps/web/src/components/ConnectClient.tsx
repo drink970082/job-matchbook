@@ -157,17 +157,23 @@ function Hosted({ id, url, clients }: { id: HostedId; url: string; clients: Clie
     // undefined: not read yet.
     const [publicUrl, setPublicUrl] = useState<string | null | undefined>(undefined)
     const [unread, setUnread] = useState(false)
-    const [check, setCheck] = useState<CheckResult | null>(null)
+    // 'running', or 'none': the check itself could not be made.
+    const [check, setCheck] = useState<CheckResult | 'running' | 'none'>('none')
+    const newest = useRef(0) // a check of a URL that has changed since answers for nothing
     const [made, setMade] = useState<{ code: string; expires_at: string; known: number[] } | null>(null)
     const [busy, setBusy] = useState(false)
     const runCheck = useCallback(async () => {
+        const mine = ++newest.current
+        setCheck('running')
+        let result: CheckResult | null = null
         try {
             const r = await checkPublicUrl()
-            if (r.success) setCheck(r.result)
+            if (r.success) result = r.result
             else toast.error(r.error)
         } catch {
-            toast.error('Could not check the public URL')
+            // said below: could not be checked
         }
+        if (mine === newest.current) setCheck(result ?? 'none')
     }, [])
     // A stored one is checked each time this opens: its tunnel may be down, or never have worked.
     const read = useCallback(async () => {
@@ -182,7 +188,8 @@ function Hosted({ id, url, clients }: { id: HostedId; url: string; clients: Clie
     }, [runCheck])
     useEffect(() => { read() }, [read])
     const saved = async (value: string | null) => {
-        setCheck(null)
+        newest.current++
+        setCheck('none')
         setMade(null)
         setPublicUrl(value)
         if (value) await runCheck()
@@ -209,7 +216,8 @@ function Hosted({ id, url, clients }: { id: HostedId; url: string; clients: Clie
         )
     }
     if (publicUrl === undefined) return null
-    const settings = <PublicUrlSettings url={publicUrl} check={check} onCheck={runCheck} onSaved={saved} />
+    const result = typeof check === 'string' ? null : check
+    const settings = <PublicUrlSettings url={publicUrl} check={result} onCheck={runCheck} onSaved={saved} />
     const funnel = <CopyBlock label="Terminal" text={`tailscale funnel --bg ${new URL(url).origin}`} />
     if (publicUrl === null) {
         return (
@@ -236,17 +244,24 @@ function Hosted({ id, url, clients }: { id: HostedId; url: string; clients: Clie
             </div>
         )
     }
-    const fails = check !== null && !check.ok
+    const fails = result !== null && !result.ok
+    // The command sets the root of this computer's ts.net name: wrong for a path beside another app, or another tunnel.
+    const { hostname, pathname } = new URL(publicUrl)
+    const byFunnel = hostname.endsWith('.ts.net') && pathname === '/'
     return (
         <div className="space-y-4 border-t pt-5">
             {fails && (
                 <div role="alert" className="space-y-2 text-sm">
                     <p className="font-medium text-destructive">The public URL does not answer, so {name} cannot connect yet.</p>
-                    <p>If the tunnel is not running, start it, then click Check.</p>
-                    {funnel}
+                    <p>If your tunnel is not running, start it, then click Check.</p>
+                    {byFunnel && funnel}
                 </div>
             )}
-            {fails && settings}
+            <p role="status" className="text-sm text-muted-foreground empty:hidden">
+                {check === 'running' ? 'Checking the public URL...' : check === 'none' ? 'The public URL could not be checked.'
+                    : result?.ok ? `The public URL answers from this computer. If ${name} still cannot reach it, open the address in step 2 on a phone off your network: any answer means it is reachable.` : ''}
+            </p>
+            {fails && <>{settings}<OtherWays /></>}
             <Steps label={`Connect ${name}`}>
                 <li>{open}</li>
                 <li className="space-y-2">
@@ -268,7 +283,7 @@ function Hosted({ id, url, clients }: { id: HostedId; url: string; clients: Clie
             {made && <Outcome name={name} connected={connected} />}
             {!fails && (
                 <details className="text-sm">
-                    <summary className="cursor-pointer font-medium">If it cannot connect, or to change the public URL</summary>
+                    <summary className="cursor-pointer font-medium">Check or change the public URL</summary>
                     <div className="mt-3 space-y-3">
                         <p className="text-muted-foreground">A change breaks every connection made with the old one.</p>
                         {settings}

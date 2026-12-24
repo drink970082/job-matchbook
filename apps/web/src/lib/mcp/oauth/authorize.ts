@@ -115,7 +115,7 @@ function consentPage(id: string, p: Pending, problem: string | null, status = 20
         + '<fieldset><legend>It may</legend>'
         + `<label><input type="radio" name="scope" value="read_write"${checked('read_write')}> Read and write: also record applications and change sources</label>`
         + `<label><input type="radio" name="scope" value="read"${checked('read')}> Read only</label></fieldset>`
-        + '<label for="code">Connect code, from Job Matchbook on your computer: Settings, AI client, choose this client, Make a connect code</label>'
+        + '<label for="code">Connect code, from Job Matchbook on your computer: Settings, AI client, choose claude.ai, ChatGPT or Gemini app, Make a connect code</label>'
         + '<input type="text" id="code" name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="12" placeholder="XXXX-XXXX">'
         + '<div><button type="submit" name="decision" value="approve">Approve</button>'
         + '<button type="submit" name="decision" value="deny">Deny</button></div></form>'
@@ -211,7 +211,7 @@ async function authorizePost(req: Request, pub: PublicUrl): Promise<Response> {
         count('wrong_code', now)
         // One answer whether no code is live or this one is wrong: a guess learns nothing.
         return consentPage(id, { ...p, scope }, 'This is not a live connect code. In Job Matchbook on your computer, open Settings, '
-            + 'AI client, choose this client, make a connect code, and enter it here within 10 minutes.', 400)
+            + 'AI client, choose claude.ai, ChatGPT or Gemini app, make a connect code, and enter it here within 10 minutes.', 400)
     }
     pending.delete(id)
     // The client may have been dropped since the page was shown; then there is nothing to approve.
