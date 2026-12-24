@@ -53,15 +53,18 @@ test('a fresh install sets its one AI provider once', async ({ page }) => {
     await expect(provider).toHaveValue('openrouter')
 })
 
-test('Setup opens AI client in Settings, which holds the commands and the texts', async ({ page }) => {
+test('the first step of Setup connects a client: choose it, and copy one command with its key', async ({ page }) => {
     await page.goto('/setup')
-    await page.getByRole('link', { name: 'Connect a client' }).click()
-    await expect(page).toHaveURL(/\/settings\?section=ai-client$/)
+    await page.getByRole('button', { name: 'Antigravity CLI' }).click()
+    await page.getByRole('button', { name: 'Create the command for Antigravity CLI' }).click()
+    await expect(page.getByRole('list', { name: 'Connect Antigravity CLI' })).toContainText(/agy mcp add --type http -H "Authorization: Bearer ats_[\w-]+"/)
+    await expect(page.getByText('Set me up in Job Matchbook.')).toBeHidden() // no client has connected yet
+    // The same in Settings, with every text to give a client, and the key made here in the list.
+    await page.goto('/settings?section=ai-client')
     const section = page.getByRole('main')
-    await expect(section.getByRole('heading', { name: 'AI client' })).toBeInViewport()
-    await expect(section.getByText('Set me up in Job Matchbook.')).toBeVisible()
-    await section.getByText('Connection templates').click()
-    await expect(section.getByText('gemini mcp add --scope user')).toBeVisible()
+    await expect(section.getByRole('list', { name: 'Connected clients' })).toContainText('Antigravity CLInot used yet')
+    await section.getByRole('button', { name: 'claude.ai' }).click()
+    await expect(section.getByRole('list', { name: 'Get a public address' })).toBeVisible()
     await section.getByText('More texts to give your client').click()
     await expect(section.getByText('Help me fill in my Job Matchbook candidate profile.')).toBeVisible()
 })

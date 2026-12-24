@@ -101,6 +101,7 @@ async function clear(prisma) {
     await prisma.overrides.deleteMany()
     await prisma.candidate_profile.deleteMany()
     await prisma.runtime_settings.deleteMany()
+    await prisma.api_keys.deleteMany()
     await prisma.pass_requests.deleteMany()
     await prisma.pass_records.deleteMany()
 }

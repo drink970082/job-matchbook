@@ -10,6 +10,8 @@ jest.mock('next/navigation', () => ({ useRouter: () => ({ refresh: jest.fn(), pu
 jest.mock('@/lib/setup-actions')
 jest.mock('@/lib/pass-request-actions')
 jest.mock('@/lib/provider-actions')
+jest.mock('@/lib/client-key-actions')
+jest.mock('@/lib/public-url-actions')
 jest.mock('@/lib/watchlist-actions')
 
 const FETCHED = { listed: 249, failed: 0, droppedTitle: 0, examples: [], stale: false, ages: [{ days: 14, fits: 12 }, { days: 30, fits: 41 }] }
@@ -19,7 +21,7 @@ const FLOW = { next: 'fetch', companies: ['Acme'], provider: true, version: 1, m
 const AFTER = { next: 'postings', fetched: null } as const
 function show(step: SetupStep, flow: Partial<SetupFlow>, state: Partial<RunState> = {}) {
     render(<RunProvider initial={{ request: null, lastStarted: null, running: false, spentUsd: null, container: true, ...state }}>
-        <SetupFlowPage step={step} initial={{ ...FLOW, ...flow }} prompt="" /></RunProvider>)
+        <SetupFlowPage step={step} initial={{ ...FLOW, ...flow }} templates={{} as any} url="http://127.0.0.1:3001/mcp" /></RunProvider>)
 }
 
 test('a provider that failed is named, not the profile', () => {

@@ -1270,19 +1270,21 @@ through Prisma and writes only through Server Actions.
     run. Its step `aiClient` is optional: done on the first authorized MCP request, or on an MCP write
     already stored.
   - **AI client** (`AiClientSettings`, at
-    `/settings?section=ai-client`, whether or not setup is complete): `ConnectedClients` makes a client key
-    from a name and a scope, and shows it once, inside each client's text; it is in the component's
-    state alone, so leaving the page loses it. "Connected clients" lists every key and OAuth grant
-    (name, kind, scope, created, last used): one from `.env` as that, with nothing to revoke; a grant
-    by its client's name and redirect host, marked inactive while the public URL differs or is not
-    set, and revoked with its tokens; a revoked row last. "Public URL, for hosted clients" (`PublicUrlSettings`)
-    saves or clears the public URL, checks it on save and on request, and fills it into the claude.ai
-    text; while one is set, "Connect a hosted AI client" makes a connect code and shows it once with
-    its expiry and the server URL. The "Set me up" text is open at the top; the rest are folded. They are the copy-paste texts of
-    `apps/web/templates/mcp/` (`lib/mcp/templates.ts`). The connection templates each point at
-    `http://127.0.0.1:3001/mcp` with a bearer key (Claude Desktop through `npx mcp-remote`,
-    ChatGPT through the tunnel, Claude Code, the Codex CLI and Gemini CLI by a one-time terminal
-    command), except claude.ai's, which points at `<public URL>/mcp` with the key as a request header and show `<key>` where the key goes. The texts to give a client ("Set me up", "Fill in my profile", "Suggest companies to watch", "Log an application", "Update
+    `/settings?section=ai-client`, whether or not setup is complete): `ConnectClient`, also the
+    first step of Setup, asks which client the user has and shows the steps of that one alone. One on this
+    computer (Claude Code, Codex, Antigravity CLI, Claude Desktop, or any other by address and header): one
+    button makes a client key named after it, read-only on request, inside its command or config; the key is in
+    the component's state alone, so another choice or leaving the page loses it. One on the web (claude.ai,
+    ChatGPT, the Gemini app): with no public URL, why it needs one, the Tailscale command and the field for it
+    (`PublicUrlSettings`, which checks it on save and on request; one that fails its check is used only after
+    "Use it anyway"); with one, where to click, the address to paste, and a connect code shown once with its
+    expiry. Both ask every 2 s whether the client has connected (the new key was used, or a new grant exists)
+    and say so. "Connected" (`ConnectedClients`) lists every key and OAuth grant with its last use: one from
+    `.env` as that, with nothing to revoke; a grant by its client's name and redirect host, marked off while
+    the public URL differs or is not set, and revoked with its tokens; the revoked ones folded. In Setup the
+    "Set me up" text is folded until a client has connected. The commands and texts are the files of
+    `apps/web/templates/mcp/` (`lib/mcp/templates.ts`), shown without their comment lines; each command points
+    at the published loopback port with a bearer key (Claude Desktop through `npx mcp-remote`). The texts to give a client ("Set me up", "Fill in my profile", "Suggest companies to watch", "Log an application", "Update
     statuses from my email", "Catch up from older email") carry the rules of the server instructions in the user's words, since a
     client may not show those. "Set me up" ends with `get_setup_status` and names the two
     steps only the user can do, in the web: the AI provider and the confirmation. "Fill in my profile" also

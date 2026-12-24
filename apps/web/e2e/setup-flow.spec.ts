@@ -17,6 +17,7 @@ test('the profile step moves on by itself once a client saved the profile', asyn
     await seedEmpty()
     await page.goto('/setup')
     await expect(page.getByRole('heading', { name: 'Say what you are looking for' })).toBeVisible()
+    await page.getByText('What to tell it, once it is connected').click()
     await expect(page.getByText('Set me up in Job Matchbook.')).toBeVisible()
     await seed()
     await editProfile({ locations: '["Canada"]' })

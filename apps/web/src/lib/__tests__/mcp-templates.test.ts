@@ -7,17 +7,12 @@ const t = Object.fromEntries(Object.entries(getMcpTemplates()).map(([name, text]
 test('the client templates point at the web MCP endpoint and carry no real key', () => {
     expect(JSON.parse(t['claude-desktop.json']).mcpServers.ats.env.ATS_MCP_AUTH).toBe('Bearer <key>')
     // Every client reaches the web's HTTP endpoint; the worker serves no MCP.
-    for (const name of ['claude-code.txt', 'claude-desktop.json', 'codex.txt', 'gemini-cli.txt', 'chatgpt.txt']) {
+    for (const name of ['claude-code.txt', 'claude-desktop.json', 'codex.txt', 'antigravity.txt']) {
         expect(t[name]).toContain('http://127.0.0.1:3001/mcp')
         expect(t[name]).not.toContain('ats_worker')
-        // The one place the key goes: Settings puts a new key there (ConnectionTemplates.tsx).
+        // The one place the key goes: Settings puts a new key there (ConnectClient.tsx).
         expect(t[name].split('<key>')).toHaveLength(2)
     }
-    // claude.ai calls from its cloud: the public URL, never loopback, with the key as a request header.
-    expect(t['claude-ai.txt']).toContain('Server URL: <public URL>/mcp')
-    expect(t['claude-ai.txt']).not.toContain('127.0.0.1')
-    expect(t['claude-ai.txt'].split('<key>')).toHaveLength(2)
-    expect(t['claude-ai.txt']).toContain('Bearer <key>')
     for (const text of Object.values(t)) expect(text).not.toMatch(/(ATS_API_KEY\w*=|Bearer )[A-Za-z0-9]{16,}/)
 })
 
@@ -103,7 +98,7 @@ test('every client text carries the published port', () => {
     process.env.MCP_PUBLISH_PORT = '3101'
     try {
         const texts = getMcpTemplates()
-        for (const name of ['claude-code.txt', 'claude-desktop.json', 'codex.txt', 'gemini-cli.txt', 'chatgpt.txt'] as const) {
+        for (const name of ['claude-code.txt', 'claude-desktop.json', 'codex.txt', 'antigravity.txt'] as const) {
             expect(texts[name]).toContain('http://127.0.0.1:3101/mcp')
             expect(texts[name]).not.toContain(':3001/')
         }

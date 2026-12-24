@@ -93,13 +93,12 @@ boards, and undoes cuts.
 
 | Client | How it connects |
 |---|---|
-| Claude Code, Codex, Gemini CLI | One command, on the same machine |
+| Claude Code, Codex, Antigravity CLI | One command, on the same machine |
 | Claude Desktop | A small bridge (`mcp-remote`) |
-| claude.ai | Your own public HTTPS address that forwards to the MCP port, and the key |
-| ChatGPT | OpenAI's MCP tunnel |
+| claude.ai, ChatGPT, the Gemini app | Your own public HTTPS address that forwards to the MCP port, and a one-time code |
 
-Steps for each: [SETUP](docs/SETUP.md#path-d--ai-assistant-access-mcp). Still done in the web: creating
-the key, choosing the model provider, and confirming your profile once.
+Steps for each: [SETUP](docs/SETUP.md#path-d--ai-assistant-access-mcp). Still done in the web: connecting
+the client, choosing the model provider, and confirming your profile once.
 
 ## What leaves your machine
 

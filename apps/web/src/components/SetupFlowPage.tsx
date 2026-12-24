@@ -7,7 +7,10 @@ import { Button } from '@/components/ui/button'
 import { answer, tellWriteFailed } from '@/lib/answer'
 import { settingsHref } from '@/lib/settings-sections'
 import { getSetupFlow, startJudging, type SetupFlow } from '@/lib/setup-actions'
+import type { McpTemplates } from '@/lib/mcp/templates'
 import { setupHref, type SetupStep } from '@/lib/setup-steps'
+import { ConnectClient } from './ConnectClient'
+import { hasConnected, useClients } from './ConnectedClients'
 import { CopyBlock } from './CopyBlock'
 import { PageHeader } from './PageHeader'
 import { ProviderSettings } from './ProviderSettings'
@@ -22,7 +25,7 @@ interface StepProps { flow: SetupFlow; go: (step: SetupStep) => void }
 
 // The setup page (#603): one step at a time, each with one main button, up to the first postings.
 // It asks the server what changed, so a profile an AI client saves, or a run, moves it on.
-export function SetupFlowPage({ step, initial, prompt }: { step: SetupStep; initial: SetupFlow; prompt: string }) {
+export function SetupFlowPage({ step, initial, templates, url }: { step: SetupStep; initial: SetupFlow; templates: McpTemplates; url: string }) {
     const router = useRouter()
     const [flow, setFlow] = useState(initial)
     useEffect(() => setFlow(initial), [initial])
@@ -54,7 +57,7 @@ export function SetupFlowPage({ step, initial, prompt }: { step: SetupStep; init
 
     return (
         <div className="max-w-2xl space-y-6">
-            {step === 'profile' ? <Profile done={flow.next !== 'profile'} prompt={prompt} go={go} />
+            {step === 'profile' ? <Profile done={flow.next !== 'profile'} templates={templates} url={url} go={go} />
                 : step === 'companies' ? <Companies flow={flow} go={go} />
                     : step === 'provider' ? <Provider flow={flow} go={go} />
                         : step === 'fetch' && flow.next !== 'postings' ? <FirstFetch flow={flow} go={go} /> : <Postings flow={flow} />}
@@ -62,17 +65,25 @@ export function SetupFlowPage({ step, initial, prompt }: { step: SetupStep; init
     )
 }
 
-function Profile({ done, prompt, go }: { done: boolean; prompt: string; go: StepProps['go'] }) {
+function Profile({ done, templates, url, go }: { done: boolean; templates: McpTemplates; url: string; go: StepProps['go'] }) {
+    const clients = useClients()
+    const connected = clients.list?.filter(hasConnected) ?? []
     return (
         <>
             <PageHeader title="Say what you are looking for" />
             <section className="space-y-3">
                 <h3 className="text-base font-semibold">With your AI client</h3>
-                <p className="text-sm text-muted-foreground">
-                    It asks you one thing at a time and saves the profile. Connect Claude, ChatGPT, Codex or Gemini CLI first, then give it this.
-                </p>
-                <CopyBlock wrap label="Set me up" text={prompt} />
-                <Button asChild><Link href={settingsHref('ai-client')}>Connect a client</Link></Button>
+                <p className="text-sm text-muted-foreground">It asks you one thing at a time and saves the profile. First, which one do you use?</p>
+                {connected.length > 0 && <p className="text-sm">Connected: {[...new Set(connected.map((c) => c.name))].join(', ')}.</p>}
+                <ConnectClient templates={templates} url={url} clients={clients} />
+                {/* Given to a client that is not connected, the text does nothing: it comes forward once one is. */}
+                {connected.length > 0 ? <div className="pt-3"><CopyBlock wrap label="Now tell it this" text={templates['prompt-set-me-up.txt']} /></div>
+                    : (
+                        <details className="pt-3">
+                            <summary className="cursor-pointer text-sm font-medium">What to tell it, once it is connected</summary>
+                            <div className="mt-3"><CopyBlock wrap label="Set me up" text={templates['prompt-set-me-up.txt']} /></div>
+                        </details>
+                    )}
             </section>
             <section className="space-y-3 border-t pt-6">
                 <h3 className="text-base font-semibold">By hand</h3>
