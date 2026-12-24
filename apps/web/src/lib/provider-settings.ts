@@ -63,7 +63,8 @@ function baseUrl(setting: string, value: unknown): string | null {
 
 // The row a save stores, or an Error whose message starts with the setting it names (the
 // worker's SettingsInvalid.setting). It refuses everything the worker would fail a pass
-// on, plus what only a writer can refuse: a URL that could carry a secret, a fractional cap.
+// on, plus what only a writer can refuse: a URL that could carry a secret, a fractional cap,
+// a model at OpenRouter with no vendor.
 export function validateProviderRow(input: Record<string, unknown>): ProviderRow {
     const backend = text(input.provider_backend)
     if (backend === null) throw new Error('provider: no AI provider is set')

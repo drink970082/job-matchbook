@@ -109,10 +109,11 @@ it('a search is never saved as the model: what is no whole name puts the stored 
         provider_model: null, provider_base_url: null, triage_spend_cap_usd: 0.5 } }) as any)
     render(<ProviderSettings />)
     const model = await screen.findByLabelText('Model')
-    for (const end of [() => fireEvent.keyDown(model, { key: 'Enter' }), () => fireEvent.keyDown(model, { key: 'Escape' }), () => fireEvent.blur(model)]) {
+    for (const search of ['gpt', 'openai/gpt']) for (const end of [() => fireEvent.keyDown(model, { key: 'Enter' }), () => fireEvent.keyDown(model, { key: 'Escape' }), () => fireEvent.blur(model)]) {
         fireEvent.focus(model)
-        fireEvent.change(model, { target: { value: 'gpt' } }) // more than one match
+        fireEvent.change(model, { target: { value: search } }) // more than one match
         end()
+        fireEvent.blur(model)
         expect(model).toHaveValue('typesafe/jev-1.13')
     }
     fireEvent.click(screen.getByRole('button', { name: 'Save AI provider' }))
@@ -120,6 +121,11 @@ it('a search is never saved as the model: what is no whole name puts the stored 
     fireEvent.change(model, { target: { value: 'haiku' } })
     fireEvent.keyDown(model, { key: 'Enter' }) // the only match
     expect(model).toHaveValue('anthropic/claude-haiku-5.5')
+    // Saved with the field still in focus, as a tap on a phone can: the typed name counts.
+    act(() => model.focus())
+    fireEvent.change(model, { target: { value: 'some/unlisted' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save AI provider' }))
+    await waitFor(() => expect(saveProviderSettings).toHaveBeenLastCalledWith(expect.objectContaining({ provider_backend: 'api', provider_model: 'some/unlisted', triage_spend_cap_usd: '' })))
 })
 
 it('a CLI takes a listed or a typed model and its own efforts; another provider starts afresh', async () => {

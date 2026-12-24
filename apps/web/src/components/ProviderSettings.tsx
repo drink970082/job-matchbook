@@ -1,6 +1,7 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -113,6 +114,8 @@ export function ProviderSettings() {
     const router = useRouter()
     const [loaded, setLoaded] = useState<Loaded | null>(null)
     const [d, setD] = useState<Draft>(draftFrom(null))
+    const latest = useRef(d)
+    latest.current = d
     const [saving, setSaving] = useState(false)
     const [check, setCheck] = useState<{ running: boolean; result: CheckResult | null; timedOut: boolean; lost?: boolean } | null>(null)
     // Switching to JEV starts from the initial spend cap, unless the stored row is JEV with none.
@@ -136,7 +139,6 @@ export function ProviderSettings() {
     const backend = d.provider_backend
     const native = backend === 'openrouter-native'
     const choice = choiceOf(d)
-    const input = () => ({ ...d, triage_spend_cap_usd: native ? d.triage_spend_cap_usd : '' })
     // The key the chosen provider sends, and any other stored one, so that it can be cleared.
     const wanted = providerKey(d)
     const saved = loaded.settings && providerKey(loaded.settings)
@@ -144,10 +146,14 @@ export function ProviderSettings() {
     const keyStatus = (name: string) => loaded.keys.find((k) => k.name === name)?.updated_at ?? null
 
     const save = async () => {
-        try { validateProviderRow(input()) } catch (e: any) { return toast.error(e.message) }
+        // A model name being typed is taken when its field is left, which a tap on Save may not do.
+        flushSync(() => { if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur() })
+        const now = latest.current
+        const input = { ...now, triage_spend_cap_usd: now.provider_backend === 'openrouter-native' ? now.triage_spend_cap_usd : '' }
+        try { validateProviderRow(input) } catch (e: any) { return toast.error(e.message) }
         setSaving(true)
         try {
-            const r = await saveProviderSettings(input())
+            const r = await saveProviderSettings(input)
             if (!r.success) return toast.error(r.error)
             toast.success(r.data?.unchanged ? 'AI provider: nothing changed' : 'AI provider saved; it applies from the next run')
             if (r.data?.keyCleared) toast.success('The base URL changed, so its key was cleared')
@@ -222,7 +228,8 @@ export function ProviderSettings() {
                     </div>}
                 </div>
             </details>
-            <Button type="button" onClick={save} disabled={saving}>{saving ? 'Saving...' : 'Save AI provider'}</Button>
+            {/* Leaving the field on mouse down could move this button away from the click. */}
+            <Button type="button" onMouseDown={(e) => e.preventDefault()} onClick={save} disabled={saving}>{saving ? 'Saving...' : 'Save AI provider'}</Button>
 
             {keys.length > 0 && <div className="space-y-3 border-t pt-6">
                 <h3 className="text-base font-semibold">Key</h3>

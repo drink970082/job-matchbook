@@ -32,7 +32,10 @@ export function OpenRouterModel({ value, onChange }: { value: string; onChange: 
     const show = () => { setOpen(true); setAt(-1) }
     const close = () => { setQuery(null); setOpen(false); setAt(-1) }
     const choose = (id: string) => { onChange(id); close() }
-    const leave = () => (query !== null && isName(query.trim()) ? choose(query.trim()) : close())
+    // A whole name, not the start of listed ones ("openai/gpt").
+    const typed = query?.trim() ?? ''
+    const whole = isName(typed) && (all.some((m) => m.id === typed) || !all.some((m) => m.id.startsWith(typed)))
+    const leave = () => (whole ? choose(typed) : close())
     const cost = chosen && readingCost(chosen)
     const onKeyDown = (e: React.KeyboardEvent) => {
         if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -41,9 +44,10 @@ export function OpenRouterModel({ value, onChange }: { value: string; onChange: 
             setAt((i) => Math.max(0, Math.min(shown.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1))))
         } else if (e.key === 'Enter' && open) {
             e.preventDefault()
-            const m = shown[at] ?? (query !== null && shown.length === 1 ? shown[0] : null)
-            if (m) choose(m.id)
-            else leave()
+            if (shown[at]) choose(shown[at].id)
+            else if (whole) choose(typed)
+            else if (typed && shown.length === 1) choose(shown[0].id)
+            else if (!typed) close() // several match: the list stays open
         } else if (e.key === 'Escape' && open) close()
     }
     const note = models === undefined ? 'Reading the list from OpenRouter...'
