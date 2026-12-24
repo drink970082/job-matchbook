@@ -12,6 +12,7 @@ import { backendLabel } from '@/lib/provider-settings'
 type Count = Record<string, number>
 export interface PassCounts {
     fetch?: {
+        boards_total?: number; titled_within?: Count; dropped_title_examples?: string[]
         boards_attempted?: number; boards_failed?: number; listed?: number; inserted?: number; already_stored?: number
         dropped_title?: number; dropped_age?: number; cut?: number; cut_by_reason?: Count; bodyless?: number
         detail_failed?: number; inactive?: number; closed_by_absence?: number; closed_inactive?: number
@@ -33,7 +34,7 @@ export interface PassCounts {
     }
     triage?: {
         skipped?: string; waiting?: number; model?: string
-        attempted?: number; kept?: number; cut?: number; cut_by_reason?: Count; given_up?: number; deferred?: number; stopped?: string | null
+        queued?: number; attempted?: number; kept?: number; cut?: number; cut_by_reason?: Count; given_up?: number; deferred?: number; stopped?: string | null
         errors?: number; errors_by_category?: Count; spent_usd?: string
     }
 }
@@ -98,7 +99,7 @@ const TRIAGE_SKIP_HINT: Record<string, string> = {
 }
 
 // The skip of both stages before the profile is confirmed (the worker's GATE_SKIPPED). It is no
-// problem: the setup checklist asks for the confirmation, and the next pass after it evaluates.
+// problem: Setup asks for the confirmation, and the next pass after it evaluates.
 const GATE_SKIPPED = 'profile not confirmed'
 
 // The worker writes both JSON columns (`config_json`, `counts_json`); a value it could not have written reads as empty.
@@ -251,18 +252,18 @@ export const loginProblem = (loggedOut: string[]): string | null => loggedOut.le
     ? `${loggedOut.map(backendLabel).join(' and ')} ${loggedOut.length > 1 ? 'need' : 'needs'} a new login.`
     : null
 
-// The setup checklist's answer, as far as the rule below needs it (lib/setup-actions.ts).
+// Setup's answer, as far as the rule below needs it (lib/setup-actions.ts).
 export interface SetupState { complete: boolean; steps: { provider: boolean; triage: boolean; confirmed: boolean } }
 
 // Whether the user has to act, in one line for the top of every page; null is nothing to do. It
-// is `describePass`'s problem, less what the setup checklist on the same page already says or
+// is `describePass`'s problem, less what Setup already says or
 // the user has answered since, and a subscription's logout.
 export function needsAction(health: PassHealth, loggedOut: string[], setup: SetupState, now: number): string | null {
     const { problem, cause } = describePass(health.lastPass, now, health.lastFailure, health.passIntervalHours, health.lastOk)
     const answeredAt = (savedAt: string | null) => !!cause && !!savedAt && Date.parse(cause.startedAt) < Date.parse(savedAt)
     let line = problem
     if (!health.lastPass && !setup.complete) line = null
-    // Without a target role the checklist asks for one; with one saved since, the next pass judges.
+    // Without a target role Setup asks for one; with one saved since, the next pass judges.
     if (cause?.code === 'no_profile' && (!setup.steps.triage || answeredAt(health.profileSavedAt))) line = null
     // The worker starts no pass while its settings are invalid, so the age of that record says
     // nothing about the worker until they are saved.

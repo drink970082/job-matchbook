@@ -7,12 +7,23 @@ system is described in [`docs/SPEC.md`](./docs/SPEC.md).
 
 ## [Unreleased]
 
+- **Setup is a page of its own, one step at a time (#603)**: profile, companies, AI provider, first fetch, first postings. It
+  replaces the checklist above every page. "Start judging" confirms the profile and starts a run at once; before it, the page
+  says how many postings would be judged at 14, 30 and 60 days, and after it, it shows the judging and what is left, or why nothing is.
+  `/jobs?state=cut` opens the cuts. The run record gains `boards_total`, `titled_within`, `dropped_title_examples` and
+  triage's `queued`, and is written while a run goes. Until a run has judged, a change of the title words
+  or the age also drops stored postings that nobody decided. Update the worker and the web together.
+- **Connecting an AI client starts with which one you use**, in Setup and in Settings, and shows the steps of that one alone: one
+  button for a command with its key filled in, or, for claude.ai, ChatGPT and the Gemini app, a public URL and a code. The page
+  says when it has connected. Antigravity CLI is new; Gemini CLI is gone, since Google serves it to paid keys and licenses only.
+- **"Set me up" asks for your resume first**, drafts the profile from it, and warns which titles a word would drop.
 - **README: "Reading job boards responsibly"**: what is read, what the optional browser mode does with
   `playwright-stealth` and what it never does, and that the person running it checks each site's terms.
   The landing page links to it.
 - **Settings shows one section at a time (#604)**: inside it the sidebar lists the sections, with Back at the top. Each field has one
   short note and a "?" for the rest, all in one size; the text that lets an AI client set you up is open at the top of AI client.
   Edits not saved stay when you switch, and a profile section that holds some is marked.
+  The Simplify feed links to its list on GitHub.
 - **A narrow sidebar with each page's name under its icon** replaces the collapsible one. Activity is now **Runs** and has its
   place there; Sources is now **Companies**. The old addresses redirect.
 - **"Run now" is on every page**, at the end of the sidebar. What the web, MCP's texts and SETUP called a pass is a run; MCP field names stay.

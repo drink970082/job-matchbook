@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { Github } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Field, Help, ListEditor, SectionHead } from './ProfileEditors'
 import { getSourceSettings, saveSourceSettings } from '@/lib/source-settings-actions'
@@ -64,11 +65,16 @@ export function SourceSettings() {
                 </select>
             </Field>
             <div className="space-y-2">
-                <label className="flex items-center gap-2 text-sm font-medium">
-                    <input type="checkbox" checked={d.feeds_enabled}
-                        onChange={(e) => setD({ ...d, feeds_enabled: e.target.checked })} />
-                    Simplify feed
-                </label>
+                <div className="flex items-center gap-1">
+                    <label className="flex items-center gap-2 text-sm font-medium">
+                        <input type="checkbox" checked={d.feeds_enabled}
+                            onChange={(e) => setD({ ...d, feeds_enabled: e.target.checked })} />
+                        Simplify feed
+                    </label>
+                    <a href="https://github.com/SimplifyJobs/New-Grad-Positions" target="_blank" rel="noreferrer"
+                        aria-label="See the list on GitHub" title="See the list on GitHub"
+                        className="rounded p-1.5 text-muted-foreground hover:text-foreground"><Github className="size-4" /></a>
+                </div>
                 <Help>A public list of openings; each one is fetched from its company&apos;s own board.</Help>
                 {d.feeds_enabled && <ListEditor id="s-categories" label="Feed categories" placeholder="e.g. Software"
                     help="A listing is kept only in one of these Simplify categories."

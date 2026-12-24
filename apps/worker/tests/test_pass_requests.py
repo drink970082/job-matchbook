@@ -3,6 +3,7 @@ and runs the pass under the pass lock. The interval rule (`schedule.pass_due`), 
 the 40 s, and a requested pass that fails."""
 from __future__ import annotations
 
+import json
 import logging
 import sqlite3
 import time
@@ -11,7 +12,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from ats_worker import db, polls, run, schedule
-from tests._helpers import bootstrap_db
+from tests._helpers import bootstrap_db, insert_boards
 
 T0 = datetime(2026, 12, 4, 0, tzinfo=timezone.utc)      # midnight, a daily pass's hour
 
@@ -120,6 +121,23 @@ NOW = _epoch(10)
 ])
 def test_a_repeat_waits_fifteen_minutes_except_twice(newest, due, waits):
     assert schedule.requested_pass_waits(NOW, newest=newest, due=due) is waits
+
+
+def test_a_new_fetch_is_owed_in_setup_after_other_words_or_a_new_board(tmp_path):
+    # What the setup page shows would be of another profile or watchlist (#603).
+    with db.connect(bootstrap_db(tmp_path / "a.db")) as conn:
+        conn.execute("INSERT INTO candidate_profile (id,title_include,actor,updated_at) VALUES (1,'[\"eng\"]','web','x')")
+        assert not schedule.refetch_owed(conn)                      # nothing fetched yet
+        conn.execute("INSERT INTO pass_records (started_at,status,counts_json,config_json) VALUES "
+                     "('2026-01-01T00:00:00.000Z','ok','{}',?)", (json.dumps({"title_include": ["eng"], "title_exclude": []}),))
+        assert not schedule.refetch_owed(conn)
+        conn.execute("UPDATE candidate_profile SET title_exclude='[\"senior\"]'")
+        assert schedule.refetch_owed(conn)
+        conn.execute("UPDATE candidate_profile SET title_exclude='[]'")
+        insert_boards(conn, [{"source": "greenhouse", "slug": "a", "name": "A"}])
+        assert schedule.refetch_owed(conn)
+        conn.execute("UPDATE candidate_profile SET confirmed_at='2026-01-02T00:00:00.000Z'")
+        assert not schedule.refetch_owed(conn)                      # judging costs: the wait holds
 
 
 def test_a_newest_start_that_does_not_parse_raises():

@@ -105,10 +105,27 @@ class BoardLists:
                                   or r["source_state"] != "closed" and self.names(r)], now=now)
 
 
+# The age limits the setup page offers, in days, and how many dropped titles it can name.
+AGE_CHOICES = ("14", "30", "60")
+TITLE_EXAMPLES = 5
+
+
+def run_rescope(conn, *, title_filter, title_exclude, max_age_days, now) -> int:
+    """Apply the title and age filters again to the postings stored and not decided, and drop
+    those they refuse now. run.py calls it until a confirmed pass has judged: the setup page lets
+    the user change both after the first fetch, and says how many postings will be judged."""
+    rows = db.undecided_postings(conn)
+    inside = {p["id"] for p in prefilter_postings(
+        rows, title_filter=title_filter, title_exclude=title_exclude,
+        max_age_days=max_age_days, now=now)}
+    return db.drop_postings(conn, [p["id"] for p in rows if p["id"] not in inside])
+
+
 def run_fetch(conn, companies, title_filter, *, now, fetch_fn=None,
               title_exclude=None, max_age_days=0, candidate=None,
               profile_version: int | None = None,
-              counts: dict | None = None, lists: BoardLists | None = None) -> int:
+              counts: dict | None = None, lists: BoardLists | None = None,
+              progress: Callable[[], None] | None = None) -> int:
     """Fetch every company, pre-filter (title keep/exclude + max-age), tag any
     deterministic disqualification (intern/contract/location) so it is stored with its
     requirements result and verdict `cut` WITHOUT a model call (`_gate_discard`),
@@ -137,14 +154,20 @@ def run_fetch(conn, companies, title_filter, *, now, fetch_fn=None,
     listings by drop cause, gate cuts by failed check (`cut`, `cut_by_reason`),
     inserted. Listings are counted every pass, including ones already stored: listed =
     dropped_title + dropped_age + bodyless + detail_failed + inactive + already_stored +
-    inserted, and a failed board adds nothing to any of them.
+    inserted, and a failed board adds nothing to any of them. `titled_within` says how many
+    listings whose title fits are at most 14, 30 and 60 days old (one with no date is in all),
+    whatever the age limit is, and `dropped_title_examples` names a few titles that were
+    dropped: the setup page shows both before the profile is confirmed.
+
+    `progress`, when given, is called after each board, with `counts` up to date.
     """
     if fetch_fn is None:
         raise ValueError("run_fetch requires an injected fetch_fn (wired in run.py)")
     pass_boundary(started=True)   # the pass's first stage that asks a board
     lists = lists if lists is not None else BoardLists()
     tally = counts if counts is not None else {}
-    tally.update({"boards_attempted": 0, "boards_failed": 0, "listed": 0,
+    tally.update({"boards_total": len(companies), "boards_attempted": 0, "boards_failed": 0, "listed": 0,
+                  "titled_within": dict.fromkeys(AGE_CHOICES, 0), "dropped_title_examples": [],
                   "dropped_title": 0, "dropped_age": 0, "cut": 0,
                   "cut_by_reason": {}, "bodyless": 0, "detail_failed": 0,
                   "inactive": 0, "already_stored": 0, "closed_by_absence": 0,
@@ -159,7 +182,22 @@ def run_fetch(conn, companies, title_filter, *, now, fetch_fn=None,
         fresh = prefilter_postings(titled, max_age_days=max_age_days, now=now)
         tally["dropped_title"] += len(postings) - len(titled)
         tally["dropped_age"] += len(titled) - len(fresh)
+        inside = {id(p) for p in titled}
+        for p in postings:
+            title = p.get("job_title")
+            if id(p) not in inside and title and title not in tally["dropped_title_examples"] \
+                    and len(tally["dropped_title_examples"]) < TITLE_EXAMPLES:
+                tally["dropped_title_examples"].append(title)
+        inside = {id(p) for p in fresh}
+        _count_ages([p for p in titled if id(p) not in inside])
         return fresh
+
+    def _count_ages(postings):
+        """Each listing once: a dropped one where it is dropped, one that stays when its board
+        is done (a stub that passes the gate comes back with its text and is filtered again)."""
+        for days in AGE_CHOICES:
+            tally["titled_within"][days] += len(
+                prefilter_postings(postings, max_age_days=int(days), now=now))
 
     def _keep(stub):
         """Fetch-cost gate handed to the two-step adapters: decide from the search
@@ -179,7 +217,9 @@ def run_fetch(conn, companies, title_filter, *, now, fetch_fn=None,
 
     for c in companies:
         tally["boards_attempted"] += 1
-        before = {**tally, "cut_by_reason": dict(tally["cut_by_reason"])}
+        before = {**tally, "cut_by_reason": dict(tally["cut_by_reason"]),
+                  "titled_within": dict(tally["titled_within"]),
+                  "dropped_title_examples": list(tally["dropped_title_examples"])}
         try:
             # Pass recipe only for recipe-driven rows so a plain 3-arg fetch_fn
             # (and every non-recipe adapter) is called exactly as before.
@@ -276,6 +316,7 @@ def run_fetch(conn, companies, title_filter, *, now, fetch_fn=None,
                 _store_rescued(conn, c, rescued, postings, textless, now=now,
                                walled=gated | returned if status == "bot_wall" else set())
             kept = _coarse(postings)
+            _count_ages(kept)
             for p in kept:
                 p["company_slug"] = c["slug"]
                 if _gate_discard(p, candidate, profile_version):
@@ -323,7 +364,8 @@ def run_fetch(conn, companies, title_filter, *, now, fetch_fn=None,
                           "boards_failed": before["boards_failed"] + 1})
             print(f"[fetch] {c.get('source')}/{c.get('slug')}: skipped after error: {exc}")
             record_health(conn, c, now=now, status=observation_error_category(exc))
-            continue
+        if progress is not None:
+            progress()
     lists.record_seen(conn, now=now)
     return tally["inserted"]
 
@@ -938,7 +980,8 @@ REQUIREMENTS_EVALUATOR_VERSION = "requirements-v5"
 def run_triage(conn, *, now: str, triage_fn, model: str, limit: int | None, max_usd,
             candidate: dict | None,
             clock: Callable[[], str] | None = None,
-            profile_version: int | None = None) -> dict:
+            profile_version: int | None = None,
+            progress: Callable[[dict], None] | None = None) -> dict:
     """Triage each pending, checked, not-disqualified posting once; a completed keep or cut
     is its final verdict and records `profile_version`. `candidate` is the one this pass's
     requirements stage checked against: a posting whose result is for another is not taken
@@ -957,14 +1000,19 @@ def run_triage(conn, *, now: str, triage_fn, model: str, limit: int | None, max_
     run no later verdict ends (the tail of the queue, a pass with no verdict, the run that
     tripped the breaker), for `unknown_charge` (the charge, not
     the posting, is what failed) or for a posting the caps never reached.
+
+    `progress`, when given, gets the tally before each posting; its `queued` is how many this
+    pass found to judge.
     """
     if limit is not None and limit <= 0:
         raise ValueError("triage limit must be positive")
     rows = db.get_triage_candidates(conn, requirements.candidate_hash(candidate))
-    tally = {"attempted": 0, "kept": 0, "cut": 0, "cut_by_reason": {}, "errors": 0, "given_up": 0, "deferred": 0,
+    tally = {"queued": len(rows), "attempted": 0, "kept": 0, "cut": 0, "cut_by_reason": {}, "errors": 0, "given_up": 0, "deferred": 0,
              "spent_usd": Decimal(0), "stopped": None, "errors_by_category": {}}
     breaker = _Breaker()
     for row in rows:
+        if progress is not None:
+            progress(tally)
         if breaker.tripped:
             tally["stopped"] = "breaker"
         elif limit is not None and tally["attempted"] >= limit:

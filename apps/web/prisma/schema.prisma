@@ -208,8 +208,8 @@ model app_settings {
 // triage the background, maximum required years and preferences. The highest degree is
 // derived from the education rows, never stored. Written by the web and MCP only; the
 // worker reads it. `version` bumps on every actual change; `changed_at` is the last
-// change after the row was first written (null = never changed). `confirmed_at` is the confirmation gate (#227): until the web
-// checklist sets it, a pass runs no requirements stage or triage.
+// change after the row was first written (null = never changed). `confirmed_at` is the confirmation gate (#227): until "Start judging"
+// on the web's Setup sets it, a pass runs no requirements stage or triage.
 model candidate_profile {
   id                    Int     @id
   title_include         String  @default("[]") // JSON string array; empty = keep every title

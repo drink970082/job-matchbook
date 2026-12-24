@@ -136,7 +136,7 @@ const CHECKING = 'Checking the board: the worker reads its list once, which can 
 // Add a board by pasting its careers or job URL (#208). Resolution is pure (lib/board-url.ts,
 // the same resolver addToWatchlist runs), so it updates as the user types. The worker checks the
 // board first; one that did not pass is added only with "Add anyway" (#558).
-function AddBoard({ onAdded }: { onAdded: () => void }) {
+export function AddBoard({ onAdded }: { onAdded: () => void }) {
     const [url, setUrl] = useState('')
     const [name, setName] = useState('')
     const [nameEdited, setNameEdited] = useState(false)
@@ -215,7 +215,7 @@ const RESULT_WORD: Record<LineResult['is'], string> = { added: 'Added', warned: 
 // time and drops a request it has not reached within 40 s, so checks sent together would expire
 // unanswered. A board that did not pass is not added here: AddBoard takes it anyway. A check no
 // worker took, or Cancel, leaves the remaining lines not checked.
-function AddBoards({ watched, onAdded }: { watched: ReadonlySet<string>; onAdded: () => void }) {
+export function AddBoards({ watched, onAdded }: { watched: ReadonlySet<string>; onAdded: () => void }) {
     const [text, setText] = useState('')
     const [results, setResults] = useState<LineResult[]>([])
     const [running, setRunning] = useState(false)

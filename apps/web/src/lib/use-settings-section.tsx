@@ -35,8 +35,8 @@ export function useSectionInAddress(section: SettingsSection) {
 }
 
 // Brings the top of the section into view when one is opened: after it is on the page, whose height
-// limits the scroll. With nothing above the section that is the top of the page, menu included; with the setup
-// checklist above, the section itself.
+// limits the scroll. With little above the section that is the top of the page, menu included; else the
+// section itself.
 export function useSectionInView(top: React.RefObject<HTMLElement | null>) {
     const [opened, setOpened] = useState(0)
     useEffect(() => {

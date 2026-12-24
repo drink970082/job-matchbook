@@ -55,7 +55,7 @@ export async function getConnectedClients(): Promise<ConnectedClient[]> {
 }
 
 // The one answer that ever holds the key: only its hash is stored, so nothing can show it again.
-export async function createClientKey(name: string, scope: KeyScope): Promise<{ success: true; key: string } | { success: false; error: string }> {
+export async function createClientKey(name: string, scope: KeyScope): Promise<{ success: true; id: number; key: string } | { success: false; error: string }> {
     if (!atTrustedHost(headers())) {
         return { success: false, error: 'A key is created only from a page opened at localhost or 127.0.0.1, or at a name in the WEB_HOSTS line of .env' }
     }
@@ -66,12 +66,13 @@ export async function createClientKey(name: string, scope: KeyScope): Promise<{ 
     if (!KEY_SCOPES.includes(scope)) return { success: false, error: 'Unknown scope' }
     const key = newKey()
     const at = new Date().toISOString()
-    await prisma.$transaction(async (tx) => {
+    const id = await prisma.$transaction(async (tx) => {
         const { id } = await tx.api_keys.create({ data: { name: label, scope, key_hash: hashKey(key), created_at: at }, select: { id: true } })
         await tx.audit_log.create({ data: { at, actor: 'web', action: 'add', entity: 'api_keys', entity_id: id,
             payload: JSON.stringify({ name: label, scope }) } })
+        return id
     })
-    return { success: true, key }
+    return { success: true, id, key }
 }
 
 export async function revokeClientKey(id: number): Promise<{ success: boolean; error?: string }> {

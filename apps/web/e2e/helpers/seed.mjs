@@ -101,6 +101,9 @@ async function clear(prisma) {
     await prisma.overrides.deleteMany()
     await prisma.candidate_profile.deleteMany()
     await prisma.runtime_settings.deleteMany()
+    await prisma.api_keys.deleteMany()
+    await prisma.pass_requests.deleteMany()
+    await prisma.pass_records.deleteMany()
 }
 
 export async function seed(url = DATABASE_URL) {
@@ -135,7 +138,7 @@ export async function seed(url = DATABASE_URL) {
                 created_at: `2025-12-${String(31 - Math.floor((i - 1) / 1)).padStart(2, '0')}T00:00:00.000Z`,
             } })
         }
-        for (const c of WATCHLIST) await prisma.watchlist.create({ data: c })
+        for (const c of WATCHLIST) await prisma.watchlist.create({ data: { last_fetch_status: 'ok', ...c } })
     } finally {
         await prisma.$disconnect()
     }
@@ -216,6 +219,60 @@ export async function answerBoardCheck(slug, reason, url = DATABASE_URL) {
     const at = new Date().toISOString()
     try {
         await prisma.board_checks.updateMany({ where: { slug, finished_at: null }, data: { claimed_at: at, finished_at: at, reason } })
+    } finally {
+        await prisma.$disconnect()
+    }
+}
+
+// Write one run as the worker would: the row `started_at` names is created, then updated.
+export async function writeRun(started_at, status, counts, url = DATABASE_URL) {
+    const prisma = client(url)
+    try {
+        const data = { status, counts_json: JSON.stringify(counts), config_json: '{}', finished_at: status === 'running' ? null : started_at }
+        const { count } = await prisma.pass_records.updateMany({ where: { started_at }, data })
+        if (!count) await prisma.pass_records.create({ data: { started_at, ...data } })
+    } finally {
+        await prisma.$disconnect()
+    }
+}
+
+// Answer "Run now" as the worker daemon would; returns how many asked.
+export async function answerRunRequests(url = DATABASE_URL) {
+    const prisma = client(url)
+    try {
+        return (await prisma.pass_requests.updateMany({ where: { claimed_at: null },
+            data: { claimed_at: new Date().toISOString(), outcome: 'started' } })).count
+    } finally {
+        await prisma.$disconnect()
+    }
+}
+
+// Postings the fetch stored (no verdict), or the verdict triage gave one of them.
+/** @param {string} job_title @param {{ verdict?: string, reasons?: string[], company?: string }} given */
+export async function storePosting(job_title, { verdict, reasons = [], company = 'Acme' } = {}, url = DATABASE_URL) {
+    const prisma = client(url)
+    const at = new Date().toISOString()
+    try {
+        const row = await prisma.job_postings.findFirst({ where: { job_title } })
+            ?? await prisma.job_postings.create({ data: { source: 'lever', external_id: job_title, company_slug: company, company_name: company, job_title,
+                location: 'Remote', job_url: `https://jobs.lever.co/acme/${encodeURIComponent(job_title)}`, description: 'A job.', created_at: at } })
+        if (!verdict) return
+        await prisma.job_postings.update({ where: { id: row.id }, data: { verdict, verdict_at: at } })
+        await prisma.triage_verdicts.create({ data: { job_posting_id: row.id, state: 'complete', verdict, reasons_json: JSON.stringify(reasons),
+            last_attempted_at: at, created_at: at } })
+    } finally {
+        await prisma.$disconnect()
+    }
+}
+
+// An install set up and confirmed, with no posting yet.
+export async function seedProfile(url = DATABASE_URL) {
+    const prisma = client(url)
+    try {
+        await prisma.candidate_profile.create({ data: { id: 1, target_roles: '["Engineer"]', locations: '["Canada"]', max_age_days: 30, actor: 'web',
+            confirmed_at: '2026-01-06T00:00:00.000Z', updated_at: '2026-01-06T00:00:00.000Z' } })
+        await prisma.runtime_settings.create({ data: { id: 1, provider_backend: 'codex' } })
+        await prisma.watchlist.create({ data: WATCHLIST[0] })
     } finally {
         await prisma.$disconnect()
     }

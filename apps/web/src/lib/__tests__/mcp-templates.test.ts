@@ -7,25 +7,20 @@ const t = Object.fromEntries(Object.entries(getMcpTemplates()).map(([name, text]
 test('the client templates point at the web MCP endpoint and carry no real key', () => {
     expect(JSON.parse(t['claude-desktop.json']).mcpServers.ats.env.ATS_MCP_AUTH).toBe('Bearer <key>')
     // Every client reaches the web's HTTP endpoint; the worker serves no MCP.
-    for (const name of ['claude-code.txt', 'claude-desktop.json', 'codex.txt', 'gemini-cli.txt', 'chatgpt.txt']) {
+    for (const name of ['claude-code.txt', 'claude-desktop.json', 'codex.txt', 'antigravity.txt']) {
         expect(t[name]).toContain('http://127.0.0.1:3001/mcp')
         expect(t[name]).not.toContain('ats_worker')
-        // The one place the key goes: Settings puts a new key there (ConnectionTemplates.tsx).
+        // The one place the key goes: Settings puts a new key there (ConnectClient.tsx).
         expect(t[name].split('<key>')).toHaveLength(2)
     }
-    // claude.ai calls from its cloud: the public URL, never loopback, with the key as a request header.
-    expect(t['claude-ai.txt']).toContain('Server URL: <public URL>/mcp')
-    expect(t['claude-ai.txt']).not.toContain('127.0.0.1')
-    expect(t['claude-ai.txt'].split('<key>')).toHaveLength(2)
-    expect(t['claude-ai.txt']).toContain('Bearer <key>')
     for (const text of Object.values(t)) expect(text).not.toMatch(/(ATS_API_KEY\w*=|Bearer )[A-Za-z0-9]{16,}/)
 })
 
 // A client may not show or follow the server instructions: each text holds the rules it needs.
 test('the texts to copy carry the rules of the server instructions (#477)', () => {
-    for (const rule of ['Do not assume anything about me', 'save it with set_candidate_profile once I agree',
-        'add the boards I confirm', 'End by calling get_setup_status again, and tell me in plain words what is left',
-        'choosing the AI provider in Settings (the worker fetches without one, but I cannot confirm', 'confirming the profile in the setup checklist',
+    for (const rule of ['Do not assume an answer', 'save it with set_candidate_profile once I agree',
+        'Add the boards I confirm', 'End by calling get_setup_status again, and tell me in plain words what is left',
+        'choosing the AI provider in Settings (the worker fetches without one, but I cannot confirm', 'pressing Start judging on the page Setup, which confirms the profile',
     ]) expect(t['prompt-set-me-up.txt']).toContain(rule)
     for (const rule of ['however it is spelled, do not record a second one', 'list the ones it could be and ask me: never guess',
     ]) expect(t['prompt-log-application.txt']).toContain(rule)
@@ -42,11 +37,11 @@ test('the texts to copy carry the rules of the server instructions (#477)', () =
 
 // A field missing here fails the type check, so a new profile field reaches both texts.
 const SET_ME_UP_WORDS: Record<ProfileField, string> = {
-    title_include: 'words a job title must contain', title_exclude: 'words it must not', max_age_days: 'how old a posting may be',
+    title_include: 'words a job title must contain', title_exclude: 'and words it must not', max_age_days: 'how old a posting may be',
     locations: 'every country or US state I will work in (a city or an area is refused)', work_authorization: 'work authorization',
     security_clearance: 'security clearance', exclude_internships: 'internships',
     exclude_contract: 'contract, part-time and temporary work', min_base_salary: 'my minimum annual base salary in USD',
-    education: 'my education', experience: 'and experience', max_required_years: 'the most years of experience a posting may require',
+    education: 'my education', experience: 'and experience (title, company, years)', max_required_years: 'the most years of experience a posting may require',
     target_roles: 'my target roles', open_to: 'open to', not_interested: 'not interested in',
 }
 // The fields the fill-in text asks for in a sentence instead of under the form's label.
@@ -63,6 +58,14 @@ test('both profile texts ask for every profile field, the fill-in text by its na
     for (const word of [...WORK_AUTHORIZATIONS, ...SECURITY_CLEARANCES, ...DEGREES]) expect(t['prompt-fill-in-profile.txt']).toContain(word)
 })
 
+test('"Set me up" asks for the resume first, and says what a title word drops', () => {
+    const text = t['prompt-set-me-up.txt'].replace(/\s+/g, ' ')
+    expect(text.indexOf('Ask me for my resume before anything else')).toBeGreaterThan(0)
+    expect(text.indexOf('Ask me for my resume')).toBeLessThan(text.indexOf('From the resume, propose'))
+    for (const rule of ['Job Matchbook never gets it', '"ai" matches "retail" and "training"', '"staff" also drops "Member of Technical Staff"', 'Do not assume an answer'])
+        expect(text).toContain(rule)
+})
+
 test('the fill-in text guesses nothing, says what a title word drops, and saves only once the user agrees (#555)', () => {
     for (const rule of ['Never guess one, also not from a resume', 'Avoid entries of two or three letters',
         'A title with none is dropped and I never see it', 'also dropped unseen', 'only what I said I refuse',
@@ -71,7 +74,7 @@ test('the fill-in text guesses nothing, says what a title word drops, and saves 
         'Each entry is a country', 'a city or an area such as "Bay Area" is refused',
         'keeps postings in that state only', 'a two-letter code is a US state',
         'No rule cuts on it; triage reads it as context',
-        'nothing is evaluated until I confirm the profile in the web, in the setup checklist',
+        'nothing is evaluated until I press Start judging in the web, on the page Setup',
     ]) expect(t['prompt-fill-in-profile.txt']).toContain(rule)
     expect(t['prompt-fill-in-profile.txt']).not.toMatch(/state or city I will work in|it cuts nothing|works by country|its whole country/)
 })
@@ -103,7 +106,7 @@ test('every client text carries the published port', () => {
     process.env.MCP_PUBLISH_PORT = '3101'
     try {
         const texts = getMcpTemplates()
-        for (const name of ['claude-code.txt', 'claude-desktop.json', 'codex.txt', 'gemini-cli.txt', 'chatgpt.txt'] as const) {
+        for (const name of ['claude-code.txt', 'claude-desktop.json', 'codex.txt', 'antigravity.txt'] as const) {
             expect(texts[name]).toContain('http://127.0.0.1:3101/mcp')
             expect(texts[name]).not.toContain(':3001/')
         }

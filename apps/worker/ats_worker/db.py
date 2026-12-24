@@ -508,8 +508,8 @@ _SAVABLE = "p.application_id IS NULL AND p.verdict='in_progress'"
 # Still waiting for a stage: verdict in_progress, no application, not closed at the source.
 # The worker's own "in progress", beside the web's posting state (posting-state.mjs): no stage
 # decides from `overrides`, so a posting the human cut or kept while in progress is still
-# checked and judged, its state the override's. Only the requirements recheck and the waiting
-# count leave it out. tests/fixtures/posting-state-cases.json pins both sides.
+# checked and judged, its state the override's. Only the requirements recheck, the waiting
+# count and `undecided_postings` leave it out. tests/fixtures/posting-state-cases.json pins both sides.
 _PENDING = f"{_SAVABLE} AND p.source_state<>'closed'"
 
 
@@ -908,6 +908,42 @@ def profile_confirmed_at(conn: sqlite3.Connection) -> str | None:
 def has_postings(conn: sqlite3.Connection) -> bool:
     """Whether any posting is stored."""
     return conn.execute("SELECT 1 FROM job_postings LIMIT 1").fetchone() is not None
+
+
+def judged_since(conn: sqlite3.Connection, confirmed_at: str | None) -> bool:
+    """Whether a pass that started after the confirmation has ended `ok`: one has judged."""
+    return confirmed_at is not None and conn.execute(
+        "SELECT 1 FROM pass_records WHERE status='ok' AND started_at > ? LIMIT 1",
+        (confirmed_at,)).fetchone() is not None
+
+
+# What the fetch stored and nobody decided: in progress, never judged, from a source, with no
+# application and no override.
+_UNDECIDED = (f"{_PENDING} AND p.added_by IS NULL AND NOT {_OVERRIDDEN} "
+              "AND NOT EXISTS (SELECT 1 FROM triage_verdicts j WHERE j.job_posting_id=p.id)")
+
+
+def undecided_postings(conn: sqlite3.Connection) -> list[dict]:
+    """The postings `drop_postings` may delete (_UNDECIDED), with what the filters read."""
+    return [dict(r) for r in conn.execute(
+        f"SELECT p.id, p.job_title, p.posted_at FROM job_postings p WHERE {_UNDECIDED}")]
+
+
+def drop_postings(conn: sqlite3.Connection, ids: list[int]) -> int:
+    """Delete postings that no longer pass the title and age filters, as a fetch would have
+    dropped them, with their requirements results (the cascade). Returns how many. One that the
+    user or a client decided or applied to since it was read is not undecided any more, and stays."""
+    gone = sum(conn.execute(
+        f"DELETE FROM job_postings AS p WHERE p.id=? AND {_UNDECIDED}", (i,)).rowcount for i in ids)
+    conn.commit()
+    return gone
+
+
+def newest_ok_config(conn: sqlite3.Connection) -> dict:
+    """The recorded config of the newest pass that ended `ok`; empty with none."""
+    row = conn.execute("SELECT config_json FROM pass_records WHERE status='ok' "
+                       "ORDER BY started_at DESC, id DESC LIMIT 1").fetchone()
+    return json.loads(row[0]) if row and row[0] else {}
 
 
 def unfetched_boards(conn: sqlite3.Connection, *, added_since: str) -> set[tuple[str, str]]:

@@ -315,3 +315,57 @@ def test_before_confirmation_the_gate_is_previewed_not_applied(tmp_path, board, 
     monkeypatch.setattr(run, "capture_usage", lambda *_a, **_k: None)
     gated_pass()
     assert _state(dbfile)["3"][0] == "cut"
+
+
+def _set_profile(dbfile, **cols):
+    conn = db.connect(dbfile)
+    conn.execute(f"UPDATE candidate_profile SET {', '.join(f'{c}=?' for c in cols)}", tuple(cols.values()))
+    conn.commit()
+    conn.close()
+
+
+def test_the_age_and_words_chosen_after_the_first_fetch_apply_to_what_it_stored(tmp_path, board, provider):
+    # The setup page says how many postings "Start judging" judges (#603): the first fetch, under a
+    # wider age, stored more than that.
+    today = run._now()[:10]
+    board[:] = [make_posting("new", posted_at=today), make_posting("old", posted_at="2025-01-01"),
+                make_posting("word", job_title="Data Engineer", posted_at=today),
+                make_posting("undated", posted_at=None)]
+    dbfile = _boot(tmp_path / "a.db")
+    _profile(dbfile, confirmed_at=None)
+    _pass(dbfile)
+    assert set(_state(dbfile)) == {"new", "old", "word", "undated"}
+    conn = db.connect(dbfile)
+    first = conn.execute("SELECT started_at FROM pass_records").fetchone()[0]
+    # The user's own decisions stay, whatever the filters say.
+    for ext, sql in (("mine", "UPDATE job_postings SET added_by='mcp' WHERE external_id='mine'"),
+                     ("saved", "INSERT INTO overrides (job_posting_id,decision,actor,created_at) "
+                               "SELECT id,'kept','web','x' FROM job_postings WHERE external_id='saved'")):
+        db.upsert_postings(conn, [make_posting(ext, posted_at="2025-01-01")], now=run._now())
+        conn.execute(sql)
+    conn.commit()
+    conn.close()
+    _set_profile(dbfile, max_age_days=14, title_exclude='["data"]', confirmed_at=first)
+    _pass(dbfile)
+    assert set(_state(dbfile)) == {"new", "undated", "mine", "saved"}
+
+
+def test_once_a_pass_has_judged_a_narrower_age_drops_nothing_stored(tmp_path, board, provider, monkeypatch):
+    dbfile = _boot(tmp_path / "a.db")
+    _profile(dbfile, confirmed_at="2026-01-01T00:00:00.000Z", target_roles="[]")   # triage cannot run: they wait
+    board[:] = [make_posting("old", posted_at="2025-01-01")]
+    _pass(dbfile)
+    _set_profile(dbfile, max_age_days=14)
+    _pass(dbfile)
+    assert _state(dbfile)["old"][0] == "in_progress"
+
+
+def test_a_posting_decided_after_it_was_read_is_not_dropped(tmp_path):
+    conn = db.connect(_boot(tmp_path / "a.db"))
+    db.upsert_postings(conn, [make_posting("a"), make_posting("b")], now=run._now())
+    ids = [p["id"] for p in db.undecided_postings(conn)]
+    conn.execute("INSERT INTO overrides (job_posting_id,decision,actor,created_at) VALUES (?,'kept','web','x')", (ids[0],))
+    assert db.drop_postings(conn, ids) == 1
+    assert [r["id"] for r in conn.execute("SELECT id FROM job_postings")] == [ids[0]]
+    assert conn.execute("SELECT count(*) FROM overrides").fetchone()[0] == 1
+    conn.close()

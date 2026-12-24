@@ -32,7 +32,7 @@ from .providers import PROVIDERS, make_extractor
 from .requirements.errors import ModelResponseError, provider_failure_category
 from .schedule import (NO_WORK_FAILURES, UnusableStoredTime, _run_scheduler, first_fetch_owed,
                        interval_start, last_counted_start, next_pass_at, pass_due, pass_interval,
-                       requested_pass_waits)
+                       refetch_owed, requested_pass_waits)
 
 
 def capture_usage(*args, **kwargs):
@@ -210,12 +210,20 @@ def run_once(*, db_path, settings: settings_mod.Settings | None = None,
         def fetch_board(source, slug, name, **kw):
             return fetch_company(source, slug, name, browser=walled_by_browser, **kw)
 
+        if not db.judged_since(conn, prof.confirmed_at if prof else None):
+            gone = pipeline.run_rescope(
+                conn, title_filter=list(scope.title_include), title_exclude=list(scope.title_exclude),
+                max_age_days=scope.max_age_days, now=now)
+            if gone:
+                print(f"[fetch] dropped {gone} stored posting(s) the title and age filters refuse now")
+
         fetch_counts: dict = {}
         lists = pipeline.BoardLists()
         pipeline.run_fetch(conn, companies, list(scope.title_include), now=now,
                            fetch_fn=fetch_board, title_exclude=list(scope.title_exclude),
                            max_age_days=scope.max_age_days, candidate=gate_candidate,
-                           profile_version=version, counts=fetch_counts, lists=lists)
+                           profile_version=version, counts=fetch_counts, lists=lists,
+                           progress=lambda: record("fetch", fetch_counts))
         record("fetch", fetch_counts)
 
         # Discovery feeds: broad listing streams resolved back to boards. Runs
@@ -263,7 +271,7 @@ def run_once(*, db_path, settings: settings_mod.Settings | None = None,
             print(f"expired {gone} dead posting(s)")
 
         # The confirmation gate (#227): until the operator confirms the profile (the web
-        # setup checklist, after reading the intake summary), a pass fetches and applies the
+        # setup page, after reading what the filters let through), a pass fetches and applies the
         # scope only. No model stage is built or called; the postings stay in progress, and
         # the first confirmed pass evaluates them. The pass records what the current
         # requirements would cut among them (a dry run). The confirmation is the one
@@ -273,7 +281,7 @@ def run_once(*, db_path, settings: settings_mod.Settings | None = None,
             state = "no candidate profile is stored" if prof is None else \
                 "the candidate profile is not confirmed"
             print(f"[gate] {state}: no requirements stage or triage call this pass (set it up and "
-                  "confirm it in the web setup checklist)")
+                  "press Start judging on the web page Setup)")
             record("requirements", {"skipped": GATE_SKIPPED,
                               **pipeline.preview_gate(conn, now=now, candidate=candidate)})
             record("triage", {"skipped": GATE_SKIPPED})
@@ -289,12 +297,16 @@ def run_once(*, db_path, settings: settings_mod.Settings | None = None,
         # never the pass record.
         env = settings_mod.provider_env(provider, _read_secrets(conn))
         logins: dict[str, bool] = {}
+
+        def judging(tally) -> None:     # so that the web can show how far the stage is
+            record("triage", tally)
+
         try:
             if provider.backend == settings_mod.OPENROUTER_NATIVE:
                 triaged = _run_triage(
                     conn, prof, key=env.get("OPENROUTER_API_KEY", ""), limit=st.triage_limit, now=now,
                     max_usd=(Decimal("Infinity") if st.triage_spend_cap_usd is None
-                             else st.triage_spend_cap_usd))
+                             else st.triage_spend_cap_usd), progress=judging)
             else:
                 extract = _watch_login(make_extractor(
                     provider.backend, env=env, http=requests, model=provider.model,
@@ -302,7 +314,8 @@ def run_once(*, db_path, settings: settings_mod.Settings | None = None,
                 triaged = _run_triage_extract(
                     conn, prof, extract=extract, limit=st.triage_limit, now=now,
                     model=f"extract:{triage.EXTRACT_PROMPT_VERSION}:{provider.backend}:"
-                          f"{provider.model}:{provider.effort}:jd{triage.MAX_DESCRIPTION_CHARS}")
+                          f"{provider.model}:{provider.effort}:jd{triage.MAX_DESCRIPTION_CHARS}",
+                    progress=judging)
             record("triage", _waiting(conn, triaged))
         except Exception:
             _capture_quota(db_path, provider.backend, logins.get(provider.backend))
@@ -353,7 +366,8 @@ def _waiting(conn, tally: dict) -> dict:
     return {**tally, "waiting": db.count_waiting(conn)}
 
 
-def _run_triage(conn, prof, *, key: str, limit: int | None, max_usd: Decimal, now: str) -> dict:
+def _run_triage(conn, prof, *, key: str, limit: int | None, max_usd: Decimal, now: str,
+                progress=None) -> dict:
     """Wire the real OpenRouter transport into pipeline.run_triage. A missing key or an
     unreachable model endpoint skips the stage loudly; fetch and requirements already ran.
     Returns the stage tally for the pass record, or {"skipped": <closed reason>}."""
@@ -375,14 +389,15 @@ def _run_triage(conn, prof, *, key: str, limit: int | None, max_usd: Decimal, no
         return {"skipped": provider_failure_category(exc)}
     tally = pipeline.run_triage(
         conn, now=now, model=resolved, limit=limit, max_usd=max_usd, clock=_now,
-        profile_version=prof.version,
+        profile_version=prof.version, progress=progress,
         candidate=prof.requirements_candidate(),
         triage_fn=lambda posting: triage.judge(posting, inputs=inputs, post=client.post,
                                                resolved_model=resolved))
     return {**tally, "model": resolved}
 
 
-def _run_triage_extract(conn, prof, *, extract, limit: int | None, model: str, now: str) -> dict:
+def _run_triage_extract(conn, prof, *, extract, limit: int | None, model: str, now: str,
+                        progress=None) -> dict:
     """`extract`: the questions to a language model. `model` names the
     backend, model and effort and is recorded on each verdict (provenance, never compared).
     The seam reports no cost: the triage limit is the only cap (unset = none)."""
@@ -394,7 +409,7 @@ def _run_triage_extract(conn, prof, *, extract, limit: int | None, model: str, n
     print(f"[triage] backend {model} (no cost reported, the triage limit caps postings)")
     tally = pipeline.run_triage(
         conn, now=now, model=model, limit=limit, max_usd=Decimal("Infinity"), clock=_now,
-        profile_version=prof.version,
+        profile_version=prof.version, progress=progress,
         candidate=prof.requirements_candidate(),
         triage_fn=lambda posting: triage.judge_extract(posting, inputs=inputs, extract=extract))
     return {**tally, "model": model}
@@ -478,6 +493,9 @@ def _pass_config(scope, *, triage: dict | None, settings=None) -> dict:
             # on and this is false. None while browser sources are off (not checked).
             "playwright": playwright_available() if settings.browser_sources else None,
             "max_age_days": scope.max_age_days if scope is not None else None,
+            # With the age, what the fetch dropped by: the setup page and `refetch_owed` compare them.
+            "title_include": list(scope.title_include) if scope is not None else None,
+            "title_exclude": list(scope.title_exclude) if scope is not None else None,
             # The pass interval: the web judges an overlong `running` row against it.
             "schedule_hours": settings.pass_interval_hours,
             "container": in_container(),
@@ -715,17 +733,18 @@ def main(argv=None) -> None:
         # Under the pass lock: the trigger the pass runs with, or False for none. A pass due
         # anyway (a tick that misfired, the launch) is the scheduled one, early: no trigger, so the
         # next tick does not run a second one. Refused for REPEAT_WAIT_S after the last pass
-        # started, unless one is due or that one failed before any work. A stored time that cannot
+        # started, unless one is due, setup owes a new fetch, or that one failed before any work. A stored time that cannot
         # be used is logged and the requests are left with no outcome: the web says to read this log.
         hours, state = schedule()
         conn = db.connect(args.db)
         try:
             newest = db.newest_pass(conn)
+            refetch = refetch_owed(conn)
         finally:
             conn.close()
         try:
             due, why = pass_due(_clock(), hours, **state)
-            wait = requested_pass_waits(_clock(), newest=newest and tuple(newest), due=due)
+            wait = requested_pass_waits(_clock(), newest=newest and tuple(newest), due=due or refetch)
         except UnusableStoredTime as exc:
             logging.error("no requested pass: %s", exc)
             return False

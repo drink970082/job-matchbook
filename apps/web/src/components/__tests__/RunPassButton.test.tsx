@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
-import { RunNow, RunPassButton, RunProvider } from '@/components/RunPassButton'
+import { RunNow, RunPassButton, RunProvider, useRun } from '@/components/RunPassButton'
 import { toast } from 'sonner'
 import { getRunState, requestPass, type RunState } from '@/lib/pass-request-actions'
 
@@ -90,6 +90,19 @@ test('the page opened after Run now takes over the wait for the answer', async (
     expect(screen.getByRole('button', { name: 'Asking' })).toBeDisabled()
     jest.mocked(getRunState).mockResolvedValue({ ...idle, request: 'no_answer' })
     await act(async () => { await jest.advanceTimersByTimeAsync(2000) })
+    expect(toast).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole('button', { name: /Run now/ })).toBeEnabled()
+})
+
+test('a run asked for while the answer about another is awaited is asked for, and its answer is the one shown (#603)', async () => {
+    const Ask = () => { const { run } = useRun(); return <button onClick={run}>ask</button> }
+    jest.mocked(requestPass).mockResolvedValueOnce({ id: 1 }).mockResolvedValueOnce({ id: 2 })
+    jest.mocked(getRunState).mockImplementation(async (id) => ({ ...idle, request: id === 2 ? 'started' : 'asked' }))
+    render(<RunProvider initial={idle}><Ask /><RunNow /></RunProvider>)
+    await act(async () => { fireEvent.click(screen.getByText('ask')) })
+    await act(async () => { fireEvent.click(screen.getByText('ask')) })
+    expect(requestPass).toHaveBeenCalledTimes(2)
+    await act(async () => { await jest.advanceTimersByTimeAsync(2500) })
     expect(toast).toHaveBeenCalledTimes(1)
     expect(screen.getByRole('button', { name: /Run now/ })).toBeEnabled()
 })

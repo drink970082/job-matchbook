@@ -16,7 +16,7 @@ describes the deployment topology.
 | Configured public job sources/network access | Discovery |
 | One AI provider (Settings, AI provider): an OpenRouter key, a subscription CLI, an API key or Ollama | Confirming the profile, and every run after it. Fetching needs none |
 | Target roles in the candidate profile | Triage (keep or cut); without it, postings that passed the requirements stage wait in progress |
-| An MCP client that speaks streamable HTTP (Claude Code, Codex, or ChatGPT via a tunnel; Claude Desktop through `npx mcp-remote`, which needs Node; claude.ai through a public URL) | An AI assistant reading local ATS data |
+| An MCP client that speaks streamable HTTP (Claude Code, Codex, Antigravity CLI; Claude Desktop through `npx mcp-remote`, which needs Node; claude.ai, ChatGPT and the Gemini app through a public URL) | An AI assistant reading local ATS data |
 | A tunnel with a stable hostname on port 443 (Tailscale Funnel, for example) | claude.ai and other clients that call from their vendor's cloud |
 | A client key, made in Settings, AI client | MCP, and the loopback `POST /api/v1/watchlist` for the onboard-board script, which needs a read-and-write key (both off without a key) |
 
@@ -89,23 +89,20 @@ port. The container names are fixed, so one host runs one install.
 The worker starts a run at launch; on a new install it has no board to fetch yet
 (`docker compose logs worker`).
 
-Open `http://127.0.0.1:3000` and work through the setup checklist:
+Open `http://127.0.0.1:3000`: it opens Setup, which shows one step at a time.
 
-1. **Candidate profile** (Settings): the title filters, the maximum posting age, at least
-   one requirement, and at least one target role for triage. Put all other work you would
+1. **Your profile**: give the text shown to your AI client, or fill it in by hand in Settings: at
+   least one requirement, and at least one target role for triage. Put all other work you would
    accept in "Open to": triage can cut work that is in neither list.
-2. **A board** (Companies): paste a careers URL, such as `https://boards.greenhouse.io/acme`.
+2. **Companies**: paste a careers URL, such as `https://boards.greenhouse.io/acme`.
    The worker reads the board's list once, which takes seconds, and the board is added if it lists
    postings. If not, or if no worker daemon answers within 40 seconds, the page says why;
    "Add anyway" adds it all the same.
-3. **The first fetch**: comes at the next hourly tick once a board is set (or press "Run
-   now" in the checklist). It fetches and applies your filters; no model reads a posting
-   before you confirm, so it needs no provider.
-4. **AI provider** (Settings): see the providers below; a provider that needs a key asks
-   for it under Keys. You cannot confirm without one.
-5. **Confirm**: the checklist shows what your profile let through. Confirm it, and the
-   daemon evaluates the waiting postings at the next hourly tick, or at once with "Run now"
-   (in the menu of every page).
+3. **AI provider**: see the providers below; a provider that needs a key asks for it under Keys.
+4. **First fetch**: starts when you leave step 3. It applies your title filters and no model reads a
+   posting. The page then says how many postings fit at 14, 30 and 60 days.
+5. **Your first postings**: "Start judging" confirms the profile and starts a run at once. The page
+   shows it, then what is left for you, or why nothing is.
 
 After that the daemon starts a run every interval (Settings, Fetching), counted from the hour
 the last run started in, on the provider set under Settings, AI provider.
@@ -290,11 +287,11 @@ the key: connect it only to a client or workspace you trust, and it exposes what
 tools return to that chat. MCP has no stdio server; a client that cannot speak HTTP needs
 a bridge (Claude Desktop below).
 
-**1. Create a key.** In the web app, Settings, AI client: give the key a name,
-choose "Read and write" or "Read only", and press "Create key". The key is shown once, already
-inside the text of each client below; a lost key is replaced by a new one. The list under it shows
-each key's last use and revokes one: it fails from its next request. The step "Connect an AI
-client" in the setup checklist ticks once a client has connected.
+**1. Choose your client.** In the web app, Settings, AI client (or the first step of Setup), choose the
+client you use. One on this computer gets its command or config from one button, with a new key
+already in it, read-only if you ask for that; the page says when the client has connected. The key is
+shown once; a lost one is replaced by a new one. "Connected" lists each key and sign-in with its last
+use and revokes it: it fails from its next request.
 
 A key is created only from a page opened at `localhost` or a loopback address. If you open the web by
 another address of your own, such as a private mesh name (`WEB_BIND`), name it in `WEB_HOSTS` in the
@@ -313,30 +310,26 @@ file, for the web's `/api/v1/watchlist` (`ATS_API_URL` overrides its address, de
 (umask 077; mkdir -p ~/.config/ats-mcp; cat > ~/.config/ats-mcp/api-key)   # paste the key, Enter, Ctrl-D
 ```
 
-**2. Connect a client.** The same section has the commands
-below, a Claude Desktop config, and texts to give your client (set me up, fill in my
-profile from my resumes, log an application, update statuses from my email, catch up from older email), each with a Copy button. They are the files in
-[`apps/web/templates/mcp/`](../apps/web/templates/mcp/).
+**2. The same by hand.** These are the texts the page fills in, from
+[`apps/web/templates/mcp/`](../apps/web/templates/mcp/), where the texts to give your client are too
+(set me up, fill in my profile from my resumes, log an application, update statuses from my email,
+catch up from older email).
 
-Claude Code, Codex CLI or Gemini CLI on the same machine, with your key for `<key>`:
+Claude Code, Codex CLI or Antigravity CLI on the same machine, with your key for `<key>`:
 
 ```bash
 claude mcp add --scope user --transport http ats http://127.0.0.1:3001/mcp \
   --header "Authorization: Bearer <key>"
 export ATS_MCP_KEY="<key>"   # where codex runs, e.g. your shell profile
 codex mcp add ats --url http://127.0.0.1:3001/mcp --bearer-token-env-var ATS_MCP_KEY
-gemini mcp add --scope user --transport http \
-  --header "Authorization: Bearer <key>" ats http://127.0.0.1:3001/mcp
+agy mcp add --type http -H "Authorization: Bearer <key>" ats http://127.0.0.1:3001/mcp
 ```
 
 Your shell history can keep a command with the key in it.
 `--scope user` registers the server for every directory. Claude Code stores the header,
 key included, in plain text in `~/.claude.json`; Codex reads the key from the
-environment at start and stores only the variable's name. [Gemini CLI](https://geminicli.com/docs/tools/mcp-server/)
-stores the header, key included, in plain text in `~/.gemini/settings.json`, and
-with its folder trust on it uses MCP servers [only in a trusted folder](https://geminicli.com/docs/cli/trusted-folders/). Since June 18, 2026
-Google serves it only to
-[paid API keys and Gemini Code Assist Standard and Enterprise licenses](https://developers.googleblog.com/en/an-important-update-transitioning-gemini-cli-to-antigravity-cli/).
+environment at start and stores only the variable's name. [Antigravity CLI](https://antigravity.google/docs/mcp)
+keeps the header, key included, in `~/.gemini/config/mcp_config.json`.
 
 Claude Desktop starts only stdio servers from `claude_desktop_config.json`, so its
 template runs the `mcp-remote` bridge, pinned to a release (0.1.49), through `npx` (Node
@@ -357,7 +350,7 @@ runtime API key and Tunnels Read + Use access), then initialize a dedicated prof
 whose target is the MCP URL, without putting the runtime key in shell history. The tunnel
 sends the `Authorization` header from a file that holds `Bearer <key>`: with the
 read-write key ChatGPT gets the write tools, with the read key only the read tools.
-As [`chatgpt.txt`](../apps/web/templates/mcp/chatgpt.txt) shows:
+With a key made for "Another client":
 
 ```bash
 (umask 077; mkdir -p ~/.config/ats-mcp; printf 'Bearer %s' '<key>' > ~/.config/ats-mcp/auth-header)
@@ -418,8 +411,8 @@ Funnel relays the encrypted connection.
    app's. The MCP port answers the prefix only while Settings names the public URL
    (below).
 
-3. **Save the public URL** in Settings, AI client, "Public URL, for hosted
-   clients": `https://box.example.ts.net`, or `https://box.example.ts.net/ats` in the second
+3. **Save the public URL** in Settings, AI client: choose claude.ai, ChatGPT or the Gemini app, and give
+   it under "Public URL": `https://box.example.ts.net`, or `https://box.example.ts.net/ats` in the second
    form. Saving checks it at once, route by route, and says what answered: a route that
    another app answers, or that answers nothing, is named. The check runs from this machine,
    where a `ts.net` name can resolve inside your tailnet, so "ok" proves that the routes
@@ -431,7 +424,7 @@ Funnel relays the encrypted connection.
    Changing it later breaks every connector made with the old one. Clearing or changing it
    revokes nothing: a grant is only inactive while the public URL differs from the one it was
    approved for, and works again if that URL comes back. To cut a client off, revoke it under
-   "Connected clients".
+   "Connected".
 
 **claude.ai, ChatGPT and the Gemini app with a connect code.** These sign in with OAuth: no
 key leaves your machine, and each connection is a grant you can revoke on its own. With the
@@ -441,7 +434,7 @@ public URL saved:
    custom connector"; ChatGPT: a custom app or connector; the Gemini app: a custom app) with
    the server URL, the public URL followed by `/mcp`, and no client ID or secret. It opens a
    Job Matchbook sign-in page, on any device.
-2. On your computer, in Settings, "Connect a hosted AI client", click **Make a connect
+2. On your computer, in Settings, AI client, choose the same client and click **Make a connect
    code**. The code works once, for 10 minutes; making another replaces it.
 3. On the sign-in page, check the address it names ("Sign-in goes back to: claude.ai", or
    `chatgpt.com`, or a `googleusercontent.com` host), choose read only or read and write,
@@ -449,11 +442,11 @@ public URL saved:
    minute ago: someone who sends you a sign-in page started it from their account, and
    approving it connects them.
 
-The client then appears under "Connected clients" with the host its sign-in returned to;
+The client then appears under "Connected" with the host its sign-in returned to;
 revoke it there. It signs in again on its own every hour, without the code; a grant unused for
 90 days stops working. claude.ai, Claude Code, ChatGPT, Codex and Antigravity (App, CLI and IDE)
 name themselves by a client metadata document their vendor publishes, which Job Matchbook reads
-from the vendor at sign-in and keeps for a day; the Gemini app, Gemini CLI and Antigravity's
+from the vendor at sign-in and keeps for a day; the Gemini app and Antigravity's
 Remote Agents register instead. Sign-in accepts only these vendors' addresses and documents and
 clients on your own computer (`localhost`); another client cannot register. Signed in and
 refreshed (2026-12-22): claude.ai and ChatGPT by their vendor's document, on a path-prefix and on
@@ -465,14 +458,12 @@ a key.
 
 **claude.ai with a key.** In claude.ai, Customize, Connectors, Add, "Add custom connector":
 the server URL is the public URL followed by `/mcp`, the sign-in "No sign-in", and a request
-header `authorization` whose value is `Bearer ` and the key, as
-[`claude-ai.txt`](../apps/web/templates/mcp/claude-ai.txt) shows. Make a key for this
-connector alone, and read-only if it needs no writes: Anthropic stores it, and anyone who
+header `authorization` whose value is `Bearer ` and the key. Make a key for this
+connector alone ("Another client"), and read-only if it needs no writes: Anthropic stores it, and anyone who
 has it reaches MCP from anywhere until you revoke it in Settings. Prefer the connect code
 above: a grant is limited to one client, refreshed hourly, and revoked alone. Once the port is public,
 every key is accepted from the internet, the two `ATS_API_KEY_` lines of `.env` included:
-make those long random values (`openssl rand -base64 32`), or remove them. A key made in
-Settings comes with this text filled in, the public URL included once it is saved.
+make those long random values (`openssl rand -base64 32`), or remove them.
 
 **3. Verify.** Ask the assistant to call `get_ats_overview`, then `get_job` on a posting
 and read its description to the last chunk with `get_job_description`. A connection

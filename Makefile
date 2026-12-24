@@ -102,7 +102,7 @@ up: ## Install and start from this checkout: a new checkout gets a .env (web + w
 	HOST_UID=$$(id -u) HOST_GID=$$(id -g) docker compose up --build -d
 	$(MAKE) health
 	@port=$$(sed -n 's/^WEB_PUBLISH_PORT=//p' .env 2>/dev/null | tail -1); \
-		echo "open http://127.0.0.1:$${port:-3000} and follow the setup checklist"
+		echo "open http://127.0.0.1:$${port:-3000} and follow Setup"
 
 health: ## Wait for ats-web + ats-autoheal to report healthy (polls; treats a missing healthcheck as failure)
 	@# Polls, because one `docker inspect` after a fixed sleep reads `starting`. ats-web has

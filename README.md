@@ -66,8 +66,8 @@ make up
 ```
 
 It writes `.env`, creates `db/`, builds and starts everything, and waits until the web is healthy.
-Then open http://127.0.0.1:3000 and follow the checklist: your profile, one company board, the first
-run, a model provider, confirm. Nothing is sent to a model before you confirm.
+Then open http://127.0.0.1:3000 and follow Setup: your profile, the companies, a model provider,
+the first fetch, start judging. Nothing is sent to a model before you press Start judging.
 
 - Port taken? Set `WEB_PUBLISH_PORT` or `MCP_PUBLISH_PORT` in `.env`, then `make up`.
 - No `make`? Three commands instead: [SETUP](docs/SETUP.md#docker-install-default).
@@ -75,7 +75,7 @@ run, a model provider, confirm. Nothing is sent to a model before you confirm.
 
 ## Connect your AI client (MCP)
 
-In Settings, AI client, create a key and copy the command. For Claude Code:
+In Settings, AI client, choose the client you use: one button gives you its command, key included. For Claude Code:
 
 ```bash
 claude mcp add --scope user --transport http ats http://127.0.0.1:3001/mcp \
@@ -93,13 +93,12 @@ boards, and undoes cuts.
 
 | Client | How it connects |
 |---|---|
-| Claude Code, Codex, Gemini CLI | One command, on the same machine |
+| Claude Code, Codex, Antigravity CLI | One command, on the same machine |
 | Claude Desktop | A small bridge (`mcp-remote`) |
-| claude.ai | Your own public HTTPS address that forwards to the MCP port, and the key |
-| ChatGPT | OpenAI's MCP tunnel |
+| claude.ai, ChatGPT, the Gemini app | Your own public HTTPS address that forwards to the MCP port, and a one-time code |
 
-Steps for each: [SETUP](docs/SETUP.md#path-d--ai-assistant-access-mcp). Still done in the web: creating
-the key, choosing the model provider, and confirming your profile once.
+Steps for each: [SETUP](docs/SETUP.md#path-d--ai-assistant-access-mcp). Still done in the web: connecting
+the client, choosing the model provider, and confirming your profile once.
 
 ## What leaves your machine
 

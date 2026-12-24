@@ -29,7 +29,7 @@ export async function storedKeyScope(key: string): Promise<KeyScope | 'none' | n
 }
 
 // The `app_settings` key of the time of the first authorized MCP request, whichever key it sent:
-// it ticks "Connect an AI client" in the setup checklist.
+// get_setup_status reads it as the step `aiClient`.
 export const AI_CLIENT_CONNECTED = 'ai_client_connected_at'
 
 export async function noteAiClient(): Promise<void> {

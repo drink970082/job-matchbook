@@ -79,8 +79,8 @@ const WRITE_NOTE =
     "page's full text; cut_reason only if they do not want it. " +
     "'Restore that one' (a posting triage or a requirement cut) -> get_job to " +
     "confirm, then override_job(N, 'kept'); 'clear' returns to the stored verdict. " +
-    'Onboarding by conversation -> get_setup_status, then get_candidate_profile and ' +
-    'set_candidate_profile with what the operator states, and add_source per company. ' +
+    'Onboarding by conversation -> get_setup_status, then get_candidate_profile, ask for a resume to ' +
+    'draft from, and set_candidate_profile with what the operator states, and add_source per company. ' +
     "Workflows: 'I applied to job N' -> get_job(N), then list_applications search on its company: " +
     'if one has the same company and title, say so and stop, unless it is for another posting or ' +
     'has no posting; other titles are not duplicates. Then mark_job_applied(N, date) (date ' +
@@ -382,13 +382,17 @@ function addReadTools(server: McpServer, writes: boolean) {
 
     server.registerTool('get_setup_status', {
         description: 'What this install still needs before the worker evaluates postings for the operator ' +
-            '(`steps`, `complete`). Until the operator confirms the profile in the web setup ' +
-            'checklist no triage call runs; `intake` is what to walk them through ' +
+            '(`steps`, `complete`). Until the operator confirms the profile on the web page ' +
+            'Setup (Start judging) no triage call runs; `intake` is what to walk them through ' +
             'first: the intake funnel, whose latest_pass has the drops by title and age, and in_progress, ' +
             'every posting let through so far; `wouldCut` what the current profile would cut. `profileVersion` is ' +
             'the stored version the steps were read from (null until one is set). No MCP tool confirms.',
         annotations: READ_ONLY,
-    }, () => run(async () => getSetupStatus()))
+    }, () => run(async () => {
+        // `open` is the web's own: whether Setup is in its menu.
+        const { open: _, ...status } = await getSetupStatus()
+        return status
+    }))
 
     server.registerTool('get_candidate_profile', {
         description: 'The one candidate profile every stage reads: scope (title_include, ' +

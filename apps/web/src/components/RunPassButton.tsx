@@ -41,13 +41,13 @@ function Said({ state }: { state: RunState }) {
 
 interface Run { state: RunState | null; busy: boolean; run: () => Promise<void> }
 const Context = createContext<Run | null>(null)
-const useRun = () => {
+export const useRun = () => {
     const shared = useContext(Context)
     if (!shared) throw new Error('useRun needs a RunProvider (AppShell)')
     return shared
 }
 
-// "Run now" (#551), shared by the sidebar, Runs and the setup checklist. The worker decides: it runs
+// "Run now" (#551), shared by the sidebar, Runs and Setup. The worker decides: it runs
 // one at a time, and none within 15 minutes of the last start unless one is due anyway.
 // The request still waiting for its answer. Each page has its own provider, so it is kept here: the
 // next page takes the wait over.
@@ -64,16 +64,18 @@ export function RunProvider({ initial, children }: { initial: RunState | null; c
     const follow = async (over: () => boolean) => {
         const asked = waiting
         if (!asked) return
+        // A newer request (Start judging, while the first run's answer is awaited) takes the wait over.
+        const left = () => over() || waiting !== asked
         setBusy(true)
         setState((s) => s && { ...s, request: 'asked' })
         let last: RunState | null = null
-        while (!over() && Date.now() < asked.until) {
+        while (!left() && Date.now() < asked.until) {
             await new Promise((r) => setTimeout(r, ASK_POLL_MS))
-            if (over()) return
+            if (left()) return
             last = await read(asked.id).catch(() => null)
             if (last && last.request !== 'asked') break
         }
-        if (over()) return
+        if (left()) return
         waiting = null
         setBusy(false)
         if (last?.request && last.request !== 'asked') toast(<span><Said state={last} /></span>)
@@ -123,7 +125,7 @@ export function RunNow() {
     )
 }
 
-// On Runs and in the setup checklist: the same button with what it spends and what it answered.
+// On Runs and in Setup: the same button with what it spends and what it answered.
 export function RunPassButton() {
     const { state, busy, run } = useRun()
     const mounted = useNow() !== null // a clock time is the browser's zone, never the server's

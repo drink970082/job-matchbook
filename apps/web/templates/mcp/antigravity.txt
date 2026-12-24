@@ -1,0 +1,6 @@
+# Antigravity CLI: run once in a terminal. The web app serves MCP at http://127.0.0.1:3001/mcp
+# (streamable HTTP, loopback only). The key is one made in Settings, AI client, or
+# the value of an ATS_API_KEY_ line in the .env beside docker-compose.yml.
+# Antigravity keeps the header, key included, in ~/.gemini/config/mcp_config.json, and your
+# shell history can keep this command.
+agy mcp add --type http -H "Authorization: Bearer <key>" ats http://127.0.0.1:3001/mcp

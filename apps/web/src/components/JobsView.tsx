@@ -34,6 +34,7 @@ const where = (state: PostingState | null) => (state ? WHERE[state] : 'it is und
 let onScreen: ((id: number, decided: boolean) => Promise<void>) | null = null
 
 interface JobsViewProps {
+    initialState?: PostingState
     initialJobPostings: InventoryPosting[]
     totalJobPostings: number
     categoryOptions: string[]
@@ -41,17 +42,17 @@ interface JobsViewProps {
 
 // The /jobs page: the postings table over one state at a time, JD modal and the
 // Mark-applied flow.
-export function JobsView({ initialJobPostings, totalJobPostings, categoryOptions }: JobsViewProps) {
+export function JobsView({ initialState, initialJobPostings, totalJobPostings, categoryOptions }: JobsViewProps) {
     const [jobPostings, setJobPostings] = useState(initialJobPostings)
     const [totalJobs, setTotalJobs] = useState(totalJobPostings)
     const [jobsLoading, setJobsLoading] = useState(false)
     const [jobsError, setJobsError] = useState(false)
-    const [jobFilters, setJobFilters] = useState<JobTableFilters>(DEFAULT_JOB_FILTERS)
+    const [jobFilters, setJobFilters] = useState<JobTableFilters>(initialState ? { ...DEFAULT_JOB_FILTERS, state: initialState } : DEFAULT_JOB_FILTERS)
     const [jobPage, setJobPage] = useState(0)
     const [selectedJob, setSelectedJob] = useState<InventoryPosting | null>(null)
     const [applyJob, setApplyJob] = useState<InventoryPosting | null>(null)
     const jobRequestVersion = useRef(0)
-    const jobViewRef = useRef({ filters: DEFAULT_JOB_FILTERS, page: 0 })
+    const jobViewRef = useRef({ filters: jobFilters, page: 0 })
 
     // The newest call wins: it clears the rows at once, also while it waits for the typing to
     // end, and an older call neither sends its request nor shows its answer.

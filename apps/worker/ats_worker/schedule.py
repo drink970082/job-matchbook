@@ -11,7 +11,7 @@ import logging
 from datetime import datetime, timedelta, tzinfo
 
 from . import config as config_mod
-from . import db
+from . import db, profile
 from . import settings as settings_mod
 
 # A pass that fails one of these stops before any fetch or provider call.
@@ -72,6 +72,25 @@ def first_fetch_owed(conn) -> bool:
     unfetched = db.unfetched_boards(conn, added_since=last_counted_start(conn) or "")
     return bool(unfetched) and any(
         (c["source"], c["slug"]) in unfetched for c in db.get_watchlist(conn))
+
+
+def refetch_owed(conn) -> bool:
+    """During setup, the figures the setup page shows are of a fetch made under other title
+    words, or without a board added since (the web's `stale`, setup-actions.ts). A pass before the
+    confirmation calls no model, so one that is asked for then does not wait."""
+    try:
+        prof = profile.load(conn)
+    except profile.ProfileError:
+        return False        # the pass itself says so
+    if prof is None or prof.confirmed_at is not None:
+        return False
+    last = db.newest_ok_config(conn)
+    if not last:
+        return False
+    unfetched = db.unfetched_boards(conn, added_since="")
+    words = (last.get("title_include"), last.get("title_exclude"))
+    return (None not in words and words != (list(prof.title_include), list(prof.title_exclude))
+            or any((c["source"], c["slug"]) in unfetched for c in db.get_watchlist(conn)))
 
 
 def interval_start(conn) -> str | None:
@@ -143,8 +162,9 @@ REPEAT_WAIT_S = 15 * 60
 def requested_pass_waits(now: float, *, newest: tuple[str, str, str | None] | None,
                          due: bool) -> bool:
     """Whether a requested pass is refused: the newest pass (`started_at`, `status`,
-    `error_category`) started under `REPEAT_WAIT_S` ago. Never when a pass is due anyway, or the
-    newest one failed before any work. A start that does not parse raises."""
+    `error_category`) started under `REPEAT_WAIT_S` ago. Never when a pass is due anyway or setup
+    owes a new fetch (`refetch_owed`), or the newest one failed before any work. A start that
+    does not parse raises."""
     if due or newest is None or (newest[1] == "failed" and newest[2] in NO_WORK_FAILURES):
         return False
     return now - _epoch(newest[0]) < REPEAT_WAIT_S
