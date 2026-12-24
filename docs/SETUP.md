@@ -253,8 +253,7 @@ degree and years, and sponsorship, citizenship, clearance and salary where the p
 each only when you set it, and how the work fits your preferences. The provider receives the posting, your
 preferences, education and experience. Which requirements you set shows in which questions are asked;
 their values are compared on your machine and not sent, except your highest degree.
-One main duty in "Not interested" can be enough for a cut, even if the rest of the
-posting matches. Work in neither "Target roles" nor "Open to" can be cut too, so list every kind
+A posting that is mostly work in "Not interested" is cut. Work in neither "Target roles" nor "Open to" can be cut too, so list every kind
 of work you would accept. Without a target role triage does not run, and the postings wait in
 progress. A verdict is final: a later change of provider re-evaluates nothing.
 
@@ -312,8 +311,8 @@ file, for the web's `/api/v1/watchlist` (`ATS_API_URL` overrides its address, de
 
 **2. The same by hand.** These are the texts the page fills in, from
 [`apps/web/templates/mcp/`](../apps/web/templates/mcp/), where the texts to give your client are too
-(set me up, fill in my profile from my resumes, log an application, update statuses from my email,
-catch up from older email).
+(set me up, suggest companies, log an application, update statuses from my email, catch up from older
+email).
 
 Claude Code, Codex CLI or Antigravity CLI on the same machine, with your key for `<key>`:
 

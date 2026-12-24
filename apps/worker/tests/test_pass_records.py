@@ -766,6 +766,16 @@ def test_titled_within_counts_each_listing_once_whatever_the_age_limit(tmp_path)
             assert counts["dropped_title_examples"] == ["Chef"]
 
 
+def test_the_dropped_title_examples_put_first_what_an_exclude_word_dropped(tmp_path):
+    titles = [f"Chef {n}" for n in range(6)] + ["Staff Engineer", "Engineer"]
+    conn = db.connect(bootstrap_db(tmp_path / "a.db"))
+    counts: dict = {}
+    pipeline.run_fetch(conn, [{"source": "greenhouse", "slug": "a", "name": "A"}], ["engineer"], now=NOW,
+                       title_exclude=["staff"], counts=counts,
+                       fetch_fn=lambda *a, **_: [make_posting(t, job_title=t) for t in titles])
+    assert counts["dropped_title_examples"] == ["Staff Engineer", "Chef 0", "Chef 1", "Chef 2", "Chef 3"]
+
+
 def test_run_fetch_reports_after_each_board_and_a_failed_one_leaves_nothing_behind(tmp_path):
     conn = db.connect(bootstrap_db(tmp_path / "a.db"))
     counts: dict = {}

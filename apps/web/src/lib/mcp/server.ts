@@ -11,7 +11,8 @@ import { getApplication, getApplicationHistory, getApplications } from '@/lib/ap
 import { getLinkSuggestions } from '@/lib/link-actions'
 import { getCandidateProfile } from '@/lib/profile-actions'
 import { locationsToReplace } from '@/lib/candidate-profile'
-import { getSetupStatus } from '@/lib/setup-actions'
+import { getSetupFlow, getSetupStatus } from '@/lib/setup-actions'
+import { firstFetch, nextStep } from '@/lib/setup-next'
 import { getWatchlist } from '@/lib/watchlist-actions'
 import { getActivityStatus } from '@/lib/activity-actions'
 import { describePass, loginProblem } from '@/lib/pass-record'
@@ -382,16 +383,18 @@ function addReadTools(server: McpServer, writes: boolean) {
 
     server.registerTool('get_setup_status', {
         description: 'What this install still needs before the worker evaluates postings for the operator ' +
-            '(`steps`, `complete`). Until the operator confirms the profile on the web page ' +
+            '(`steps`, `complete`). `next_step` is the one thing to do or say next, null when nothing is left. Until the operator confirms the profile on the web page ' +
             'Setup (Start judging) no triage call runs; `intake` is what to walk them through ' +
             'first: the intake funnel, whose latest_pass has the drops by title and age, and in_progress, ' +
-            'every posting let through so far; `wouldCut` what the current profile would cut. `profileVersion` is ' +
+            'every posting let through so far; `wouldCut` what the current profile would cut; ' +
+            '`first_fetch` how many postings fit the title words at each age limit in days, before the requirements cut any (0: any age; null: not known before another fetch), how many the ' +
+            'title words dropped, with at most five of their titles, those an exclude word dropped first (`outdated`: the title words or the companies changed since). `profileVersion` is ' +
             'the stored version the steps were read from (null until one is set). No MCP tool confirms.',
         annotations: READ_ONLY,
     }, () => run(async () => {
         // `open` is the web's own: whether Setup is in its menu.
-        const { open: _, ...status } = await getSetupStatus()
-        return status
+        const [{ open, ...status }, flow] = await Promise.all([getSetupStatus(), getSetupFlow()])
+        return { next_step: nextStep(flow, open, writes), ...status, first_fetch: firstFetch(flow) }
     }))
 
     server.registerTool('get_candidate_profile', {

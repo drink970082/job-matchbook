@@ -66,7 +66,7 @@ test('the first step of Setup connects a client: choose it, and copy one command
     await section.getByRole('button', { name: 'claude.ai' }).click()
     await expect(section.getByRole('list', { name: 'Get a public URL' })).toBeVisible()
     await section.getByText('More texts to give your client').click()
-    await expect(section.getByText('Help me fill in my Job Matchbook candidate profile.')).toBeVisible()
+    await expect(section.getByText('Suggest companies for Job Matchbook to watch')).toBeVisible()
 })
 
 test('on a phone the menu shows every page and Run now, none over another', async ({ page }) => {

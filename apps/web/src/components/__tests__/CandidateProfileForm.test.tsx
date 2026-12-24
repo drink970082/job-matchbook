@@ -138,12 +138,12 @@ describe('CandidateProfileForm', () => {
         await sent({ open_to: ['Data platform', 'Search'] })
     })
 
-    it('the form says that work left out of both lists, or one main duty in Not interested, can be cut', async () => {
+    it('the form says that work left out of both lists, or that is mostly in Not interested, can be cut', async () => {
         render(<CandidateProfileForm />, { wrapper: ShownProfileProvider })
         await screen.findByLabelText('Open to')
         expect(screen.getByText(/What a job is mostly about decides, not its title/)).toBeInTheDocument()
         expect(screen.getByText('Other work you would accept. Work in neither list can be cut.')).toBeInTheDocument()
-        expect(screen.getByText('One main duty in this list can be enough for a cut, even if the rest matches.')).toBeInTheDocument()
+        expect(screen.getByText('A posting that is mostly such work is cut.')).toBeInTheDocument()
     })
 
     it('education and experience are labelled groups', async () => {

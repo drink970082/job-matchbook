@@ -58,6 +58,7 @@ function checkPair(app: { company_name: string; job_title: string; application_u
         'Ask the operator whether this is the right pair; if it is, call again with other_company=true.')
 }
 const NOT_CONFIRMED = 'Nothing is judged until the operator confirms the profile in the web.'
+const RUN_NOW = 'The operator can start a run sooner with Run now, in the web; no tool can. Once setup is done, that works from 15 minutes after the last run started.'
 const DELETE_IN_WEB = 'No tool deletes an application: the operator can, on the web Applications page.'
 const UNLINK_IN_WEB = 'No tool unlinks them: the operator can, on the web Applications page.'
 
@@ -253,8 +254,11 @@ export function addWriteTools(server: McpServer) {
         // Strict: a field that is gone or misspelled is refused by name, not dropped beside the others.
         inputSchema: z.strictObject({
             title_include: words(100, 100).optional().describe('Keep a posting only if its title contains ' +
-                'one of these (case-insensitive); [] keeps every title. Applies to postings fetched from now on.'),
-            title_exclude: words(100, 100).optional().describe('Drop a posting whose title has one of these words.'),
+                'one of these, in any case and also inside another word: "engineer" finds "Engineering", "ai" also finds "retail". ' +
+                '[] keeps every title. A title it drops is never stored or shown.'),
+            title_exclude: words(100, 100).optional().describe('Drop a posting whose title has one of these as a ' +
+                'whole word: "intern" does not find "internship", "staff" also drops "Member of Technical Staff". A title it ' +
+                'drops is never stored or shown: name to the operator the titles they may want that an entry would drop.'),
             max_age_days: z.number().int().min(0).max(3650).optional().describe('Drop postings older than this at fetch; 0 = off.'),
             locations: words(50, 100).optional().describe("Where the operator can work, e.g. ['USA', 'Massachusetts', " +
                 "'remote']. Each entry is a country (its name, ISO code or a common alias such as 'UK'), a region of " +
@@ -287,8 +291,8 @@ export function addWriteTools(server: McpServer) {
                 'least one: with none it does not run, and postings wait in progress.'),
             open_to: words(30, 200).optional().describe('Other work the operator would accept. Triage can cut a ' +
                 'posting whose main work is in neither target_roles nor open_to, so ask for every kind they would take.'),
-            not_interested: words(30, 200).optional().describe('Work the operator does not want. One main duty ' +
-                'in this list can be enough for triage to cut a posting, even if the rest matches.'),
+            not_interested: words(30, 200).optional().describe('Work the operator does not want. Triage cuts a ' +
+                'posting when most of its work is in this list.'),
         }),
         annotations: WRITE,
     }, (a) => write(async () => {
@@ -302,7 +306,7 @@ export function addWriteTools(server: McpServer) {
         const gone = previous && changed.includes('locations') ? locationsToReplace(before!.locations as string[]) : []
         return { candidate_profile: profile, previous,
             summary: profile.unchanged ? 'Nothing changed: the profile already says this.'
-                : `Saved the profile (${changed.join(', ')}). It applies from the next run; postings already kept or cut stay as they are.` +
+                : `Saved the profile (${changed.join(', ')}). It applies from the next run; postings already kept or cut stay as they are. ${RUN_NOW}` +
                     (profile.confirmed_at ? '' : ` ${NOT_CONFIRMED}`),
             undo: previous ? 'set_candidate_profile with the values in `previous`' + (gone.length
                 ? `, except the locations ${gone.map(quoted).join(', ')}, which are no longer accepted: ask for the state or country` : '')
@@ -377,7 +381,7 @@ export function addWriteTools(server: McpServer) {
         }
         const added = data(await addToWatchlist(ask, 'mcp'))
         return { source: sourceView(added), undo: `remove_source(${added.id})`,
-            summary: `Added ${quoted(added.name)} (${added.source}, ${quoted(added.slug)}). The worker reads it from its next run on.`,
+            summary: `Added ${quoted(added.name)} (${added.source}, ${quoted(added.slug)}). The worker reads it from its next run on. ${RUN_NOW}`,
             ...(refusedBefore && { warning: `Added without a passing board check: ${refusedBefore}` }) }
     }))
 
