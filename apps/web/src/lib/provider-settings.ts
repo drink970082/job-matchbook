@@ -13,7 +13,8 @@ export const EFFORTS: Record<string, readonly string[]> = {
 export const DEFAULT_EFFORT: Record<string, string> = { codex: 'medium' }
 // JEV's name on OpenRouter: that model runs on `openrouter-native`, any other on `api`.
 export const JEV_MODEL = 'typesafe/jev-1.13'
-// The models the form suggests; any other name can be typed. '' is the provider's default.
+// The models the form suggests; any other name can be typed. '' is the provider's default. OpenRouter's
+// are for when its own list cannot be read (openrouter-models.ts).
 export const MODELS: Record<string, readonly string[]> = {
     openrouter: [JEV_MODEL, 'openai/gpt-5.6-luna', 'openai/gpt-6-luna', 'anthropic/claude-haiku-5.5'],
     codex: ['', 'gpt-6-luna', 'gpt-6.1-terra', 'gpt-6.2-sol'], 'claude-code': ['', 'haiku', 'sonnet', 'opus'], ollama: [''],

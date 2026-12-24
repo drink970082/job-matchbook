@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { ProviderSettings } from '@/components/ProviderSettings'
 import {
-    clearProviderKey, getConnectionTest, getProviderSettings, requestConnectionTest, saveProviderSettings, setProviderKey,
+    clearProviderKey, getConnectionTest, getOpenRouterModels, getProviderSettings, requestConnectionTest, saveProviderSettings, setProviderKey,
 } from '@/lib/provider-actions'
 import { toast } from 'sonner'
 
@@ -9,7 +9,7 @@ jest.mock('next/navigation', () => ({ useRouter: () => ({ refresh: jest.fn() }) 
 jest.mock('sonner', () => ({ toast: { error: jest.fn(), success: jest.fn() } }))
 jest.mock('@/lib/provider-actions', () => ({
     getProviderSettings: jest.fn(), saveProviderSettings: jest.fn(), setProviderKey: jest.fn(),
-    clearProviderKey: jest.fn(), requestConnectionTest: jest.fn(), getConnectionTest: jest.fn(),
+    clearProviderKey: jest.fn(), requestConnectionTest: jest.fn(), getConnectionTest: jest.fn(), getOpenRouterModels: jest.fn(),
 }))
 
 const STORED = { provider_backend: 'api', provider_model: 'm-1', provider_base_url: 'https://llm.example/v1', provider_effort: null,
@@ -21,6 +21,7 @@ beforeEach(() => {
     jest.clearAllMocks()
     jest.mocked(saveProviderSettings).mockResolvedValue({ success: true, data: { unchanged: false, keyCleared: false } } as any)
     jest.mocked(setProviderKey).mockResolvedValue({ success: true })
+    jest.mocked(getOpenRouterModels).mockResolvedValue(null)
     jest.mocked(clearProviderKey).mockResolvedValue({ success: true })
 })
 
@@ -70,6 +71,32 @@ it('OpenRouter and the CLIs let the user pick a model, or type one, and the CLIs
     expect(screen.queryByLabelText('Spend cap (USD per run)')).toBeNull()
     expect(screen.getByRole('group', { name: 'openrouter key' })).toBeInTheDocument()
     await saved({ provider_backend: 'api', provider_model: 'openai/gpt-6-luna', provider_base_url: 'https://openrouter.ai/api/v1', triage_spend_cap_usd: '' })
+})
+
+it('OpenRouter models are its own list: searched, chosen by mouse or keyboard, with the price; a typed name not in it is said', async () => {
+    jest.mocked(getOpenRouterModels).mockResolvedValue([
+        { id: 'typesafe/jev-1.13', name: 'Jev', input: 0.042, output: 0 }, { id: 'openai/gpt-6-luna', name: 'GPT-6 Luna', input: 0.1, output: 0.5 },
+        { id: 'new-lab/brand-new', name: 'New Lab: Brand New', input: 2, output: 10 }])
+    jest.mocked(getProviderSettings).mockResolvedValue(loaded() as any)
+    render(<ProviderSettings />)
+    fireEvent.change(await screen.findByLabelText('Provider'), { target: { value: 'openrouter' } })
+    expect(await screen.findByText('About $0.013 to read 100 postings.')).toBeInTheDocument()
+    const model = screen.getByLabelText('Model')
+    const names = () => screen.getAllByRole('option').filter((o) => o.closest('#p-model-list')).map((o) => o.textContent)
+    fireEvent.focus(model)
+    // Opened to look: all of them, not only what matches the stored name.
+    expect(names()).toEqual(['typesafe/jev-1.13recommended$0.042 in, $0.00 out', 'openai/gpt-6-lunameasured$0.10 in, $0.50 out', 'new-lab/brand-new$2.00 in, $10.00 out'])
+    fireEvent.change(model, { target: { value: 'lab brand' } })
+    expect(names()).toHaveLength(1)
+    expect(screen.getByText(/^Not in the list of models that can answer/)).toBeInTheDocument()
+    fireEvent.keyDown(model, { key: 'ArrowDown' })
+    fireEvent.keyDown(model, { key: 'Enter' })
+    expect(model).toHaveValue('new-lab/brand-new')
+    expect(screen.queryByRole('listbox')).toBeNull()
+    expect(screen.getByText('About $0.60 to read 100 postings; what the model writes is extra.')).toBeInTheDocument()
+    fireEvent.click(model)
+    fireEvent.mouseDown(screen.getByText('openai/gpt-6-luna'))
+    expect(model).toHaveValue('openai/gpt-6-luna')
 })
 
 it('a CLI takes a listed or a typed model and its own efforts; another provider starts afresh', async () => {

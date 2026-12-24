@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { OpenRouterModel } from './OpenRouterModel'
 import { Field, Help, SectionHead } from './ProfileEditors'
 import {
     type CheckResult, clearProviderKey, getConnectionTest, getProviderSettings, requestConnectionTest,
@@ -25,8 +26,7 @@ const CHOICES: Record<string, string> = {
     openrouter: 'OpenRouter (JEV or any model there)', api: 'api (any other OpenAI-compatible endpoint)',
     codex: 'codex (ChatGPT subscription)', 'claude-code': 'claude-code (Claude subscription)', ollama: 'ollama (local, free)',
 }
-const modelLabel = (choice: string, m: string) => (m === '' ? `${DEFAULT_MODEL[choice] ?? 'the CLI default'} (default)`
-    : m === JEV_MODEL ? `${m} (JEV, recommended)` : m)
+const modelLabel = (choice: string, m: string) => (m === '' ? `${DEFAULT_MODEL[choice] ?? 'the CLI default'} (default)` : m)
 const OTHER = 'other'
 const POLL_MS = 2000
 // The worker answers a request for two minutes (polls.CHECK_WINDOW_S).
@@ -70,7 +70,7 @@ function ModelField({ choice, value, onChange }: { choice: string; value: string
                 <option value={OTHER}>Other...</option>
             </select>}
             {other && <Input id="p-model-name" aria-label={listed.length ? 'Model name' : undefined} value={value}
-                placeholder={choice === 'openrouter' ? 'vendor/model' : listed.length ? `empty: ${modelLabel(choice, '')}` : 'the model name'}
+                placeholder={listed.length ? `empty: ${modelLabel(choice, '')}` : 'the model name'}
                 onChange={(e) => { setTyping(true); onChange(e.target.value) }} />}
         </Field>
     )
@@ -193,8 +193,8 @@ export function ProviderSettings() {
                             {container && SUBSCRIPTION_BACKENDS.includes(c) ? `${c} (native deploy only)` : CHOICES[c]}</option>)}
                     </select>
                 </Field>
-                {choice && <ModelField key={choice} choice={choice} value={native ? JEV_MODEL : d.provider_model}
-                    onChange={(m) => (choice === 'openrouter' ? setOpenRouter(m) : set('provider_model', m))} />}
+                {choice === 'openrouter' ? <OpenRouterModel value={native ? JEV_MODEL : d.provider_model} onChange={setOpenRouter} />
+                    : choice && <ModelField key={choice} choice={choice} value={d.provider_model} onChange={(m) => set('provider_model', m)} />}
                 {['api', 'ollama'].includes(choice) && <Field id="p-url" label="Base URL">
                     <Input id="p-url" value={d.provider_base_url} placeholder={DEFAULT_BASE_URL[backend]}
                         onChange={(e) => set('provider_base_url', e.target.value)} />

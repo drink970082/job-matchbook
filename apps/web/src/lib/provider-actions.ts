@@ -2,6 +2,7 @@
 
 import { prisma } from '@/lib/db'
 import { latestPass, workerInContainer } from '@/lib/latest-pass'
+import { type ListedModel, readOpenRouterModels } from '@/lib/openrouter-models'
 import {
     OPENROUTER_BASE_URL, PROVIDER_COLUMNS, providerKey, type ProviderRow, validateProviderRow,
 } from '@/lib/provider-settings'
@@ -36,6 +37,11 @@ export async function getProviderSettings() {
         } : null,
         container: workerInContainer(pass),
     }
+}
+
+// The models OpenRouter lists now; null when it cannot be read.
+export async function getOpenRouterModels(): Promise<ListedModel[] | null> {
+    return readOpenRouterModels()
 }
 
 // One save of the whole provider form. A key is bound to the base URL it was stored for,

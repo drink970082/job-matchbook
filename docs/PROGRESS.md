@@ -14,6 +14,7 @@ These references reserve unfinished work; they do not claim the branches are cur
 executing or establish merge readiness. Inspect actual refs/worktrees and coordinate
 before changing them. No older research authorization schedules new provider calls.
 
+- **OpenRouter model list (#606, its models half)**, branch `feat/live-model-list`, on top of `feat/setup-flow`.
 - **Setup and Settings rework (#603)**, branch `feat/setup-flow`: the setup flow. After it: the code's "pass" becomes
   "run".
 
